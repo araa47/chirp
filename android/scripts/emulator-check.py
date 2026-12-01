@@ -100,9 +100,11 @@ def focus_editor():
         return
     if _probe["find"]("Finish") is not None:
         _probe["click"]("Finish")
-        _probe["wait_for"]("Dictate")
-    if _probe["find"]("Dictate") is not None:
-        _probe["click"]("Dictate")
+        _probe["wait_for"]("Record new note")
+    if _probe["find"]("Record new note") is not None:
+        # Scratchpad sits under the library's compact More pill.
+        _probe["click"]("Library options")
+        _probe["click"]("Scratchpad")
         _probe["wait_for_editor"]()
     _probe["focus_editor"]()
 

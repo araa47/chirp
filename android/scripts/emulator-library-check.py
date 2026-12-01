@@ -40,7 +40,8 @@ def check(p, work, output):
     click('Back to notes')
     poll(row, 'Saved note missing from library')
     shot('library-saved')
-    p['tap'](wait('Search notes')); text('zzqxx')
+    # Search sits behind More until revealed; the menu item is the same action as Ctrl+F.
+    click('Library options'); p['tap'](wait('Search notes')); text('zzqxx')
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
     wait('No results for “zzqxx”')
     click('Clear search')

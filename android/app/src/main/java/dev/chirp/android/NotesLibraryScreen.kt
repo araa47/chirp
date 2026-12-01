@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
@@ -21,8 +20,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
@@ -35,37 +34,47 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.chirp.android.ui.ChirpTokens
+import dev.chirp.android.ui.HomePalette
+import dev.chirp.android.ui.LocalHomePalette
+import dev.chirp.android.ui.homePalette
 import dev.chirp.android.ui.LocalChirpRoles
 import dev.chirp.android.ui.Ripple
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
-/** Calendar groups, including midnight and month/year boundaries, in the device's time zone. */
+/**
+ * Calendar day groups for Home, including midnight, time zone, DST and year boundaries, in the device's time zone:
+ * Today, Yesterday, then the localized date. History and the detail keep their own presentations.
+ */
 internal fun notesGroup(now: Long, time: Long, zone: ZoneId = ZoneId.systemDefault()): UiText {
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     val date = Instant.ofEpochMilli(time).atZone(zone).toLocalDate()
     return when (ChronoUnit.DAYS.between(date, today)) {
         in Long.MIN_VALUE..0L -> UiText.Res(R.string.notes_library_group_today)
         1L -> UiText.Res(R.string.notes_library_group_yesterday)
-        in 2L..7L -> UiText.Res(R.string.notes_library_group_week)
-        in 8L..30L -> UiText.Res(R.string.notes_library_group_month)
-        else -> UiText.Raw(date.format(DateTimeFormatter.ofPattern(if (date.year == today.year) "MMMM" else "MMMM yyyy")))
+        else -> UiText.Raw(date.format(DateTimeFormatter.ofPattern(
+            if (date.year == today.year) "d MMMM" else "d MMMM yyyy", Locale.getDefault())))
     }
 }
+
+/** Home's row time: a localized clock time (the system's 12/24-hour choice) on the note's last edit. */
+internal fun noteClock(context: android.content.Context, time: Long): String =
+    android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(time))
 
 /** Days until a note in Recently Deleted is deleted for good: 30 after it was deleted, never negative (iOS `RecentlyDeletedCopy`). */
 internal fun notesDaysLeft(deletedAt: Long, now: Long): Int = (NotesSessions.TRASH_DAYS - ((now - deletedAt).coerceAtLeast(0) / 86_400_000L).toInt()).coerceAtLeast(0)
@@ -95,11 +104,21 @@ internal fun highlightedNote(text: String, query: String): AnnotatedString {
     }
 }
 
+/** A restrained uppercase day heading over the Home list; "Recording" and "Paused" borrow the same voice. */
+@Composable
+private fun DayHeader(text: String, modifier: Modifier = Modifier) {
+    val home = LocalHomePalette.current
+    // The observable locale, so a locale change restyles the headings instead of keeping the stale casing.
+    val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
+    Text(text.uppercase(locale), modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp).semantics { heading() },
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp), color = home.muted)
+}
+
 /**
  * Notes is the app's starting point. The live model owns the microphone; the reader can open and edit other documents
  * without moving it. Both share the same library/index. Query, selection and list position survive pane and tab changes.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3AdaptiveApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun NotesLibraryScreen(
     live: NotesModel, reader: NotesModel,
@@ -125,6 +144,8 @@ internal fun NotesLibraryScreen(
     var selection by rememberSaveable { mutableStateOf(emptyList<String>()) }
     // Select mode from the ⋮ menu stays on with nothing chosen yet; a long-press enters it with that row chosen.
     var picking by rememberSaveable { mutableStateOf(false) }
+    // The search field is revealed by More → Search notes and Ctrl+F, and stays until Back clears it.
+    var searching by rememberSaveable { mutableStateOf(false) }
     val selecting = picking || selection.isNotEmpty()
     fun clearSelection() { selection = emptyList(); picking = false }
     var setupDismissed by rememberSaveable { mutableStateOf(SettingsStore(context).tryItDismissed) }
@@ -138,7 +159,6 @@ internal fun NotesLibraryScreen(
     var hits by remember { mutableStateOf<List<NotesSearchHit>>(emptyList()) }
     var searched by remember { mutableStateOf("") }
     val list = rememberLazyListState()
-    var captureHeight by remember { mutableIntStateOf(0) }
     val trashList = rememberLazyListState()
     val liveId = live.document.uid
     val recording = live.state.active
@@ -146,13 +166,15 @@ internal fun NotesLibraryScreen(
     val window = LocalWindowInfo.current.containerSize
     val width = with(LocalDensity.current) { window.width.toDp() }
     val twoPane = width >= 600.dp
-    val extraPane = width >= 1200.dp && window.width > window.height && selected != null && !trash
+    // Unselected, Home is one full-width area; a selection opens the side-by-side editor, with the third transcript pane at eligible widths.
+    val detailWanted = selected != null && !trash
+    val extraPane = width >= 1200.dp && window.width > window.height && detailWanted
     val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfoV2()).copy(
-        maxHorizontalPartitions = if (extraPane) 3 else if (twoPane && (rows.any { !it.deleted } || recording || trash || selected != null)) 2 else 1,
+        maxHorizontalPartitions = if (extraPane) 3 else if (twoPane && detailWanted) 2 else 1,
         maxVerticalPartitions = 1, horizontalPartitionSpacerSize = if (twoPane) 8.dp else 0.dp,
     )
     val value = calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(),
-        ThreePaneScaffoldDestinationItem(if (selected != null && !trash) ListDetailPaneScaffoldRole.Detail else ListDetailPaneScaffoldRole.List, selected))
+        ThreePaneScaffoldDestinationItem(if (detailWanted) ListDetailPaneScaffoldRole.Detail else ListDetailPaneScaffoldRole.List, selected))
     LifecycleResumeEffect(library) {
         enabled = library?.enabled == true
         scope.launch { withContext(Dispatchers.IO) { library?.refresh() } }
@@ -172,6 +194,9 @@ internal fun NotesLibraryScreen(
     LaunchedEffect(recording, trash) { if (recording && !trash && list.firstVisibleItemIndex <= 1) list.scrollToItem(0) }
     fun open(id: String) { focus.clearFocus(); reader.keepSession(); selected = id }
     fun close() { shownModel.keepSession(); selected = null }
+    fun revealSearch() { searching = true; searchRequest++ }
+    // Back leaves the search the way it came: the query first, then the field. Earlier handlers (detail, trash, selection) keep precedence.
+    BackHandler(searching && !trash && !selecting) { if (query.isNotBlank()) query = "" else searching = false }
     BackHandler(selected != null) { close() }
     BackHandler(trash) { trash = false; clearSelection() }
     BackHandler(selecting) { clearSelection() }
@@ -208,12 +233,14 @@ internal fun NotesLibraryScreen(
     AppShortcutActions(
         AppCommand.NewNote to { if (!trash) { newNote(); true } else false },
         AppCommand.Record to { if (!trash) { start(null); true } else false },
-        AppCommand.Search to { if (selected != null) close(); searchRequest++; true },
+        AppCommand.Search to { if (selected != null) close(); revealSearch(); true },
         AppCommand.Escape to {
             when {
                 pendingNew || pendingRecord != null -> { pendingNew = false; pendingRecord = null; true }
                 emptyTrash -> { emptyTrash = false; true }
                 menu -> { menu = false; true }
+                searching && query.isNotBlank() -> { query = ""; true }
+                searching -> { searching = false; true }
                 selecting -> { clearSelection(); true }
                 trash -> { trash = false; true }
                 selected != null -> { close(); true }
@@ -225,7 +252,7 @@ internal fun NotesLibraryScreen(
         if (searchRequest > 0) {
             // On the cover, the list and its search field must mount after closing the detail.
             withFrameNanos { }
-            searchFocus.requestFocus()
+            runCatching { searchFocus.requestFocus() }
         }
     }
     // A new recording/continued note can finish loading asynchronously; follow it once it owns the microphone.
@@ -251,77 +278,100 @@ internal fun NotesLibraryScreen(
     val currentTime = now()
     val deletedGroup = UiText.Res(R.string.notes_library_group_deleted)
     val primaryDescription = stringResource(if (!recording) R.string.notes_library_record_new else if (live.paused) R.string.notes_library_open_paused_recording else R.string.notes_library_open_current_recording)
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val home = homePalette()
+    CompositionLocalProvider(LocalHomePalette provides home) {
     Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
             ListDetailPaneScaffold(directive, value,
                 listPane = { AnimatedPane(Modifier.preferredWidth(320.dp)) {
-                    Scaffold(containerColor = MaterialTheme.colorScheme.background, modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-                        topBar = { Column {
-                            LargeTopAppBar(title = { Text(if (selecting) pluralStringResource(R.plurals.notes_library_selected, selection.size, selection.size) else stringResource(if (trash) R.string.notes_library_trash else R.string.notes_library_title),
-                                fontFamily = if (!selecting) FontFamily.Serif else FontFamily.Default, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                navigationIcon = { if (trash || selecting) IconButton({ if (selecting) clearSelection() else trash = false }) {
-                                    Icon(painterResource(if (selecting) R.drawable.ic_close else R.drawable.ic_arrow_back), stringResource(if (selecting) R.string.notes_library_clear_selection else R.string.notes_library_back)) }
-                                    // The connection chip leads the bar, as on iOS; the library's actions sit in the dock below.
-                                    else ConnectionChip(state, connection) },
-                                actions = {
-                                    if (selecting) {
-                                        if (trash) TextButton(enabled = selection.isNotEmpty(), onClick = { val ids = selection; clearSelection(); scope.launch { withContext(Dispatchers.IO) { ids.forEach { library?.restore(it) } } } }) { Text(stringResource(R.string.notes_library_restore)) }
-                                        else IconButton({ delete(selection) }, enabled = selection.isNotEmpty()) { Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.notes_library_delete_selected)) }
-                                    } else if (!trash) {
-                                        // Recently Deleted has no ⋮: Empty Recently Deleted sits under its rows, as on iOS.
-                                        Box {
-                                            IconButton({ menu = true }) { Icon(painterResource(R.drawable.ic_more_vert), stringResource(R.string.notes_library_options)) }
-                                            DropdownMenu(menu, { menu = false }) {
-                                                // While a note holds the microphone, the primary action opens it; a new recording stays deliberate, behind its confirmation.
-                                                if (!trash && recording) DropdownMenuItem({ Column { Text(stringResource(R.string.notes_library_record_new)); Text(stringResource(R.string.notes_library_record_new_detail),
-                                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
-                                                    { menu = false; start(null) }, leadingIcon = { Icon(painterResource(R.drawable.ic_record), null) })
-                                                if (!trash) DropdownMenuItem({ Text(stringResource(R.string.notes_library_trash)) }, { menu = false; trash = true; selected = null; clearSelection() },
-                                                    leadingIcon = { Icon(painterResource(R.drawable.ic_delete), null) })
-                                                // Long-press a row does the same; the menu makes choosing several notes discoverable.
-                                                if (!trash) DropdownMenuItem({ Text(stringResource(R.string.notes_library_select)) }, { menu = false; selected = null; picking = true },
-                                                    enabled = shown.isNotEmpty(), leadingIcon = { Icon(painterResource(R.drawable.ic_check_circle), null) })
-                                                if (!trash) DropdownMenuItem({ Text(stringResource(R.string.notes_editor_settings)) }, { menu = false
-                                                    context.startActivity(android.content.Intent(context, SetupActivity::class.java).putExtra("section", "notes")) },
-                                                    leadingIcon = { Icon(painterResource(R.drawable.ic_settings), null) })
-                                            }
+                    Scaffold(containerColor = home.surface,
+                        topBar = { Column(Modifier.fillMaxWidth().background(home.chrome)) {
+                            // A stable header: the title never scrolls or collapses, and More stays in the same place in every state.
+                            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (trash || selecting) IconButton({ if (selecting) clearSelection() else trash = false }) {
+                                    Icon(painterResource(if (selecting) R.drawable.ic_close else R.drawable.ic_arrow_back), stringResource(if (selecting) R.string.notes_library_clear_selection else R.string.notes_library_back))
+                                }
+                                Text(if (selecting) pluralStringResource(R.plurals.notes_library_selected, selection.size, selection.size)
+                                    else stringResource(if (trash) R.string.notes_library_trash else R.string.notes_library_title),
+                                    Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (selecting) {
+                                    if (trash) TextButton(enabled = selection.isNotEmpty(), onClick = { val ids = selection; clearSelection(); scope.launch { withContext(Dispatchers.IO) { ids.forEach { library?.restore(it) } } } }) { Text(stringResource(R.string.notes_library_restore)) }
+                                    else IconButton({ delete(selection) }, enabled = selection.isNotEmpty()) { Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.notes_library_delete_selected)) }
+                                } else if (!trash) {
+                                    val optionsLabel = stringResource(R.string.notes_library_options)
+                                    // The connection chip leads the bar, as on iOS; the library's actions sit in More.
+                                    ConnectionChip(state, connection)
+                                    Box {
+                                        // The board's compact More: a quiet bordered pill at the header's trailing edge.
+                                        // The accessible name keeps the library's established label for scripts and TalkBack.
+                                        OutlinedButton({ menu = true }, Modifier.padding(end = 4.dp).heightIn(min = 48.dp)
+                                            .semantics { contentDescription = optionsLabel }, shape = RoundedCornerShape(24.dp),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, home.rule), contentPadding = PaddingValues(horizontal = 14.dp),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = home.muted)) {
+                                            Icon(painterResource(R.drawable.ic_more_vert), null, Modifier.size(18.dp))
+                                            Text(stringResource(R.string.notes_library_more), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                        }
+                                        DropdownMenu(menu, { menu = false }) {
+                                            // While a note holds the microphone, the primary action opens it; a new recording stays deliberate, behind its confirmation.
+                                            if (recording) DropdownMenuItem({ Column { Text(stringResource(R.string.notes_library_record_new)); Text(stringResource(R.string.notes_library_record_new_detail),
+                                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
+                                                { menu = false; start(null) }, leadingIcon = { Icon(painterResource(R.drawable.ic_record), null) })
+                                            DropdownMenuItem({ Text(stringResource(R.string.notes_library_search)) }, { menu = false; revealSearch() },
+                                                leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) })
+                                            DropdownMenuItem({ Text(stringResource(R.string.notes_library_new_note)) }, { menu = false; newNote() },
+                                                leadingIcon = { Icon(painterResource(R.drawable.ic_edit), null) })
+                                            DropdownMenuItem({ Text(stringResource(R.string.scratchpad_short)) }, { menu = false; dictate() },
+                                                leadingIcon = { Icon(painterResource(R.drawable.ic_scratchpad), null) })
+                                            // Long-press a row does the same; the menu makes choosing several notes discoverable.
+                                            DropdownMenuItem({ Text(stringResource(R.string.notes_library_select)) }, { menu = false; selected = null; picking = true },
+                                                enabled = shown.isNotEmpty(), leadingIcon = { Icon(painterResource(R.drawable.ic_check_circle), null) })
+                                            DropdownMenuItem({ Text(stringResource(R.string.notes_library_trash)) }, { menu = false; trash = true; selected = null; clearSelection() },
+                                                leadingIcon = { Icon(painterResource(R.drawable.ic_delete), null) })
+                                            DropdownMenuItem({ Text(stringResource(R.string.notes_editor_settings)) }, { menu = false
+                                                context.startActivity(android.content.Intent(context, SetupActivity::class.java).putExtra("section", "notes")) },
+                                                leadingIcon = { Icon(painterResource(R.drawable.ic_settings), null) })
                                         }
                                     }
-                                }, scrollBehavior = scrollBehavior, expandedHeight = 104.dp,
-                                colors = TopAppBarDefaults.largeTopAppBarColors(containerColor = MaterialTheme.colorScheme.background, scrolledContainerColor = MaterialTheme.colorScheme.background))
-                            DockedSearchBar(inputField = { SearchBarDefaults.InputField(query, { query = it }, { focus.clearFocus() }, false, {},
-                                modifier = Modifier.focusRequester(searchFocus), placeholder = { Text(stringResource(if (trash) R.string.notes_library_search_trash else R.string.notes_library_search)) }, leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
-                                trailingIcon = if (query.isEmpty()) null else ({ IconButton({ query = "" }) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.notes_library_clear_search)) } })) },
-                                expanded = false, onExpandedChange = {}, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp)) { }
+                                }
+                            }
+                            // The field stays mounted while searching (and all through Recently Deleted) with its clear action at hand.
+                            if (searching || trash) TextField(query, { query = it },
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(searchFocus),
+                                placeholder = { Text(stringResource(if (trash) R.string.notes_library_search_trash else R.string.notes_library_search)) },
+                                leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
+                                trailingIcon = if (query.isEmpty()) null else ({ IconButton({ query = "" }) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.notes_library_clear_search)) } }),
+                                singleLine = true, shape = RoundedCornerShape(12.dp),
+                                colors = TextFieldDefaults.colors(focusedContainerColor = home.surface, unfocusedContainerColor = home.surface,
+                                    focusedIndicatorColor = home.rule, unfocusedIndicatorColor = home.rule))
                         } },
-                        floatingActionButton = { if (!trash && !selecting) FlowRow(Modifier.widthIn(max = width - 32.dp).onSizeChanged { captureHeight = it.height },
-                            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                            // The dock matches iOS: New note and Dictate as quiet koi circles, then Record as the one strong capsule.
-                            val quiet = MaterialTheme.colorScheme.primaryContainer
-                            SmallFloatingActionButton(::newNote, shape = CircleShape, containerColor = quiet, contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                elevation = FloatingActionButtonDefaults.elevation(0.dp)) { Icon(painterResource(R.drawable.ic_edit), stringResource(R.string.notes_library_new_note)) }
-                            SmallFloatingActionButton(dictate, shape = CircleShape, containerColor = quiet, contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                elevation = FloatingActionButtonDefaults.elevation(0.dp)) { Icon(painterResource(R.drawable.ic_mic), stringResource(R.string.notes_library_dictate)) }
-                            // The strongest affordance follows the microphone: Record when idle; while a note holds it, open that note — never silently stop it.
-                            ExtendedFloatingActionButton(onClick = { if (recording) open(liveId) else start(null) },
-                                icon = { Icon(painterResource(if (recording) R.drawable.ic_note else R.drawable.ic_record_circle), null) },
-                                text = { Text(stringResource(if (!recording) R.string.notes_library_record else if (live.paused) R.string.notes_library_open_paused else R.string.notes_library_open_recording)) },
-                                modifier = Modifier.semantics { contentDescription = primaryDescription }, shape = CircleShape,
-                                containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary, elevation = FloatingActionButtonDefaults.elevation(0.dp))
-                        } },
+                        bottomBar = {
+                            // One full-width primary action, inset below the list and above the navigation bar; the space it takes is
+                            // reserved, so the last row stays reachable. Hidden only where it would mislead: Recently Deleted and selection.
+                            if (!trash && !selecting) Surface(color = home.surface) {
+                                Button({ if (recording) open(liveId) else start(null) },
+                                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).heightIn(min = 52.dp)
+                                        .semantics { contentDescription = primaryDescription },
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = home.record, contentColor = home.onRecord)) {
+                                    Icon(painterResource(if (recording) R.drawable.ic_note else R.drawable.ic_mic), null)
+                                    // While a note holds the microphone, the primary action opens it — never silently stops it.
+                                    Text(stringResource(if (!recording) R.string.notes_library_record_note else if (live.paused) R.string.notes_library_open_paused else R.string.notes_library_open_recording),
+                                        Modifier.padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        },
                     ) { padding ->
-                        // Reserve the actual controls, including a wrapped action row at large text sizes.
                         val largeText = LocalDensity.current.fontScale >= 1.5f
-                        val captureInset = if (!trash && !selecting) with(LocalDensity.current) { captureHeight.toDp() } + 16.dp else 0.dp
-                        LazyColumn(Modifier.fillMaxSize().padding(padding).padding(bottom = captureInset).testTag("notes-library-list"), if (trash) trashList else list,
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp)) {
+                        LazyColumn(Modifier.fillMaxSize().padding(padding).testTag("notes-library-list"), if (trash) trashList else list,
+                            contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp)) {
                             // Pinned in the list flow, not the top bar: it stays in reach while scrolling and never
                             // crowds the rows out of a 200%-font viewport.
                             val recordingHeader: @Composable () -> Unit = {
-                                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(bottom = 12.dp)) {
-                                    Text(stringResource(if (live.paused) R.string.notes_library_section_paused else R.string.notes_library_section_recording), Modifier.padding(start = 8.dp, bottom = 8.dp),
-                                        style = ChirpTokens.sectionHeader, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Column(Modifier.fillMaxWidth().background(home.surface).padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                    Text(stringResource(if (live.paused) R.string.notes_library_section_paused else R.string.notes_library_section_recording).uppercase(),
+                                        Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp),
+                                        color = home.muted)
                                     RecordingNoteCard(live, { open(liveId) })
                                 }
                             }
@@ -335,7 +385,7 @@ internal fun NotesLibraryScreen(
                                     dismiss = { setupDismissed = true; state?.tryIt = false; SettingsStore(context).tryItDismissed = true })
                             }
                             if (!trash && !enabled) item(key = "opt-out") {
-                                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+                                Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), shape = MaterialTheme.shapes.large, color = home.chrome) {
                                     Column(Modifier.padding(16.dp)) {
                                         Text(stringResource(R.string.notes_settings_enable_library), style = MaterialTheme.typography.titleMedium)
                                         Text(stringResource(R.string.notes_library_enable_detail), style = MaterialTheme.typography.bodyMedium)
@@ -345,20 +395,19 @@ internal fun NotesLibraryScreen(
                             }
                             val grouped = shown.filterNot { !trash && recording && it.id == liveId }.groupBy { if (trash) deletedGroup else notesGroup(currentTime, it.updatedAt) }
                             grouped.forEach { (group, entries) ->
-                                if (!trash) item(key = "group-$group") { Text(group.text(), Modifier.padding(start = 8.dp, top = 24.dp, bottom = 8.dp).semantics { heading() },
-                                    style = ChirpTokens.sectionHeader, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                if (!trash) item(key = "group-$group") { DayHeader(group.text()) }
                                 items(entries, key = { "${if (trash) "trash" else "note"}-${it.id}-$restoreVersion" }) { entry ->
                                     val select = {
                                         selection = if (entry.id in selection) selection - entry.id else selection + entry.id
                                     }
                                     NoteLibraryRow(entry, query, hits.firstOrNull { it.entry.id == entry.id }?.snippet ?: entry.snippet,
-                                        selected == entry.id || entry.id in selection, selecting, trash,
+                                        selected == entry.id || entry.id in selection, selecting, trash, entry.id != entries.last().id,
                                         click = { if (trash || selecting) select() else open(entry.id) }, longClick = select,
                                         delete = { delete(listOf(entry.id)) }, restore = { scope.launch { withContext(Dispatchers.IO) { library?.restore(entry.id) } } }, now = currentTime)
                                 }
                             }
                             if (trash && shown.isNotEmpty()) item(key = "trash-info") {
-                                Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                                     Text(stringResource(R.string.notes_library_trash_info), Modifier.padding(horizontal = 8.dp),
                                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     if (!selecting) TextButton({ emptyTrash = true }, Modifier.padding(top = 16.dp).heightIn(min = 48.dp),
@@ -372,10 +421,7 @@ internal fun NotesLibraryScreen(
                                 LibraryEmpty(if (state == "trash") stringResource(R.string.notes_library_trash_empty_title) else if (state == "blank") stringResource(R.string.notes_library_blank_title) else stringResource(R.string.notes_library_no_results_title, query.trim()),
                                     stringResource(if (state == "trash") R.string.notes_library_trash_empty_detail else if (state == "blank") R.string.notes_library_blank_detail else R.string.notes_library_no_results_detail),
                                     glyph = query.isBlank(), modifier = Modifier.fillMaxWidth().padding(top = 48.dp)) {
-                                    if (state == "blank") FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-                                        Button(::newNote) { Text(stringResource(R.string.notes_library_new_note)) }
-                                        TextButton({ start(null) }) { Text(stringResource(R.string.notes_library_record)) }
-                                    }
+                                    // First visit needs no second way to record: the primary button stays below the list.
                                     if (state == "no-results") TextButton({ query = "" }) { Text(stringResource(R.string.notes_library_clear_search)) }
                                 }
                             }
@@ -413,32 +459,35 @@ internal fun NotesLibraryScreen(
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
         }
     }
+    }
 }
 
 @Composable
 private fun ConnectionChip(state: SetupState?, click: () -> Unit) {
+    val home = LocalHomePalette.current
     val status = dev.chirp.android.shell.notesConnectionStatus(state?.paired == true, state?.reachable, state?.tailscaleOff == true, SettingsStore(LocalContext.current).phoneFallback)
     val label = stringResource(status.label)
-    val color = if (status.connected) LocalChirpRoles.current.lily else MaterialTheme.colorScheme.onSurfaceVariant
+    val color = if (status.connected) LocalChirpRoles.current.lily else home.muted
     val description = stringResource(R.string.notes_library_connection, label)
     TextButton(click, Modifier.padding(start = 4.dp).heightIn(min = 48.dp).semantics { contentDescription = description },
         contentPadding = PaddingValues(horizontal = 8.dp), colors = ButtonDefaults.textButtonColors(contentColor = color)) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+        Box(Modifier.size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(color))
         Text(label, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.titleSmall)
     }
 }
 
 @Composable
 private fun SetupCard(progress: dev.chirp.android.shell.SetupProgress, fix: () -> Unit, dismiss: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Surface(Modifier.fillMaxWidth().padding(bottom = 8.dp), shape = ChirpTokens.group, color = scheme.surface, border = androidx.compose.foundation.BorderStroke(1.dp, scheme.surfaceContainer)) {
+    val home = LocalHomePalette.current
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), shape = ChirpTokens.group, color = home.chrome,
+        border = androidx.compose.foundation.BorderStroke(1.dp, home.rule)) {
         Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 16.dp, end = 4.dp), verticalAlignment = Alignment.Top) {
             // At large text the glyph gives its column to the words, as on iOS.
-            if (LocalDensity.current.fontScale < 1.5f) Icon(painterResource(R.drawable.ic_chirp_notification), null, Modifier.padding(top = 10.dp, end = 12.dp).size(28.dp), tint = scheme.primary)
+            if (LocalDensity.current.fontScale < 1.5f) Icon(painterResource(R.drawable.ic_chirp_notification), null, Modifier.padding(top = 10.dp, end = 12.dp).size(28.dp), tint = MaterialTheme.colorScheme.primary)
             Column(Modifier.weight(1f).padding(top = 8.dp)) {
                 Text(stringResource(R.string.notes_library_setup_title), style = MaterialTheme.typography.titleMedium)
-                Text(stringResource(R.string.notes_library_setup_next, stringResource(progress.missing!!.next)), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-                FilledTonalButton(fix, Modifier.padding(top = 12.dp), colors = ButtonDefaults.filledTonalButtonColors(containerColor = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer)) {
+                Text(stringResource(R.string.notes_library_setup_next, stringResource(progress.missing!!.next)), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FilledTonalButton(fix, Modifier.padding(top = 12.dp), colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
                     Text(stringResource(progress.missing!!.action))
                 }
             }
@@ -453,11 +502,11 @@ internal fun LibraryEmpty(title: String, body: String, glyph: Boolean, modifier:
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(112.dp), contentAlignment = Alignment.Center) {
             if (glyph) {
-                listOf(112, 88, 64).forEach { size -> Box(Modifier.size(size.dp).border(1.dp, roles.koiDecor.copy(alpha = .22f), CircleShape)) }
+                listOf(112, 88, 64).forEach { size -> Box(Modifier.size(size.dp).border(1.dp, roles.koiDecor.copy(alpha = .22f), androidx.compose.foundation.shape.CircleShape)) }
                 Icon(painterResource(R.drawable.ic_chirp_notification), null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.primary)
             } else Icon(painterResource(R.drawable.ic_search), null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.outline)
         }
-        Text(title, Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Serif), textAlign = TextAlign.Center)
+        Text(title, Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleLarge.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Serif), textAlign = TextAlign.Center)
         Text(body, Modifier.widthIn(max = 290.dp).padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         actions()
         if (glyph && title == stringResource(R.string.notes_library_blank_title)) Row(Modifier.padding(top = 24.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -474,81 +523,93 @@ internal fun LibraryEmpty(title: String, body: String, glyph: Boolean, modifier:
  */
 @Composable
 private fun RecordingNoteCard(model: NotesModel, click: () -> Unit) {
+    val home = LocalHomePalette.current
     // The preview freezes at the beginning of each capture, so live text never rearranges the library.
     val preview = remember(model.document.uid, model.state.active) { model.document.snippet }
     val paused = model.paused
     val state = captureState(model)
     Surface(Modifier.fillMaxWidth().combinedClickable(onClickLabel = stringResource(if (paused) R.string.notes_library_open_paused_recording else R.string.notes_library_open_the_recording), onClick = click)
         .semantics(mergeDescendants = true) { role = Role.Button; stateDescription = state },
-        shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
+        shape = ChirpTokens.group, color = home.chrome, border = androidx.compose.foundation.BorderStroke(1.dp, home.rule)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (paused) Icon(painterResource(R.drawable.ic_pause), null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (paused) Icon(painterResource(R.drawable.ic_pause), null, Modifier.size(28.dp), tint = home.muted)
                 else if (model.recording) Ripple(model.level.toFloat(), Modifier.size(28.dp).clearAndSetSemantics { })
                 else Ripple(0f, Modifier.size(28.dp).clearAndSetSemantics { }, animate = false)
-                Text(model.displayTitle, Modifier.weight(1f), fontFamily = FontFamily.Serif, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(model.displayTitle, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = home.ink)
             }
             if (paused) Text(stringResource(R.string.notes_library_recording_state, state, model.elapsedText.text()), style = ChirpTokens.timer,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else Text(model.elapsedText.text(), style = ChirpTokens.timer, color = LocalChirpRoles.current.record)
+                color = home.muted)
+            else Text(model.elapsedText.text(), style = ChirpTokens.timer, color = home.record)
             Text(preview.ifBlank { stringResource(if (paused) R.string.notes_library_preview_paused else R.string.notes_library_preview_recording) }, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                style = MaterialTheme.typography.bodyMedium, color = home.muted)
         }
     }
 }
 
+/**
+ * A flat row over a subtle rule, as on the board: a semibold title, one muted ellipsized preview line when there is content,
+ * a trailing localized clock time (tabular digits, moved under the title at accessibility sizes), then the quiet facts line.
+ * Swipe-to-delete, long-press selection and the custom accessibility actions keep their wiring.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NoteLibraryRow(entry: NotesIndexEntry, query: String, snippet: String, selected: Boolean, selecting: Boolean, trash: Boolean,
+private fun NoteLibraryRow(entry: NotesIndexEntry, query: String, snippet: String, selected: Boolean, selecting: Boolean, trash: Boolean, divider: Boolean,
                            click: () -> Unit, longClick: () -> Unit, delete: () -> Unit, restore: () -> Unit, now: Long) {
+    val home = LocalHomePalette.current
     val scheme = MaterialTheme.colorScheme
     val swipe = rememberSwipeToDismissBoxState()
     val selectedState = stringResource(if (selected) R.string.notes_library_row_selected else R.string.notes_library_row_not_selected)
     val restoreLabel = stringResource(R.string.notes_library_restore)
     val deleteLabel = stringResource(R.string.notes_library_row_delete)
     val selectLabel = stringResource(R.string.notes_library_row_select)
-    SwipeToDismissBox(swipe, modifier = Modifier.padding(bottom = 8.dp), onDismiss = { delete() }, enableDismissFromStartToEnd = false, enableDismissFromEndToStart = !trash && !selecting,
-        backgroundContent = { Box(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(scheme.errorContainer).padding(20.dp), Alignment.CenterEnd) {
-            Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.notes_library_delete_note), tint = scheme.onErrorContainer)
-        } }) {
-        Surface(shape = RoundedCornerShape(10.dp), color = if (selected) scheme.primaryContainer else scheme.surface,
-            modifier = Modifier.fillMaxWidth().testTag("note-library-row").combinedClickable(onClick = click, onLongClick = longClick).semantics(mergeDescendants = true) {
-                if (selecting) { role = Role.Checkbox; stateDescription = selectedState }
-                customActions = if (trash) listOf(CustomAccessibilityAction(restoreLabel) { restore(); true }) else listOf(CustomAccessibilityAction(deleteLabel) { delete(); true }, CustomAccessibilityAction(selectLabel) { longClick(); true })
-            }) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+    val large = LocalDensity.current.fontScale >= 1.5f
+    val rowContext = LocalContext.current
+    val time = remember(entry.updatedAt) { noteClock(rowContext, entry.updatedAt) }
+    Column(Modifier.fillMaxWidth()) {
+        SwipeToDismissBox(swipe, onDismiss = { delete() }, enableDismissFromStartToEnd = false, enableDismissFromEndToStart = !trash && !selecting,
+            backgroundContent = { Box(Modifier.fillMaxSize().background(scheme.errorContainer).padding(end = 20.dp), Alignment.CenterEnd) {
+                Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.notes_library_delete_note), tint = scheme.onErrorContainer)
+            } }) {
+            Row(Modifier.fillMaxWidth().testTag("note-library-row").combinedClickable(onClick = click, onLongClick = longClick)
+                .semantics(mergeDescendants = true) {
+                    if (selecting) { role = Role.Checkbox; stateDescription = selectedState }
+                    customActions = if (trash) listOf(CustomAccessibilityAction(restoreLabel) { restore(); true }) else listOf(CustomAccessibilityAction(deleteLabel) { delete(); true }, CustomAccessibilityAction(selectLabel) { longClick(); true })
+                }.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 if (selecting) { Checkbox(selected, null); Spacer(Modifier.width(12.dp)) }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val age = if (trash) entry.deletedAt?.let { pluralStringResource(R.plurals.notes_library_days_left, notesDaysLeft(it, now), notesDaysLeft(it, now)) }
-                        else historyAge(LocalResources.current, now, entry.updatedAt).first
-                    val title = @Composable { modifier: Modifier -> Text(highlightedNote(entry.title, query), modifier, fontFamily = FontFamily.Serif,
-                        style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    // As on iOS: the age sits at the end of the title line; at large text it moves under the title so the title is never squeezed.
-                    if (trash || LocalDensity.current.fontScale >= 1.5f) title(Modifier)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val age = if (trash) entry.deletedAt?.let { pluralStringResource(R.plurals.notes_library_days_left, notesDaysLeft(it, now), notesDaysLeft(it, now)) } else null
+                    val title = @Composable { modifier: Modifier -> Text(highlightedNote(entry.title, query), modifier,
+                        style = MaterialTheme.typography.titleMedium, color = home.ink, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    // The clock sits at the end of the title line; at large text it moves under the title so the title is never squeezed.
+                    if (trash || large) title(Modifier)
                     else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         title(Modifier.weight(1f))
-                        Text(age.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1)
+                        Text(time, style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"), color = home.muted, maxLines = 1)
                     }
-                    Text(highlightedNote(snippet, query), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (snippet.isNotBlank()) Text(highlightedNote(snippet, query), style = MaterialTheme.typography.bodyMedium, color = home.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     // "3 min · ☐ 2 open", then Recovered and the kept-audio mark: iOS's footnote meta line.
                     val meta = MaterialTheme.typography.bodySmall
                     val facts = buildList {
-                        if (trash || LocalDensity.current.fontScale >= 1.5f) age?.let { add(it) }
+                        if (trash) age?.let { add(it) }
+                        if (large && !trash) add(time)
                         if (!trash && entry.duration >= 1) add(notesDuration(entry.duration))
                         if (!trash && entry.openTodos > 0) add(pluralStringResource(R.plurals.notes_library_open_tasks, entry.openTodos, entry.openTodos))
                     }
                     val retranscribing = !trash && RetranscribeGate.progress?.noteId == entry.id
                     if (facts.isNotEmpty() || entry.recovered || retranscribing || (!trash && entry.audioBytes > 0))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                            if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = meta, color = scheme.onSurfaceVariant)
+                            if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = meta, color = home.muted)
                             if (entry.recovered) Text(stringResource(R.string.notes_library_recovered), style = meta, color = LocalChirpRoles.current.moon)
                             if (retranscribing) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                            else if (!trash && entry.audioBytes > 0) Icon(painterResource(R.drawable.ic_waveform), stringResource(R.string.notes_library_kept_audio), Modifier.size(14.dp), tint = scheme.onSurfaceVariant)
+                            else if (!trash && entry.audioBytes > 0) Icon(painterResource(R.drawable.ic_waveform), stringResource(R.string.notes_library_kept_audio), Modifier.size(14.dp), tint = home.muted)
                         }
                 }
                 if (trash && !selecting) FilledTonalButton(restore, Modifier.padding(start = 12.dp),
                     colors = ButtonDefaults.filledTonalButtonColors(containerColor = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer)) { Text(restoreLabel) }
             }
         }
+        if (divider) HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 1.dp, color = home.rule)
     }
 }

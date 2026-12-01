@@ -256,7 +256,11 @@
     <string name="notes_library_search_trash">Search Recently Deleted</string>
     <string name="notes_library_search">Search notes</string>
     <string name="notes_library_clear_search">Clear search</string>
-    <string name="notes_library_dictate">Dictate</string>
+    <!-- The compact More pill in the Home header. -->
+    <string name="notes_library_more">More</string>
+    <!-- The one primary action under the list; "Record new note" is its content description. -->
+    <string name="notes_library_record_note">Record note</string>
+    <!-- The editor's own record control (NotesScreen.kt) keeps this label. -->
     <string name="notes_library_record">Record</string>
     <string name="notes_library_open_paused">Open paused note</string>
     <string name="notes_library_open_recording">Open recording</string>
@@ -276,7 +280,7 @@
         <item quantity="other">%1$d days left</item>
     </plurals>
     <string name="notes_library_blank_title">Your notes will live here</string>
-    <string name="notes_library_blank_detail">Tap New note to type, or Record to turn a conversation into notes.</string>
+    <string name="notes_library_blank_detail">Tap Record note to turn a conversation into notes. New note and more sit under More.</string>
     <string name="notes_library_blank_footer">Notes stay on this phone.</string>
     <!-- %1$s is what was searched for. -->
     <string name="notes_library_no_results_title">No results for “%1$s”</string>

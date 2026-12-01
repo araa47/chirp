@@ -43,7 +43,7 @@ def bubble_actions():
     def custom(action):
         adb('shell', 'CLASSPATH=/data/local/tmp/chirp-ui-probe.jar', 'app_process', '/', 'dev.chirp.smoke.UiHierarchy',
             'custom-action', shlex.quote(bubble), shlex.quote(action))
-    # The smoke's own editor (Notes → Dictate → Scratchpad), then Gboard so the floating mic shows instead of Chirp's keyboard.
+    # The smoke's own editor (Notes → More → Scratchpad), then Gboard so the floating mic shows instead of Chirp's keyboard.
     m['fresh_editor']()
     adb('shell', 'ime', 'set', 'com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME')
     probe('click', 'Dictate, then edit here')
