@@ -14,6 +14,9 @@ public enum LaunchMode: Equatable, Sendable {
     /// `curated` draws only the set committed under `docs/screenshots/mac`; `designV2` (`--design v2`) draws the v2
     /// design instead of Pond, whatever the stored preference says.
     case renderSnapshots(directory: String, curated: Bool = false, designV2: Bool = false)
+    /// Internal: the crash guard for a music pause (`MediaPauseCoordinator`). It waits on standard input; if Chirp
+    /// closes it without writing `release` (Chirp crashed or quit holding the pause), it plays that player again.
+    case mediaGuard(pid: Int32, bundleID: String?)
     case usage(exitCode: Int32)
 
     public static let usageText = """
@@ -28,6 +31,11 @@ public enum LaunchMode: Equatable, Sendable {
 
     /// `arguments` excludes the executable path. Launch Services may pass `-psn_*`; it is not a CLI flag.
     public static func parse(_ arguments: [String]) -> LaunchMode {
+        if let i = arguments.firstIndex(of: "--media-guard") {
+            guard i + 1 < arguments.count, let pid = Int32(arguments[i + 1]) else { return .usage(exitCode: 64) }
+            let bundle = i + 2 < arguments.count && !arguments[i + 2].hasPrefix("-") ? arguments[i + 2] : nil
+            return .mediaGuard(pid: pid, bundleID: bundle)
+        }
         if arguments.contains("--notes-selftest") { return .notesSelftest }
         if arguments.contains("--call-selftest") { return .callSelftest }
         if arguments.contains("--learn-selftest") { return .learnSelftest }

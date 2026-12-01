@@ -134,6 +134,17 @@ option off nothing changes. Design notes and the rejected variants are in [docs/
 
 Settings → Dictation, off by default: a quiet cue when dictation starts and another when capture ends. Packs: **Chirp** (default; a soft songbird), **Soft** (marimba, a fifth up/down), **Glass**, **Click**, **System** (stock Tink/Pop) and **Custom…** (your own aiff/wav/caf/m4a/mp3 for start and stop, copied into `~/Library/Application Support/Chirp/Sounds/`). The Sounds rows have the on/off switch, the pack picker with ▶ previews and a volume slider (default 60 %). Dictation never waits for the start cue: the microphone opens at once, and the cue's own window (its length + 40 ms; a longer start sound is trimmed to 0.3 s) is zeroed in what is sent, so the cue is never transcribed. The packs are synthesised by `scripts/make-sounds.swift`; see [docs/sounds.md](docs/sounds.md).
 
+### Music pauses while you dictate
+
+Settings → Dictation → **Pause music while dictating**, on by default. When a dictation opens the microphone, whatever owns Now Playing (Music, Spotify, a browser tab, Podcasts…) is paused if it is playing, and played again about 0.4 s after the microphone closes: when you let go, stop, cancel with Esc, or the dictation fails. Chirp only plays what it paused itself, so it never starts anything that wasn't playing:
+
+- In hold to talk it waits 0.3 s (the tap threshold) before pausing, so a stray tap never touches the music.
+- Back-to-back dictations keep one pause instead of playing the music between them.
+- If you press play during a dictation, Chirp lets go and leaves the player alone from then on, including a pause you make yourself afterwards. Another player becoming current does the same.
+- If Chirp quits or crashes while it holds a pause, a small guard process (`ChirpMac --media-guard`, alive only while the pause is held) plays it again.
+
+It sends explicit pause and play commands through MediaRemote (never the play/pause toggle a media key sends). macOS 15.4 and later no longer answer a third-party app's reads of the Now Playing state, so Chirp reads it with `osascript` (about 60 ms, only at the start and end of a dictation and every 2 s while it holds a pause). No permission prompt is involved. Live Notes recordings don't pause music. The log says `media paused|resumed|released|skipped app=<bundle id>`.
+
 ### Silence guard
 
 If the input is digitally silent for 1.5 s you get "No microphone signal" and the session is cancelled. With Keep listening until I stop that only applies before the microphone has carried any sound; later digital silence is a pause.

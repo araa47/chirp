@@ -33,6 +33,8 @@ case .renderSnapshots(let directory, let curated, let designV2):
         FileHandle.standardError.write(Data("render failed: \(error.localizedDescription)\n".utf8))
         exit(1)
     }
+case .mediaGuard(let pid, let bundleID):
+    exit(MediaPauseGuard.run(pid: pid, bundleID: bundleID))
 case .usage(let code):
     // A CLI invocation never launches the UI (which onboards and asks for TCC grants).
     print(LaunchMode.usageText)
