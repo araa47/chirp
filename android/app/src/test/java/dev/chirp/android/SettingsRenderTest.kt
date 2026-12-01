@@ -115,6 +115,10 @@ class SettingsRenderTest {
             val theme = if (night) "dark" else "light"
             dialog("Turn off dictation history?", "history-turn-off-$theme")
             compose.onNodeWithText("Turn off, keep history").performClick()
+            // The switch updates after the history store finishes disabling on Dispatchers.IO.
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasText("Keep dictation history on this phone") and isOff()).fetchSemanticsNodes().isNotEmpty()
+            }
             compose.onNodeWithText("Keep dictation history on this phone").assertIsOff()
             compose.onNodeWithText("Delete history").performScrollTo().performClick()
             dialog("Delete dictation history?", "history-delete-$theme")
