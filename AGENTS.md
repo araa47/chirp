@@ -10,8 +10,12 @@ tracked images) and every clone pays for that.
   `build/screenshots/android-emulator/`), and iOS UI runs keep theirs in the `.xcresult`
   (`$CHIRP_E2E_OUT` for `ios/scripts/e2e-all.sh`). Never point a tool at `docs/`, and never `git add` a render.
 - **Show it in the PR instead.** `gh pr create`, `gh pr edit` and `gh pr comment` take `--attach 'path.png#alt text'` (repeatable,
-  up to 50 files, images and video): gh uploads the file and the body gets a `github.com/user-attachments/...` URL. A
-  `![alt](./shot.png)` in a body file is rewritten to the uploaded asset. Example: `gh pr comment 123 --attach ./before.png --attach ./after.png`.
+  up to 50 files, images and video): gh uploads the file and the body gets a `github.com/user-attachments/...` URL. For an
+  inline image, attach the same file named by the Markdown reference. For example, create the PR with
+  `gh pr create --draft --title 'UI evidence' --body-file /tmp/pr-body.md --attach '/tmp/shot.png#Notes library'`, and put
+  `![Notes library](./shot.png)` in `/tmp/pr-body.md`. With `--body-file`, that relative path resolves from the body's
+  directory. A local Markdown path without the matching `--attach` does not upload the image. Example comment attachments:
+  `gh pr comment 123 --attach ./before.png --attach ./after.png`.
 - **PR attachments are public.** This repository is public, so anyone can open them. Attach only screenshots that show synthetic or
   test data: never real dictation text, notes, names, device names, tailnet hostnames, tokens or pairing QR codes. Anything else
   stays local in `/tmp` or the evidence dir and is described in words.
