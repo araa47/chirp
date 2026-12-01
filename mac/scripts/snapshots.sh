@@ -4,7 +4,7 @@
 #   scripts/snapshots.sh tracked   also overwrites the images already tracked in docs/screenshots/mac (the ones a doc,
 #                                  the site or a test needs) with the fresh render; it never adds or deletes a file there
 #   scripts/snapshots.sh all       renders every scenario into a temporary directory for review
-# Screenshots are PR evidence, not repo content: attach renders to the PR (scripts/pr-evidence.sh) instead of committing them.
+# Screenshots are PR evidence, not repo content: attach renders to the PR (gh pr comment <N> --attach FILE#alt) instead of committing them.
 set -eu
 cd "$(dirname "$0")/.."
 SCRATCH=${CHIRP_MAC_SCRATCH:-.build}

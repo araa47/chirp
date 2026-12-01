@@ -108,7 +108,7 @@ dependencies {
 // Opt-in live transport check against a running chirp-server (see README "JVM live check").
 // Without -Pchirp.live.url the LiveServerTest is skipped.
 // Robolectric renders always go to build/screenshots (gitignored): screenshots are PR evidence, not repo content.
-// Attach the ones a reviewer should see with scripts/pr-evidence.sh; never copy them into docs/ unless a doc embeds them.
+// Attach the ones a reviewer should see with `gh pr comment <N> --attach file.png`; never copy them into docs/ unless a doc embeds them.
 tasks.withType<Test>().configureEach {
     systemProperty("chirp.screenshots", layout.buildDirectory.dir("screenshots").get().asFile.absolutePath)
     // Robolectric on JDK 17+: https://robolectric.org/getting-started/#running-with-java-17-and-higher

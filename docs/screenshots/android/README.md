@@ -25,8 +25,8 @@ What is kept, and who needs it:
 | Robolectric renders (`./gradlew testDebugUnitTest`, every `*RenderTest`, `NotesSpeakersTest` and so on) | `android/app/build/screenshots/` (gitignored `build/`) |
 | Emulator checks (`android/scripts/e2e-all.sh`, `emulator-*.py`) | `$CHIRP_E2E_OUTPUT`: `/tmp/chirp-android-e2e.*` for the sweep, `build/screenshots/android-emulator/` for a bare `emulator-check.py` or `emulator-smoke.py` |
 
-To show a change in a PR, attach the relevant renders with `scripts/pr-evidence.sh` (it prints Markdown to paste into the PR
-description) and do not `git add` them. To put a capture in a doc or on the site, embed it from that doc in the same PR and
+To show a change in a PR, attach the relevant renders with `gh pr comment <N> --attach file.png#alt` (synthetic data only: attachments on
+this public repo are public) and do not `git add` them. To put a capture in a doc or on the site, embed it from that doc in the same PR and
 `git add -f` only that file. Renders are not pixel-stable across runs (ripple, anti-aliasing), so refresh a kept file only
 when the change really alters it.
 

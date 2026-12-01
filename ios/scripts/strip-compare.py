@@ -11,7 +11,7 @@ Inputs are current captures, not hand-made crops:
   `./gradlew testDebugUnitTest --tests dev.chirp.android.KeyboardRenderTest` (they land in
   android/app/build/screenshots).
 
-The result is review evidence: attach it to the PR (scripts/pr-evidence.sh) instead of committing it.
+The result is review evidence: attach it to the PR (gh pr comment <N> --attach FILE#alt) instead of committing it.
 
 Usage: uv run --with pillow python ios/scripts/strip-compare.py [--android DIR] [--ios DIR] [--out DIR]
 """

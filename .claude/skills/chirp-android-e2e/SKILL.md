@@ -68,17 +68,17 @@ credentials.
 Robolectric renders (`./gradlew testDebugUnitTest`) always land in the gitignored
 `android/app/build/screenshots/`, and the emulator sweep writes to its evidence folder. **Never `git add` a screenshot**
 (`docs/screenshots/` ignores new media on purpose), and never point a script at `docs/`. To show a change, pick the few
-images a reviewer needs and attach them to the PR:
+images a reviewer needs and attach them to the PR with gh, which uploads them to GitHub without committing anything:
 
 ```bash
-scripts/pr-evidence.sh --pr 123 --title "Notes library, cover, light and dark" \
-  android/app/build/screenshots/notes-library-cover-*.png      # posts an inline PR comment
+gh pr comment 123 --attach "android/app/build/screenshots/notes-library-cover-populated-light.png#Notes library, light" \
+  --attach "android/app/build/screenshots/notes-library-cover-populated-dark.png#Notes library, dark"
+# also: gh pr create --body-file body.md --attach FILE#alt   |   gh pr edit 123 --attach FILE#alt (keeps the body, appends)
 ```
 
-`gh` cannot upload images to a PR and `gh gist create` rejects binaries, so the helper pushes them to a secret gist with git
-and prints Markdown that GitHub renders inline (900 px wide by default; `--full` keeps the size). Do this after `gh pr create`
-and before the PR gate, and say in the PR body what each image shows. The repo is public: attach synthetic fixtures only,
-never a token, pairing link, host name or real text. An image belongs in the repo only when a tracked doc embeds it (or the
-site build or a test reads it): embed it from that doc in the same PR, `git add -f` just that file, then run
+`--attach` is repeatable (up to 50 files, images and video); a `![alt](./shot.png)` in the body or `--body-file` is rewritten to
+the uploaded `github.com/user-attachments/...` asset, and unreferenced attachments are appended. Do this after `gh pr create` and
+before the PR gate, and say in the PR body what each image shows. **PR attachments are public**: this repository is public, so anyone can open them. Attach only screenshots that show synthetic or test data. Never real dictation text, notes, names, device names, tailnet hostnames, tokens or pairing QR codes; anything else stays local in `/tmp` or the evidence dir and is described in words. An image belongs in the repo only when a tracked doc
+embeds it (or the site build or a test reads it): embed it from that doc in the same PR, `git add -f` just that file, then run
 `python3 scripts/check-doc-images.py`. Read [reference.md](reference.md) for targeted UI checks, safe
 evidence collection, and recovery from emulator/harness failures.

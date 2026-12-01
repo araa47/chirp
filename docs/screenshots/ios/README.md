@@ -16,7 +16,7 @@ named by `site/pages/`.
 
 UI runs attach every screenshot to the `.xcresult` (`keepAlways`); nothing writes into the repository. `ios/scripts/e2e-all.sh`
 exports them to `$CHIRP_E2E_OUT/<device>-attachments/` (default `/tmp/chirp-ios-e2e-all.*`). Attach the ones a reviewer
-should see to the PR with `scripts/pr-evidence.sh`. Embed one in a doc only when the doc needs it, then `git add -f` that file.
+should see to the PR with `gh pr comment <N> --attach file.png#alt` (public repo: synthetic data only). Embed one in a doc only when the doc needs it, then `git add -f` that file.
 
 The shell and Settings captures come from `TEST_RUNNER_CHIRP_SCREENSHOTS=1` UI runs on iPhone and iPad simulators:
 `ChirpScreenshotUITests/testCaptureShell`, `ChirpSettingsUITests/testCaptureSettingsTour`,

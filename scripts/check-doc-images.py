@@ -32,6 +32,8 @@ GOVERNED = ("docs/screenshots/", "docs/review/")
 # Vendored upstream and the site templates (their `{{root}}`-relative paths are validated by site/build.py) are out of scope.
 SKIP_DOCS = ("android/keyboard/upstream/", "site/pages/", "site/layout.html")
 EMBED = re.compile(r"""(?:\]\(|src=["']|srcset=["']|href=["'])\s*<?([^)\s"'>]+?\.(?:png|jpe?g|gif|webp|svg|heic))""", re.I)
+FENCE = re.compile(r"^(```|~~~).*?^\1", re.S | re.M)
+INLINE_CODE = re.compile(r"`[^`\n]*`")
 PATH_MENTION = re.compile(r"docs/(?:screenshots|review)/[A-Za-z0-9_./-]*\.(?:png|jpe?g|gif|webp|heic)", re.I)
 
 
@@ -48,7 +50,9 @@ def main() -> int:
 
     for doc in sorted(docs):
         text = (ROOT / doc).read_text(errors="ignore")
-        for match in EMBED.finditer(text):
+        # Examples of embed syntax inside code fences or inline code are documentation, not embeds.
+        prose = INLINE_CODE.sub("", FENCE.sub("", text))
+        for match in EMBED.finditer(prose):
             ref = match.group(1)
             if ref.startswith(("http://", "https://", "data:", "{{", "//")):
                 continue
@@ -78,7 +82,7 @@ def main() -> int:
         if image not in kept:
             problems.append(
                 f"{image}: tracked but nothing needs it. Screenshots are PR evidence, not repo content: "
-                "`git rm` it and attach it to the PR (scripts/pr-evidence.sh), or embed it from the doc that needs it."
+                "`git rm` it and attach it to the PR (`gh pr comment <N> --attach FILE`), or embed it from the doc that needs it."
             )
 
     if "--list" in sys.argv:
