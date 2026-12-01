@@ -27,7 +27,7 @@ credential or personal text is included.
   live one-line summary, and one detail page per category behind them (medium top bars collapse on scroll).
   Paragraph help lives behind the ⓘ on the row; Notes retention and kept audio sit under Notes, dictation
   history under Privacy & history. `two-pane` shows the Fold inner screen's list-and-detail layout.
-  Regenerate with `./gradlew -Pchirp.updateScreenshots testDebugUnitTest --tests '*SettingsRenderTest*'`.
+  Regenerate under `android/app/build/screenshots/` with `./gradlew testDebugUnitTest --tests '*SettingsRenderTest*'`.
 - `history-{list,empty,off}-{cover,inner}-{light,dark}.png`: the History tab, titled "Dictation history" with
   one line saying what it holds. Flat list rows lead with the target app's icon (PackageManager by label, with a
   neutral glyph fallback) on white over the pond background, as on iOS; day groups are Today, Yesterday, the
@@ -36,7 +36,7 @@ credential or personal text is included.
 - `history-note-actions-{cover,inner,large}-{light,dark}.png`: the History long-press menu names the latest
   destination and offers **Save as new note**. Popup renders cover phone and tablet widths, a wrapped title,
   and Android font scale 200% (`large`). Rendered by `HistoryActionsRenderTest`; regenerate with
-  `./gradlew :app:testDebugUnitTest --tests '*HistoryActionsRenderTest' -Pchirp.updateScreenshots`.
+  `./gradlew :app:testDebugUnitTest --tests '*HistoryActionsRenderTest'` (renders under `app/build/screenshots/`).
 - `onboarding-{welcome,keyboard,microphone,pair}-{light,dark}.png` plus `-font-200-*`, `keyboard-done-*`,
   `pair-{failed,checking,connected}-*`: the wizard laid out like iOS's: the welcome page carries the approved
   full-bleed pond art edge to edge, then a bold title and three feature lines; the other pages have Back under the
@@ -220,9 +220,12 @@ Robolectric PixelCopy helper.
 Regenerate this set and the existing detail states deliberately:
 
 ```sh
-./gradlew testDebugUnitTest -Pchirp.updateScreenshots \
+./gradlew testDebugUnitTest \
   --tests '*NotesLibraryScreenTest*' --tests '*NotesRenderTest*'
 ```
+
+Renders land in `app/build/screenshots/`. Review them there, then copy only
+deliberately refreshed images into this curated gallery.
 
 The starting screen is Notes (the retired Home dashboard's `home-*` captures were removed); `notes-{cover,inner}-*`
 remain detail/editor review states of the note pane on its own. All fixture

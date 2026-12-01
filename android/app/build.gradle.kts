@@ -107,12 +107,12 @@ dependencies {
 
 // Opt-in live transport check against a running chirp-server (see README "JVM live check").
 // Without -Pchirp.live.url the LiveServerTest is skipped.
-// Robolectric renders go to build/screenshots, so a test run never rewrites the committed PNGs with rendering noise.
-// Refresh docs/screenshots/android on purpose with -Pchirp.updateScreenshots.
-val updateScreenshots = providers.gradleProperty("chirp.updateScreenshots").isPresent
+// Robolectric renders stay under build/screenshots by default. Override chirp.screenshots
+// only when deliberately reviewing or refreshing the curated docs captures.
+val screenshotOutput = providers.gradleProperty("chirp.screenshots").orNull
+    ?: layout.buildDirectory.dir("screenshots").get().asFile.absolutePath
 tasks.withType<Test>().configureEach {
-    systemProperty("chirp.screenshots", (if (updateScreenshots) rootProject.file("../docs/screenshots/android")
-        else layout.buildDirectory.dir("screenshots").get().asFile).absolutePath)
+    systemProperty("chirp.screenshots", screenshotOutput)
     // Robolectric on JDK 17+: https://robolectric.org/getting-started/#running-with-java-17-and-higher
     jvmArgs(
         "--add-opens=java.base/java.lang=ALL-UNNAMED",

@@ -1,5 +1,12 @@
 # Host-wide queue
 
+## PR screenshots
+
+Keep emulator evidence in `/tmp` or the ignored `.scratch/evidence/android/`
+directory. Attach only synthetic captures to public PRs, for example
+`gh pr comment 123 --attach '.scratch/evidence/android/screen.png#Android emulator'`.
+See the [repo PR screenshot guidance](../../../AGENTS.md) for inline body images.
+
 Run only one Chirp emulator at a time across all worktrees. `e2e-all.sh` queues
 with `emulator-lock.py`; do not bypass its lease by launching an AVD separately.
 For a targeted manual session, hold the same lease in the shell that owns the

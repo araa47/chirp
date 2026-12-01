@@ -5,6 +5,8 @@ description: Recreate and run Chirp Android end-to-end checks against a disposab
 
 # Chirp Android E2E
 
+For PR screenshot uploads, follow the repo's [PR screenshot guidance](../../../AGENTS.md).
+
 Run from the repository root on macOS. Read `docs/TESTING.md` for the full local
 checks and physical-device acceptance boundaries. This sweep uses synthetic
 speech through the real capture/transport/MLX server, not a fake transcript.

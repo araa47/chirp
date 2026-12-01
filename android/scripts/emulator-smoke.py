@@ -19,7 +19,7 @@ SERIAL = emulator_serial()
 PACKAGE = 'dev.chirp.android'
 IME = PACKAGE + '/.ChirpImeService'
 ROOT = Path(__file__).resolve().parents[2]
-OUT = Path(os.environ.get('CHIRP_E2E_OUTPUT', ROOT / 'docs/screenshots/android'))
+OUT = Path(os.environ.get('CHIRP_E2E_OUTPUT', ROOT / '.scratch/evidence/android'))
 
 
 def adb(*args):

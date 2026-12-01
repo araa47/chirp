@@ -22,7 +22,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Renders the settings tree to docs/screenshots/android/settings-*.png: cover width, Fold inner width (two panes), light, dark and 200% font. */
+/** Renders the settings tree to the configured screenshot output: cover/Fold widths, light/dark and 200% font. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37], qualifiers = "w411dp-h891dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

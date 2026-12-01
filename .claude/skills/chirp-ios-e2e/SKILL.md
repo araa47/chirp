@@ -5,6 +5,8 @@ description: Run, recreate or extend end-to-end tests of Chirp on iPhone/iPad si
 
 # Chirp iOS/iPadOS end-to-end testing
 
+For PR screenshot uploads, follow the repo's [PR screenshot guidance](../../../AGENTS.md).
+
 Everything runs on **simulators** (never a device) against a **throwaway real `chirp-server`** (port 7899, temporary HOME, own token; never 7821 or the user's running server). Needs full Xcode, `uv`, `ffmpeg`, `say`, and the cached model at `~/.koi/voice-models/parakeet-mlx` (override `CHIRP_MODEL_DIR`). Long details and pitfalls: [reference.md](reference.md).
 
 ## One command

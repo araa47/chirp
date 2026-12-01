@@ -10,6 +10,7 @@ local.properties
 *.jks
 /debug-retained/
 .koi/
+.scratch/
 .pytest_cache/
 .ruff_cache/
 server/fixtures/

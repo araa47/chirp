@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build docs/screenshots/ios/strip-compare-{iphone,ipad}-{light,dark}.png: Chirp Keyboard's top row beside Android's
+"""Build ignored ios/.build/strip-compare/ comparison PNGs: Chirp Keyboard's top row beside Android's
 keyboard strip, state by state (idle, listening, polishing, final, offline).
 
 Inputs are current captures, not hand-made crops:
@@ -11,6 +11,7 @@ Inputs are current captures, not hand-made crops:
   android/app/build/screenshots).
 
 Usage: uv run --with pillow python ios/scripts/strip-compare.py [--android DIR] [--ios DIR] [--out DIR]
+The default output is ios/.build/strip-compare; inputs remain the curated iOS gallery and Android build renders.
 """
 import argparse
 from pathlib import Path
@@ -93,8 +94,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--android", type=Path, default=ROOT / "android/app/build/screenshots")
     parser.add_argument("--ios", type=Path, default=ROOT / "docs/screenshots/ios")
-    parser.add_argument("--out", type=Path, default=ROOT / "docs/screenshots/ios")
+    parser.add_argument("--out", type=Path, default=ROOT / "ios/.build/strip-compare")
     args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
     for device in DEVICES:
         for look in ("light", "dark"):
             path = args.out / f"strip-compare-{device}-{look}.png"

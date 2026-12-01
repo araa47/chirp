@@ -1,5 +1,12 @@
 # chirp-ios-e2e reference
 
+## PR screenshots
+
+Keep simulator evidence in `/tmp` or an ignored build/evidence directory.
+Attach only synthetic captures to public PRs, for example
+`gh pr comment 123 --attach '/tmp/chirp-pr-evidence/iphone.png#iPhone simulator'`.
+See the [repo PR screenshot guidance](../../../AGENTS.md) for inline body images.
+
 ## What the sweep proves and does not
 Proves: the app, keyboard and widgets build and unit-test on an iPhone and iPad simulator; the full UI scheme passes against a real local server; the server log holds no transcript. Does not prove: the real microphone, signing/provisioning, background audio on a device, lock-screen behaviour, Control Center/Action Button, App Store acceptance (operator device gates, `docs/milestones/M5-ios.md`).
 

@@ -309,7 +309,7 @@ def main():
     with socket.socket() as probe:
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         probe.bind(("127.0.0.1", opt.server_port))
-    output = Path(os.environ.get("CHIRP_E2E_OUTPUT", ROOT / "docs/screenshots/android"))
+    output = Path(os.environ.get("CHIRP_E2E_OUTPUT", ROOT / ".scratch/evidence/android"))
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="chirp-emulator-") as name:
         work = Path(name)
