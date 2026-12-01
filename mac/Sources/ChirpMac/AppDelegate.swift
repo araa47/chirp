@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var notes = NotesController(health: { [controller] in controller.health })
     private let serverWatch = ServerWatch()
     private let updateCheckWindow = UpdateCheckWindowController()
+    private let installer = AppInstaller()
     private lazy var notesWindow = NotesWindowController(notes: notes)
     private let history = DictationHistory()
     private let learning = EditLearning()
@@ -97,6 +98,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         historyTimer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [history] _ in
             Task { @MainActor in await history.maintain(retention: settings.historyRetention) }
         }
+    }
+
+    /// Install Update in Check for Updates: it waits while a dictation or Live Notes runs, and updates the server only
+    /// when it is Chirp's own LaunchAgent install on this Mac.
+    private func setUpInstaller() {
+        updateCheckWindow.installer = installer
+        installer.blockedReason = { [controller, notes] in
+            InstallPresentation.blockedReason(dictating: controller.state.isActive, notesActive: notes.isActive)
+        }
+        installer.serverPlan = {
+            let config = settings.serverConfig()
+            let home = NSHomeDirectory()
+            let plist = URL(fileURLWithPath: home + "/Library/LaunchAgents/\(ServerProcess.managedLabel).plist")
+            return InstallServerPlan.make(local: config.isLoopback, host: config.host, port: config.baseURL.port ?? 7821,
+                                          agentProgram: (try? Data(contentsOf: plist)).flatMap(ServerUpdate.agentProgram(plist:)), home: home)
+        }
+        installer.onChange = { [updateCheckWindow] in updateCheckWindow.serverChanged() }
+        installer.windowShowsProgress = { [updateCheckWindow] in updateCheckWindow.isVisible }
     }
 
     /// The menu's newest dictation: this run's, else History's newest entry after a relaunch.
@@ -198,6 +217,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await serverWatch.update(health: controller.health)
         }
         updateCheckWindow.fixServer = { [serverWatch] in serverWatch.fix() }
+        setUpInstaller()
         notes.model.onFixServer = { [serverWatch] in serverWatch.fix() }
         notes.model.onServerSettings = { [settingsWindow] in settingsWindow.show(tab: .advanced) }
         serverWatch.onFixed = { [controller] in Task { await controller.refreshHealth() } }
@@ -233,8 +253,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.menu?.refreshIcon()
             self?.notes.healthChanged()
             Task { await serverWatch.update(health: controller.health) }
+            self?.updateCheckWindow.serverChanged()
         }
         controller.isBlocked = { [notes] in notes.isActive }
+        installer.launched()
         notes.health = { [controller] in controller.health }
         notes.isDictating = { [controller] in controller.state.isActive }
         notes.onChange = { [weak self] in
@@ -243,6 +265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Recording behind a closed window keeps the Dock icon, so the window can be found again.
             let active = self.notes.isActive
             if self.dock.presence.recording != active { self.dock.update { $0.recordingChanged(active) } }
+            self.updateCheckWindow.serverChanged()
         }
         notes.onShowWindow = { [weak self] focus in self?.notesWindow.show(focus: focus) }
         settingsWindow.onCallAudioDefaultChange = { [notes] in notes.defaultSourcesChanged() }

@@ -2,7 +2,8 @@ import AppKit
 import ChirpCore
 
 /// The Check for Updates window: where Chirp stands against GitHub, where the server stands against Chirp, and the
-/// buttons that apply (View on GitHub, Retry or Check Again, and the server's Update Server / Restart).
+/// buttons that apply (Install Update or Reinstall, View on GitHub, Retry or Check Again, and the server's Update Server /
+/// Restart). Install Update's progress or failure (with Show Log) sits under Chirp's lines.
 @MainActor
 public final class UpdateCheckView: NSView {
     public static let width: CGFloat = 460
@@ -11,6 +12,9 @@ public final class UpdateCheckView: NSView {
     /// "Retry" after a failed check, "Check Again" otherwise.
     public let again = NSButton(title: UpdateReport.checkAgainButtonTitle, target: nil, action: nil)
     public let serverFix = NSButton(title: ServerFix.update.buttonTitle, target: nil, action: nil)
+    /// Install Update, or Reinstall; only when it is offered or an update runs.
+    public let install = NSButton(title: AppInstall.installButtonTitle, target: nil, action: nil)
+    public let showLog = NSButton(title: AppInstall.showLogButtonTitle, target: nil, action: nil)
 
     private let appIcon = NSImageView()
     private let appHeadline = NSTextField(wrappingLabelWithString: "")
@@ -19,6 +23,10 @@ public final class UpdateCheckView: NSView {
     private let serverIcon = NSImageView()
     private let serverHeadline = NSTextField(wrappingLabelWithString: "")
     private let serverDetails = NSTextField(wrappingLabelWithString: "")
+    private let installIcon = NSImageView()
+    private let installSpinner = NSProgressIndicator()
+    private let installNote = NSTextField(wrappingLabelWithString: "")
+    private var installRow: NSStackView!
 
     public init() {
         super.init(frame: .zero)
@@ -27,8 +35,16 @@ public final class UpdateCheckView: NSView {
         let privacy = Self.secondary(Self.privacyNote)
         privacy.textColor = .tertiaryLabelColor
 
-        for button in [gitHub, again, serverFix] { button.bezelStyle = .rounded }
+        for button in [gitHub, again, serverFix, install, showLog] { button.bezelStyle = .rounded }
         serverFix.controlSize = .small
+        showLog.controlSize = .small
+        // The primary action: Return presses it, and it only opens the confirmation.
+        install.keyEquivalent = "\r"
+        install.setAccessibilityIdentifier("update-install")
+        showLog.setAccessibilityIdentifier("update-show-log")
+        installNote.setAccessibilityIdentifier("update-install-note")
+        installSpinner.style = .spinning; installSpinner.controlSize = .small; installSpinner.isIndeterminate = true
+        installSpinner.isDisplayedWhenStopped = false
         gitHub.setAccessibilityIdentifier("update-view-on-github")
         again.setAccessibilityIdentifier("update-check-again")
         serverFix.setAccessibilityIdentifier("update-server-fix")
@@ -39,31 +55,42 @@ public final class UpdateCheckView: NSView {
 
         let appRow = Self.row(icon: appIcon, spinner: appSpinner, headline: appHeadline)
         let serverRow = Self.row(icon: serverIcon, spinner: nil, headline: serverHeadline)
-        for text in [appDetails, serverDetails] { text.font = MenuStyle.secondaryFont; text.textColor = .secondaryLabelColor }
+        for text in [appDetails, serverDetails, installNote] { text.font = MenuStyle.secondaryFont; text.textColor = .secondaryLabelColor }
+        installRow = Self.row(icon: installIcon, spinner: installSpinner, headline: installNote)
+        installNote.font = MenuStyle.secondaryFont
+        let installLog = NSStackView(views: [showLog])
+        installLog.orientation = .horizontal
+        installLog.edgeInsets = NSEdgeInsets(top: 0, left: 20, bottom: 0, right: 0)
+        // The line and its Show Log button as one block, so the gap to Server is the same with or without the button.
+        let installBlock = NSStackView(views: [installRow, installLog])
+        installBlock.orientation = .vertical
+        installBlock.alignment = .leading
+        installBlock.spacing = 6
 
-        let buttons = NSStackView(views: [gitHub, NSView(), again])
+        let buttons = NSStackView(views: [gitHub, install, NSView(), again])
         buttons.orientation = .horizontal
         buttons.edgeInsets = NSEdgeInsets(top: 10, left: 0, bottom: 0, right: 0)
         let serverFixRow = NSStackView(views: [serverFix])
         serverFixRow.orientation = .horizontal
         serverFixRow.edgeInsets = NSEdgeInsets(top: 0, left: 20, bottom: 0, right: 0)
 
-        let stack = NSStackView(views: [title, Self.section("Chirp"), appRow, appDetails, Self.section("Server"), serverRow, serverDetails,
-                                        serverFixRow, buttons, privacy])
+        let stack = NSStackView(views: [title, Self.section("Chirp"), appRow, appDetails, installBlock, Self.section("Server"),
+                                        serverRow, serverDetails, serverFixRow, buttons, privacy])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 6
         stack.setCustomSpacing(14, after: title)
-        stack.setCustomSpacing(18, after: appDetails)
+        stack.setCustomSpacing(10, after: appDetails)
+        stack.setCustomSpacing(18, after: installBlock)
         stack.setCustomSpacing(16, after: serverFixRow)
         stack.setCustomSpacing(12, after: buttons)
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         let inner = Self.width - 56
-        for view in [appRow, appDetails, serverRow, serverDetails, buttons, privacy] as [NSView] {
+        for view in [appRow, appDetails, installRow, serverRow, serverDetails, buttons, privacy] as [NSView] {
             view.widthAnchor.constraint(equalToConstant: inner).isActive = true
         }
-        for text in [appHeadline, appDetails, serverHeadline, serverDetails, privacy] { text.preferredMaxLayoutWidth = inner - (text === privacy || text === appDetails || text === serverDetails ? 0 : 20) }
+        for text in [appHeadline, appDetails, installNote, serverHeadline, serverDetails, privacy] { text.preferredMaxLayoutWidth = inner - (text === privacy || text === appDetails || text === serverDetails ? 0 : 20) }
         NSLayoutConstraint.activate([
             widthAnchor.constraint(equalToConstant: Self.width),
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 28),
@@ -75,7 +102,7 @@ public final class UpdateCheckView: NSView {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError("not used") }
 
     /// Shown under the buttons and in the docs: what a check sends.
-    public static let privacyNote = "Checking sends one request to GitHub, only when you ask, with no account, token or identifier. Nothing is downloaded or installed."
+    public static let privacyNote = "Checking sends one request to GitHub, only when you ask, with no account, token or identifier. Nothing is downloaded or installed until you press Install Update and confirm."
 
     /// The window's height for the current content.
     public var fittingHeight: CGFloat { layoutSubtreeIfNeeded(); return fittingSize.height }
@@ -106,9 +133,30 @@ public final class UpdateCheckView: NSView {
         // The button's own row collapses when there is no button.
         serverFix.superview?.isHidden = serverFix.isHidden
 
+        applyInstall(report.install)
+
         gitHub.title = UpdateReport.gitHubButtonTitle
         again.title = app.offersRetry ? UpdateReport.retryButtonTitle : UpdateReport.checkAgainButtonTitle
         again.isEnabled = app.tone != .working
+    }
+
+    private func applyInstall(_ install: InstallPresentation?) {
+        self.install.isHidden = install == nil
+        self.install.title = install?.buttonTitle ?? AppInstall.installButtonTitle
+        self.install.isEnabled = install?.isEnabled ?? false
+        let note = install?.note
+        installNote.stringValue = note ?? ""
+        installRow.isHidden = note == nil
+        installRow.superview?.isHidden = note == nil
+        // Without the install line the Server section keeps its usual distance from Chirp's lines.
+        (appDetails.superview as? NSStackView)?.setCustomSpacing(note == nil ? 18 : 10, after: appDetails)
+        let tone = install?.tone ?? .ok
+        installSpinner.isHidden = tone != .working
+        if tone == .working { installSpinner.startAnimation(nil) } else { installSpinner.stopAnimation(nil) }
+        installIcon.isHidden = tone == .working
+        Self.set(installIcon, tone: tone)
+        showLog.isHidden = install?.showsLog != true
+        showLog.superview?.isHidden = showLog.isHidden
     }
 
     // MARK: pieces

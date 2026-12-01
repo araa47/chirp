@@ -90,7 +90,7 @@ import Testing
         #expect(state.headline == "6 updates on GitHub since this build")
         #expect(state.tone == .warning)
         #expect(state.details == ["Latest changes:", "• six", "• five", "• four", "• three", "", AppUpdateState.howToUpdate])
-        #expect(AppUpdateState.howToUpdate == "To update a source install, rerun scripts/install-mac.sh from an updated checkout, or chirp-app-install on Nix-managed Macs. Then Update Server brings the server along.")
+        #expect(AppUpdateState.howToUpdate == "Install Update downloads main, builds it on this Mac and restarts Chirp, then updates Chirp’s own server. Or rerun scripts/install-mac.sh from an updated checkout, or chirp-app-install on Nix-managed Macs.")
     }
 
     @Test func oneUpdateIsSingular() {

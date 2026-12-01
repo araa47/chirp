@@ -202,6 +202,18 @@ Network needed for steps 2 to 4; never click Update Server on a server you canno
 4. Turn Wi-Fi off, press **Check Again**: "Couldn't reach GitHub." with "This Mac is offline.", **Retry** and **View on GitHub**. A build whose commit is only on this Mac (not pushed) says "GitHub doesn't know this build". A build from a tree without `.git` says "This build has no commit to compare." and makes no request.
 5. With the server out of date or updatable, its button inside the window works and shows "Updating server…". With Settings → Server pointing at another machine, the line names the host and has no button.
 
+### Install Update
+
+Needs network, about 5 minutes, the Command Line Tools and `uv`, and a Mac whose `~/Applications/Chirp.app` and Chirp-managed server you may replace and restart (never the Mac whose server other devices dictate to). The automated half is `server/tests/test_mac_install_update.py` (a local bare repository, a fake bundle step, an isolated HOME) and `AppInstallTests`.
+
+1. Install an app built a few commits behind `main` (`git checkout <older sha>` in a throwaway checkout, `mac/scripts/bundle.sh`, `mac/scripts/install.sh`) and open it. Check for Updates shows "N updates on GitHub since this build" with **Install Update** next to View on GitHub. From a dirty checkout the button says **Reinstall**; on `main`'s tip with a clean tree there is no button.
+2. Start a dictation (or Live Notes) and look at the window: the button is disabled with "Finish the dictation first: installing quits Chirp." (or the Live Notes line). Stop it: the button comes back.
+3. Click **Install Update**: a sheet names "Install Chirp abc1234 from main?" with `main`'s current tip (compare `git ls-remote https://github.com/<repo> main`), the download/build/restart steps, the server sentence and the log path. **Cancel**: nothing is in `~/Library/Application Support/Chirp/source` and no `update-status.json` was written.
+4. Confirm: the window shows Downloading…, Building… (about 3 minutes), Restarting Chirp…; `tail -f ~/Library/Logs/Chirp/update.log` follows along. Chirp quits, opens again and shows "Chirp updated to abc1234" with "Server updated and restarted." (or the reason the server was left alone). Check for Updates now says up to date, `~/Applications/Chirp.app.prev` is the old app, Microphone and Accessibility still work (same signing identity), and a second launch shows no notice.
+5. While a `swift run` debug Chirp (or `--selftest`) runs from a checkout, run the update again (or `mac/scripts/install.sh`): only `~/Applications/Chirp.app` quits, the debug process keeps running (`ps -axo pid=,comm= | grep ChirpMac`).
+6. Failure: move `uv` out of its four folders and press Install Update again: the window shows "uv is missing. Install it (…), then try again." with **Show Log** (the log names the step), and nothing in `~/Applications` or the clone changed. Edit a file in `~/Library/Application Support/Chirp/source` and update again: the edit is gone (the clone is force-cleaned). The rollback after a swap (a new app that does not start) is covered by `test_a_new_app_that_does_not_start_is_rolled_back_and_the_old_one_opens`.
+7. With Settings → Server pointing at another machine, the sheet says that server is left alone and the result repeats it.
+
 ### Local changes in a build
 
 Needs a throwaway checkout and a Chirp-managed server you can restart.

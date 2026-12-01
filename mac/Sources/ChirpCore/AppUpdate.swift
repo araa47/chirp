@@ -148,7 +148,7 @@ public enum AppUpdateState: Equatable, Sendable {
         }
     }
 
-    public static let howToUpdate = "To update a source install, rerun scripts/install-mac.sh from an updated checkout, or chirp-app-install on Nix-managed Macs. Then Update Server brings the server along."
+    public static let howToUpdate = "Install Update downloads main, builds it on this Mac and restarts Chirp, then updates Chirp’s own server. Or rerun scripts/install-mac.sh from an updated checkout, or chirp-app-install on Nix-managed Macs."
 
     /// Retry is offered when asking again could change the answer.
     public var offersRetry: Bool { if case .unreachable = self { true } else { false } }
@@ -198,6 +198,8 @@ public struct AppUpdateChecker: Sendable {
     private let transport: Transport
 
     public init(transport: @escaping Transport = AppUpdateChecker.urlSession) { self.transport = transport }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) { try await transport(request) }
 
     public func check(_ build: AppBuild) async -> AppUpdateState {
         guard build.shortCommit != nil, let url = build.compareAPIURL else { return .noCommit }
@@ -271,9 +273,12 @@ public struct UpdateReport: Equatable, Sendable {
     public var server: ServerUpdateStatus
     /// What Update Server or a restart is doing or said last ("Updating server…", a failure).
     public var serverMessage: String?
+    /// Install Update (or Reinstall) and its progress; nil when it is not offered and nothing runs.
+    public var install: InstallPresentation?
 
-    public init(build: AppBuild, app: AppUpdateState, server: ServerUpdateStatus, serverMessage: String? = nil) {
-        self.build = build; self.app = app; self.server = server; self.serverMessage = serverMessage
+    public init(build: AppBuild, app: AppUpdateState, server: ServerUpdateStatus, serverMessage: String? = nil,
+                install: InstallPresentation? = nil) {
+        self.build = build; self.app = app; self.server = server; self.serverMessage = serverMessage; self.install = install
     }
 
     public static let gitHubButtonTitle = "View on GitHub"
