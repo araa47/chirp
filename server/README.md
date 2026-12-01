@@ -58,7 +58,7 @@ Useful flags:
 | `--onnx-intra-op-num-threads N` | Parakeet ONNX threads within operators; `0` lets ONNX Runtime choose |
 | `--onnx-inter-op-num-threads N` | Parakeet ONNX threads across operators; only effective with parallel execution |
 | `--engine sensevoice` | Local CPU Mandarin/English recognition; see [SenseVoice](#sensevoice-cpu-backend) |
-| `--precision float16\|bfloat16` | Experiments; see [streaming and finalization](#streaming-and-finalization) |
+| `--precision float32\|bfloat16` | MLX Parakeet weights; `float16` is the default, see [Parakeet MLX precision](#parakeet-mlx-precision) |
 | `--streaming incremental` | Upstream cached-context streaming instead of the measured rolling default |
 | `--finalization segments` | Opt-in pause-precommit finalization |
 | `--debug-retain` | Opt into local debug recording — see [Privacy and debugging](#privacy-and-debugging) |
@@ -313,7 +313,7 @@ re-transcription switch. Clients require the capability rather than falling back
 - Silence produces no hallucinated final.
 - `--finalization segments` explicitly enables pause precommit: after at least 400 ms of low signal, the preceding segment is full-decoded and frozen, and only the remaining tail is decoded at stop. Its `stable` contains the frozen segments (suppressed when final correction can revise them). Both modes matched full-decode WER on the measured continuous and controlled-pause fixtures, but segment mode regressed the short continuous fixture's paired median final latency, so it remains opt-in.
 - `--streaming incremental` uses upstream's documented cached context and one-second chunks, with full re-decoding for final quality. The measured rolling path stays the default.
-- `--precision float16|bfloat16` enables experiments. Spectral preprocessing stays fp32 because upstream 0.5.3's reduced-precision FFT view has an invalid shape.
+- `--precision float32|bfloat16` overrides the fp16 default; see [Parakeet MLX precision](#parakeet-mlx-precision).
 
 ### Learned terms and app preferences (opt-in)
 
@@ -396,6 +396,21 @@ retain_days = 3
 | `keep_loaded` | Keep the managed helper resident; see [keep_loaded](#keep_loaded) |
 
 API keys come from the named environment variable or Keychain — never from the TOML file, and they are used only by endpoint mode.
+
+### Parakeet MLX precision
+
+MLX Parakeet runs its weights at fp16 by default. On an M5 Pro that returned final text about 1.4× faster
+than fp32 (89 against 128 ms for a 16 s dictation, 0.81 against 1.18 s for 2 minutes) at the same
+LibriSpeech WER (2.31% against 2.28%); 7 of 335 benchmark transcripts differed. See the December 2026
+section of [bench.md](../docs/bench.md). To go back to fp32, set it in `server.toml`, or pass
+`--precision float32`, which wins over the file:
+
+```toml
+precision = "float32" # float16 (default), float32 or bfloat16
+```
+
+Spectral preprocessing stays fp32 at every setting: upstream 0.5.3's reduced-precision FFT view has
+an invalid shape. ONNX and SenseVoice ignore this setting.
 
 ### Parakeet ONNX CPU threads
 

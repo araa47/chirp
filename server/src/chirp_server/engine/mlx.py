@@ -17,11 +17,37 @@ def transcribe_timed(engine, pcm) -> Transcript:
     return timed(pcm) if timed else Transcript(engine.transcribe(pcm))
 
 
+def tdt_tokens(model, features, length, array, tries=3):
+    """The library's greedy TDT decode, started at the first word so it cannot skip it.
+
+    Until it emits a token, the prediction network sits in its start state, and from there the
+    joint predicts a token only where speech begins (usually one frame). On a blank the greedy
+    loop jumps ahead by the predicted duration (up to 4 frames, 320 ms), so it can step over
+    that frame; every later frame then decodes as blank and the window comes back empty. A
+    30.0 s LibriSpeech window did, losing 55 words (31.6 s of the same clip too). Before the
+    first token the decoder state never changes, so one batched joint call finds the frames the
+    library could emit on, and decoding from the first of them gives exactly the library's
+    tokens whenever it would not have skipped it.
+    """
+    blank = len(model.vocabulary)
+    start, _ = model.decoder(None, None)
+    logits = model.joint(features[:, :length], start.astype(features.dtype))
+    onsets = np.flatnonzero(np.asarray(logits[0, :, 0, : blank + 1].argmax(axis=-1)) != blank)
+    for onset in (int(frame) for frame in onsets[:tries]):
+        tokens = model.decode(features[:, onset:length], array([length - onset]))[0][0]
+        if tokens:
+            for token in tokens:
+                token.start += onset * model.time_ratio
+                token.end = token.start + token.duration
+            return tokens
+    return []
+
+
 class ParakeetMLX:
     name = "parakeet-mlx:tdt-0.6b-v2"
 
     def __init__(
-        self, model_dir=None, precision="float32", streaming="rolling", finalization="full"
+        self, model_dir=None, precision="float16", streaming="rolling", finalization="full"
     ):
         self.model_dir = model_dir
         self.precision = precision
@@ -39,6 +65,7 @@ class ParakeetMLX:
         if self.precision != "float32":
             self.model.set_dtype(self.dtype)
         mx.eval(self.model.parameters())
+        mx.clear_cache()  # the fp32 weights set_dtype replaced
 
     def warm(self):
         from parakeet_mlx.audio import get_logmel
@@ -47,22 +74,39 @@ class ParakeetMLX:
         audio = self.mx.zeros(8000, dtype=self.mx.float32)
         mel = get_logmel(audio, self.model.preprocessor_config).astype(self.dtype)
         self.model.generate(mel)
+        self.mx.clear_cache()
 
     def decode(self, pcm):
+        from parakeet_mlx.alignment import sentences_to_result, tokens_to_sentences
         from parakeet_mlx.audio import get_logmel
 
         if len(pcm) < 1600 or silent(pcm):
             return None
         mel = get_logmel(self.mx.array(pcm, dtype=self.mx.float32), self.model.preprocessor_config)
-        return self.model.generate(mel.astype(self.dtype))[0]
+        mel = mel.astype(self.dtype)
+        if not hasattr(self.model, "durations"):  # not TDT: the library's own decode
+            return self.model.generate(mel)[0]
+        features, lengths = self.model.encoder(mel if mel.ndim == 3 else mel[None])
+        tokens = tdt_tokens(self.model, features, int(lengths[0]), self.mx.array)
+        return sentences_to_result(tokens_to_sentences(tokens))
 
     def transcribe(self, pcm):
         return self.transcribe_timed(pcm).text
 
     def transcribe_timed(self, pcm):
-        """Full decode with the aligned pieces grouped into words (times from the first sample)."""
-        from parakeet_mlx.alignment import sentences_to_result, tokens_to_sentences
+        """Full decode with the aligned pieces grouped into words (times from the first sample).
 
+        MLX keeps freed Metal buffers for reuse, without a limit: previews and finals left the
+        live server holding ~7 GB (6.8 GB of it GPU buffers) against 1.2 GB of fp16 weights.
+        Dropping them once the final is out returns the process to ~1.9 GB; previews inside a
+        dictation still reuse the buffers, and a fixed cache limit measured slower (bench.md).
+        """
+        try:
+            return self._transcribe_timed(pcm)
+        finally:
+            self.mx.clear_cache()
+
+    def _transcribe_timed(self, pcm):
         if len(pcm) <= 30 * 16000:
             result = self.decode(pcm)
             if result is None:
@@ -71,6 +115,8 @@ class ParakeetMLX:
         tokens = self.chunked_tokens(pcm)
         if not tokens:
             return Transcript("", ())
+        from parakeet_mlx.alignment import sentences_to_result, tokens_to_sentences
+
         text = sentences_to_result(tokens_to_sentences(tokens)).text.strip()
         return Transcript(text, tuple(tokens_to_words(tokens)))
 

@@ -209,6 +209,9 @@ class ActivityConfig:
                 raise ValueError(f"Activity {name} must be an integer between 1 and {limit}")
 
 
+PRECISIONS = ("float16", "float32", "bfloat16")
+
+
 @dataclass
 class Settings:
     config_dir: Path = field(default_factory=paths.config_dir)
@@ -220,7 +223,9 @@ class Settings:
     speech_model: str = "parakeet-v2"
     engine: str = field(default_factory=default_engine)
     sensevoice_num_threads: int = 4
-    precision: str = "float32"
+    # Parakeet MLX weights: fp16 decodes ~1.4x faster than fp32 at the same WER (docs/bench.md).
+    # `precision = "float32"` in server.toml, or --precision float32, opts back.
+    precision: str = "float16"
     streaming: str = "rolling"
     finalization: str = "full"
     onnx: OnnxConfig = field(default_factory=OnnxConfig)
@@ -254,6 +259,7 @@ class Settings:
         if path.exists():
             data = tomllib.loads(path.read_text())
             result.engine = data.get("engine", result.engine)
+            result.precision = data.get("precision", result.precision)
             result.retranscribe_queue_timeout = data.get("retranscribe_queue_timeout", 60.0)
             result.sensevoice_num_threads = data.get("sensevoice", {}).get("num_threads", 4)
             debug = data.get("debug", {})
@@ -266,6 +272,8 @@ class Settings:
             raise ValueError("Invalid configuration limits")
         if result.engine not in {"mlx", "onnx", "sensevoice"}:
             raise ValueError("Invalid speech engine")
+        if result.precision not in PRECISIONS:
+            raise ValueError(f"precision must be one of {', '.join(PRECISIONS)}")
         if (
             type(result.sensevoice_num_threads) is not int
             or not 1 <= result.sensevoice_num_threads <= 256

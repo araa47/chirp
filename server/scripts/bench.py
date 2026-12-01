@@ -180,7 +180,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--engine", choices=["mlx", "onnx"], default="mlx")
     parser.add_argument(
-        "--precision", choices=["float32", "float16", "bfloat16"], default="float32"
+        "--precision", choices=["float32", "float16", "bfloat16"], default="float16"
     )
     parser.add_argument("--streaming", choices=["incremental", "rolling"], default="rolling")
     parser.add_argument(
