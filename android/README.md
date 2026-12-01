@@ -65,6 +65,21 @@ scripts/make-update-manifest.sh                       # → build/chirp-apk/chir
 
 On the phone, Chirp settings → **About → Updates** checks `https://<paired host>/chirp-apk/latest.json` when it opens, and **Check for updates** checks on demand. **Download and install** fetches the file, verifies its size and SHA-256 and that it is this app at the announced version, then hands it to Android's installer. Android shows its own confirmation and accepts the update only if it is signed with the installed key, so pairing is kept. The first time, Android asks you to allow Chirp to install updates.
 
+### GitHub Releases
+
+The `Android release` workflow builds and tests pull requests without signing credentials. Each push to `main` and each manual dispatch builds the arm64 phone APK with the existing local signing key, then publishes a versioned GitHub Release. The release includes the versioned APK, `chirp-latest.apk`, and the same `latest.json` format used by the tailnet updater. The phone download link is `https://github.com/araa47/chirp/releases/latest/download/chirp-latest.apk`.
+
+Before the first release, set these repository Actions secrets from the mainframe checkout. The commands read the existing key and its current signing settings from local files via stdin; they do not put values in shell history or output. Run them from the main checkout:
+
+```sh
+base64 < /Users/rex/Documents/Programming/chirp/android/keystore/local-debug.keystore | gh secret set ANDROID_KEYSTORE_BASE64 -R araa47/chirp
+sed -n 's/.*storePassword = System.getenv("CHIRP_KEYSTORE_PASSWORD") ?: "\([^"]*\)".*/\1/p' /Users/rex/Documents/Programming/chirp/android/app/build.gradle.kts | gh secret set ANDROID_KEYSTORE_PASSWORD -R araa47/chirp
+sed -n 's/.*keyAlias = System.getenv("CHIRP_KEY_ALIAS") ?: "\([^"]*\)".*/\1/p' /Users/rex/Documents/Programming/chirp/android/app/build.gradle.kts | gh secret set ANDROID_KEY_ALIAS -R araa47/chirp
+sed -n 's/.*keyPassword = System.getenv("CHIRP_KEY_PASSWORD") ?: "\([^"]*\)".*/\1/p' /Users/rex/Documents/Programming/chirp/android/app/build.gradle.kts | gh secret set ANDROID_KEY_PASSWORD -R araa47/chirp
+```
+
+The first Actions release uses version code 31, above the code 30 already installed on Akshay's phone. Later workflow runs increase it using the workflow run number.
+
 - Only a pairing on a tailnet host (`*.ts.net` or a Tailscale address) gets update checks; the host is always the pairing's own, and the manifest can name only a file in that folder, never another URL. Redirects are not followed.
 - The pairing token is never sent to the update path. Nothing about your text or audio is involved; the only request is the version file, and only when you open setup or tap check.
 - Update logs, URLs and versions are not written to diagnostics.
