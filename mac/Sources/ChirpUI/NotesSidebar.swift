@@ -8,24 +8,8 @@ struct NotesSidebar: View {
     @Bindable var library: NotesLibraryModel
     @Environment(\.undoManager) private var undoManager
 
-    /// The recorder's note while the library has not kept it yet (a new note, or one not written yet), so the list
-    /// shows what the detail shows.
-    private var pending: NotesLibraryEntry? {
-        let d = model.document
-        guard library.selection == .note(d.id), library.entry(d.id) == nil, !(model.isBlank && library.isEmpty) else { return nil }
-        return NotesLibraryEntry(id: d.id, title: model.displayTitle, snippet: d.snippet(), openTodos: d.openTodoCount(),
-                                 createdAt: d.createdAt, updatedAt: d.updatedAt, duration: model.elapsed)
-    }
-
-    private var recordingEntry: NotesLibraryEntry? {
-        guard let id = library.recordingID else { return nil }
-        let d = model.document
-        let kept = library.entry(id)
-        return NotesLibraryEntry(id: id, title: id == d.id ? model.displayTitle : kept?.title ?? NotesLibraryText.untitled,
-                                 snippet: id == d.id ? d.snippet() : kept?.snippet ?? "", openTodos: kept?.openTodos ?? 0,
-                                 createdAt: kept?.createdAt ?? d.createdAt, updatedAt: kept?.updatedAt ?? d.updatedAt,
-                                 duration: model.elapsed, recording: true)
-    }
+    private var pending: NotesLibraryEntry? { library.pendingEntry(for: model) }
+    private var recordingEntry: NotesLibraryEntry? { library.recordingEntry(for: model) }
 
     var body: some View {
         List(selection: Binding(get: { library.selection }, set: { library.select($0) })) {
@@ -185,7 +169,7 @@ struct RowInk {
 }
 
 /// A note in the list: serif title and time, a two-line snippet, and the meta line (duration, open to-dos).
-private struct NoteRow: View {
+struct NoteRow: View {
     let entry: NotesLibraryEntry
     @Bindable var library: NotesLibraryModel
     let highlight: NotesSearchResult?

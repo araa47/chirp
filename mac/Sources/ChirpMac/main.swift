@@ -19,6 +19,20 @@ if arguments.dropFirst().first == "--hud-demo" {
         exit(1)
     }
 }
+if arguments.dropFirst().first == "--notes-home-demo" {
+    guard arguments.count >= 3 else {
+        print("usage: ChirpMac --notes-home-demo <directory> [--light|--dark]")
+        exit(64)
+    }
+    do {
+        try await NotesHomeDemo.run(directory: URL(fileURLWithPath: arguments[2], isDirectory: true),
+                                    only: arguments.contains("--dark") ? true : arguments.contains("--light") ? false : nil)
+        exit(0)
+    } catch {
+        FileHandle.standardError.write(Data("Notes home demo failed: \(error.localizedDescription)\n".utf8))
+        exit(1)
+    }
+}
 #endif
 // The design is read once, before any UI or colour exists: the colour providers read it nonisolated (see ChirpDesign).
 ChirpDesign.current = ChirpDesign.from(designV2: settings.designV2)

@@ -309,6 +309,8 @@ public final class NotesSession {
         // A spoken edit outside a recording has the microphone: it ends (or Esc drops it) before Record.
         guard !voiceEdit.status.isListening else { deps.beep(); return }
         guard !isDictating() else { deps.beep(); return }
+        // A capture belongs to the editor: from Home or History the window follows it.
+        window.show(.editor)
         onShowWindow?(focus)
         // Labels are on and the model is missing: fetch it in the background. Recording never waits for it.
         speakers.ensureModel()
@@ -832,6 +834,7 @@ public final class NotesSession {
         }
         let state = NotesModel.displayState(recorder: recorder.state, startError: startError)
         let leftCapture = state != lastState && !state.isCapturing
+        if state != lastState { refreshReadiness() }
         if state != lastState {
             chirpLog.info("notes \(String(describing: self.lastState.logName), privacy: .public) -> \(state.logName, privacy: .public) segments=\(self.recorder.document.segments.count, privacy: .public) chars=\(self.recorder.document.text.utf16.count, privacy: .public) tail=\(self.recorder.document.tail.utf16.count, privacy: .public)")
             lastState = state
@@ -925,6 +928,8 @@ extension NotesSession {
         let w = window
         w.onSelect = { [weak self] in self?.select($0) }
         w.onNew = { [weak self] in self?.newNote() }
+        w.onRecordNew = { [weak self] in self?.recordNew() }
+        w.onFixReadiness = { [weak self] _ in self?.deps.openMicrophoneSettings() }
         w.onRename = { [weak self] id, title in
             guard let self else { return }
             Task { try? await self.rename(id, title: title) }
@@ -952,6 +957,7 @@ extension NotesSession {
         w.selection = .note(recorder.document.id)
         wireRetranscribe()
         observeLibrary()
+        refreshReadiness()
         if let library { Task { try? await library.reload() } }
     }
 
@@ -1049,9 +1055,26 @@ extension NotesSession {
         Task { await note.flush() }
     }
 
+    /// Record note on Home: a fresh note starts recording and the window shows it. Never continues the note on screen.
+    public func recordNew() {
+        guard !isActive, recorder.state != .stopping else { return }
+        if library != nil { reset() }
+        start(focus: true)
+    }
+
+    /// Microphone access, as Home's banner needs it: denied or restricted blocks the next capture, and the fix is System
+    /// Settings. Not determined is fine (the first capture asks).
+    public func refreshReadiness() {
+        guard library != nil else { return }
+        let status = deps.microphoneStatus()
+        let next: NotesReadiness? = status == 1 || status == 2 ? .microphoneOff : nil
+        if window.readiness != next { window.readiness = next }
+    }
+
     /// New Note (⌘N, the empty state): a blank note. While another records, it opens beside the recording.
     public func newNote() {
         guard library != nil else { reset(); return }
+        window.show(.editor)
         if isActive {
             guard let library else { return }
             let note = NotesBrowsedNote(record: NotesJournalRecord(document: NotesDocument(), elapsed: 0), library: library, like: model)

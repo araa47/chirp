@@ -12,7 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let serverWatch = ServerWatch()
     private let updateCheckWindow = UpdateCheckWindowController()
     private let installer = AppInstaller()
-    private lazy var notesWindow = NotesWindowController(notes: notes)
+    private lazy var notesWindow = NotesWindowController(notes: notes, history: historyWindow)
     private let history = DictationHistory()
     private let learning = EditLearning()
     private lazy var historyWindow = HistoryWindowController(history: history)
@@ -93,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         historyWindow.onAddToNotes = { [weak self] entry in self?.addToNotes(entry) }
         historyWindow.onOpenSettings = { [settingsWindow] in settingsWindow.show(tab: .dictation) }
         settingsWindow.history = history
+        historyWindow.present = { [weak self] in self?.notesWindow.showHistory() }
         settingsWindow.onOpenHistory = { [weak self] in self?.historyWindow.show() }
         Task { [history] in await history.maintain(retention: settings.historyRetention) }
         historyTimer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [history] _ in
@@ -142,7 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             do {
                 try await library.write(NotesJournalRecord(document: document, elapsed: 0))
                 notes.showNote(document.id.uuidString)
-                notesWindow.show()
+                notesWindow.show(destination: .editor)
             } catch {
                 NSSound.beep()
             }
@@ -157,7 +158,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                            toggleNotes: { [notes] in notes.toggle(fromHotkey: false) },
                            showNotes: { [notesWindow] in notesWindow.show() },
                            newNote: { [notes] in notes.recordNewNote() },
-                           openNote: { [notes, notesWindow] id in notes.showNote(id); notesWindow.show() },
+                           openNote: { [notes, notesWindow] id in notes.showNote(id); notesWindow.show(destination: .editor) },
                            recentNotes: { [notes] in notes.recentNotes },
                            notes: { [notes, openNotesHotkey] in var state = notes.menuState; state.openShortcut = openNotesHotkey.title; return state },
                            setRunning: { [notes, openNotesHotkey, pasteLastHotkey, historyHotkey] in
@@ -267,7 +268,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if self.dock.presence.recording != active { self.dock.update { $0.recordingChanged(active) } }
             self.updateCheckWindow.serverChanged()
         }
-        notes.onShowWindow = { [weak self] focus in self?.notesWindow.show(focus: focus) }
+        notes.onShowWindow = { [weak self] focus in self?.notesWindow.show(focus: focus, destination: .editor) }
         settingsWindow.onCallAudioDefaultChange = { [notes] in notes.defaultSourcesChanged() }
         settingsWindow.onAllowRetranscribe = { [notes] in notes.retranscribeSettingChanged() }
         notesWindow.dock = dock
@@ -331,7 +332,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // A session the last run did not end with Save or Discard (a crash, a force quit, a power loss) comes back here.
-        if notes.checkRecovery() { notesWindow.show(focus: false) }
+        if notes.checkRecovery() { notesWindow.show(focus: false, destination: .editor) }
 
         // First run: the setup window, not Settings. It records completion itself, only once finished.
         if !settings.didOnboard { onboardingWindow.show() }

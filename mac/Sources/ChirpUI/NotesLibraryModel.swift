@@ -11,6 +11,30 @@ public enum NotesSidebarItem: Hashable, Sendable {
     public var noteID: UUID? { if case .note(let id) = self { id } else { nil } }
 }
 
+/// Where the Notes window is: the list-first Home, a note in the editor (with its library sidebar), or Dictation History.
+/// The destination is explicit state, never inferred from `selection`: the recorder assigns a selection even for a
+/// fresh document, and History keeps its own selection.
+public enum NotesDestination: Equatable, Sendable { case home, editor, history }
+
+/// Something that stops the next capture and can be fixed from the window; shown once, in context, on Home.
+public enum NotesReadiness: Equatable, Sendable {
+    /// System Settings has Chirp's microphone access off.
+    case microphoneOff
+
+    public var message: String {
+        switch self {
+        case .microphoneOff: "Microphone access is off, so Chirp can’t record a note."
+        }
+    }
+    public var actionTitle: String {
+        switch self {
+        case .microphoneOff: "Open System Settings"
+        }
+    }
+    /// Record note is replaced by the fix: starting would only land in an empty note with an error.
+    public var blocksRecording: Bool { true }
+}
+
 /// A date group of the library list: Today, Yesterday, Previous 7 Days, Previous 30 Days, then one per month.
 public struct NotesGroup: Identifiable, Equatable, Sendable {
     public var title: String
@@ -87,6 +111,60 @@ public enum NotesLibraryText {
             }
         }
         return groups
+    }
+
+    // MARK: Home (list first)
+
+    public static let homeTitle = "Notes"
+    public static let recordNote = "Record note"
+    public static let openRecording = "Open recording"
+    public static let more = "More"
+    public static let searchNotes = "Search Notes"
+    public static let searchPrompt = "Search notes"
+    public static let homeEmptyBody = "Record a note and Chirp turns what you say into text."
+    public static let dictationHistory = "Dictation History"
+
+    /// The Home list's sections: one per local calendar day of the last edit, newest day and newest edit first, ties by
+    /// note ID. The first two are Today and Yesterday; older days read as a localized date ("Mon, Oct 5", with the year
+    /// outside this one). Days come from `calendar` (so DST and a changed time zone follow it), not from 24 h steps.
+    public static func dayGroups(_ entries: [NotesLibraryEntry], now: Date, calendar: Calendar = .current,
+                                 locale: Locale = .current) -> [NotesGroup] {
+        let today = calendar.startOfDay(for: now)
+        let thisYear = DateFormatter()
+        thisYear.calendar = calendar; thisYear.timeZone = calendar.timeZone; thisYear.locale = locale
+        thisYear.setLocalizedDateFormatFromTemplate("EEE MMM d")
+        let otherYear = DateFormatter()
+        otherYear.calendar = calendar; otherYear.timeZone = calendar.timeZone; otherYear.locale = locale
+        otherYear.setLocalizedDateFormatFromTemplate("EEE MMM d y")
+        var groups: [NotesGroup] = []
+        for entry in entries.sorted(by: { $0.updatedAt == $1.updatedAt ? $0.id.uuidString < $1.id.uuidString : $0.updatedAt > $1.updatedAt }) {
+            let day = calendar.startOfDay(for: entry.updatedAt)
+            let ago = calendar.dateComponents([.day], from: day, to: today).day ?? 0
+            let title: String
+            switch ago {
+            case ...0: title = "Today"
+            case 1: title = "Yesterday"
+            default: title = (calendar.isDate(entry.updatedAt, equalTo: now, toGranularity: .year) ? thisYear : otherYear).string(from: entry.updatedAt)
+            }
+            if groups.last?.title == title { groups[groups.count - 1].entries.append(entry) } else {
+                groups.append(NotesGroup(title: title, entries: [entry]))
+            }
+        }
+        return groups
+    }
+
+    /// A Home row's trailing time in the reader's own style ("3:12 PM", "15:12").
+    public static func clock(_ date: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
+        let f = DateFormatter()
+        f.calendar = calendar; f.timeZone = calendar.timeZone; f.locale = locale
+        f.dateStyle = .none; f.timeStyle = .short
+        return f.string(from: date)
+    }
+
+    /// A flat search result's trailing time: the clock today (as Home's rows show it), else "Yesterday" or the date.
+    public static func resultTime(_ date: Date, now: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
+        calendar.isDate(date, inSameDayAs: now) ? clock(date, calendar: calendar, locale: locale)
+            : relative(date, now: now, calendar: calendar)
     }
 
     /// A row's time: "3:12 PM" today, "Yesterday", "Tuesday" this week, else "Oct 3" (or "Oct 3, 2025").
@@ -178,6 +256,15 @@ public final class NotesLibraryModel {
     public var readingNote = false
     /// Delete Now in Recently Deleted waits for this confirmation.
     public var confirmingPurge: NotesLibraryEntry?
+    /// Home, the editor or History. A fresh window opens on Home; a bare model (tests, editor snapshots) is on the editor.
+    public var destination = NotesDestination.editor
+    /// Home's inline search field is showing (More ▸ Search Notes, ⌥⌘F), and the count of requests to focus it.
+    public var searchRevealed = false
+    public var searchFocusRequest = 0
+    /// The first Home row on screen, so coming back from a result lands where the list was.
+    public var homeScrollID: UUID?
+    /// What stops the next capture, if anything (Home shows it with its fix).
+    public var readiness: NotesReadiness?
     /// The library list has keyboard focus (AppKit's first responder), drawn apart from the selection.
     public var sidebarFocused = false
     /// The window is too narrow for a transcript column, so the transcript sits under the note. The window's creator
@@ -245,8 +332,17 @@ public final class NotesLibraryModel {
     public var onManageModels: () -> Void = {}
     /// A refused re-transcribe's Server Settings….
     public var onServerSettings: () -> Void = {}
-    /// The window focuses its search field (⌥⌘F).
+    /// The window focuses its search field (⌥⌘F): Home's field takes the request itself, the editor's sidebar field is
+    /// found by the window.
     @ObservationIgnored public var onFocusSearch: () -> Void = {}
+    /// Record note on Home: the session's new-note capture (permission prompt, sound cue and all).
+    public var onRecordNew: () -> Void = {}
+    /// The destination changed (History loads its entries when it opens).
+    public var onDestination: (NotesDestination) -> Void = { _ in }
+    /// The fix a `NotesReadiness` offers (opens System Settings).
+    public var onFixReadiness: (NotesReadiness) -> Void = { _ in }
+    /// The setup and connection actions in Home's More menu.
+    public var onOpenSettings: () -> Void = {}
     /// Show Markdown and the inspector are remembered.
     public var onShowMarkdown: (Bool) -> Void = { _ in }
     public var onInspector: (Bool) -> Void = { _ in }
@@ -300,6 +396,55 @@ public final class NotesLibraryModel {
         onSelect(item)
     }
 
+    // MARK: destinations
+
+    public func show(_ next: NotesDestination) {
+        guard next != destination else { return }
+        destination = next
+        onDestination(next)
+    }
+
+    /// A Home row: the note opens in the editor (a recording note is the recorder's own document).
+    public func openNote(_ id: UUID) {
+        select(.note(id))
+        show(.editor)
+    }
+
+    /// Record note while a note records or is paused: the recording's document.
+    public func openRecording() {
+        guard let id = recordingID else { return }
+        openNote(id)
+    }
+
+    public func openRecentlyDeleted() {
+        select(.recentlyDeleted)
+        show(.editor)
+    }
+
+    /// The primary button on Home: a new recording, the recording in progress, or the fix when capture is blocked.
+    public func recordNote() {
+        if recordingID != nil { openRecording(); return }
+        if let readiness, readiness.blocksRecording { onFixReadiness(readiness); return }
+        onRecordNew()
+    }
+
+    /// More ▸ Search Notes and ⌥⌘F: Home's field appears and takes the keyboard (from History too); in the editor the
+    /// sidebar's field does, as before.
+    public func revealSearch() {
+        if destination == .history { show(.home) }
+        if destination == .home { searchRevealed = true; searchFocusRequest += 1 }
+        onFocusSearch()
+    }
+
+    /// Esc or the field's clear on an empty query: the field goes away and the whole list is back.
+    public func endSearch() {
+        query = ""
+        results = nil
+        searchRevealed = false
+    }
+
+    public var isSearching: Bool { searchRevealed || !query.isEmpty }
+
     public func beginRename(_ id: UUID) {
         renameText = entry(id)?.title ?? ""
         renaming = id
@@ -323,6 +468,33 @@ public final class NotesLibraryModel {
         var list = notes.filter { $0.id != recordingID }
         if let pending, pending.id != recordingID, !list.contains(where: { $0.id == pending.id }) { list.append(pending) }
         return NotesLibraryText.groups(list, now: now(), calendar: calendar)
+    }
+
+    /// The recorder's note while the library has not kept it yet (a new note, or one not written yet), so the list shows what
+    /// the detail shows.
+    public func pendingEntry(for model: NotesModel) -> NotesLibraryEntry? {
+        let d = model.document
+        guard selection == .note(d.id), entry(d.id) == nil, !(model.isBlank && isEmpty) else { return nil }
+        return NotesLibraryEntry(id: d.id, title: model.displayTitle, snippet: d.snippet(), openTodos: d.openTodoCount(),
+                                 createdAt: d.createdAt, updatedAt: d.updatedAt, duration: model.elapsed)
+    }
+
+    /// The note that records (or is paused), as the pinned row shows it.
+    public func recordingEntry(for model: NotesModel) -> NotesLibraryEntry? {
+        guard let id = recordingID else { return nil }
+        let d = model.document
+        let kept = entry(id)
+        return NotesLibraryEntry(id: id, title: id == d.id ? model.displayTitle : kept?.title ?? NotesLibraryText.untitled,
+                                 snippet: id == d.id ? d.snippet() : kept?.snippet ?? "", openTodos: kept?.openTodos ?? 0,
+                                 createdAt: kept?.createdAt ?? d.createdAt, updatedAt: kept?.updatedAt ?? d.updatedAt,
+                                 duration: model.elapsed, recording: true)
+    }
+
+    /// Home's sections: the saved notes by day (the recording note is pinned apart, a pending typed note is listed).
+    public func dayGroups(pending: NotesLibraryEntry? = nil, locale: Locale = .current) -> [NotesGroup] {
+        var list = notes.filter { $0.id != recordingID }
+        if let pending, pending.id != recordingID, !list.contains(where: { $0.id == pending.id }) { list.append(pending) }
+        return NotesLibraryText.dayGroups(list, now: now(), calendar: calendar, locale: locale)
     }
 
     /// Names people were given in other notes, newest note first, for the Name speakers sheet's autocomplete.
