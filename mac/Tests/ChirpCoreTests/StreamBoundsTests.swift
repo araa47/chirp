@@ -11,9 +11,12 @@ final class FakeTransport: StreamTransport, @unchecked Sendable {
     private var _cancelled = false
     private var pendingReceive: [URLSessionWebSocketTask.Message]
     let stalled: Bool
+    /// A send that never completes, not even when the socket is cancelled (a socket cancelled before it connected).
+    let wedged: Bool
 
-    init(stalled: Bool, incoming: [String] = []) {
+    init(stalled: Bool, wedged: Bool = false, incoming: [String] = []) {
         self.stalled = stalled
+        self.wedged = wedged
         pendingReceive = incoming.map { .string($0) }
     }
 
@@ -24,6 +27,7 @@ final class FakeTransport: StreamTransport, @unchecked Sendable {
 
     func send(_ message: URLSessionWebSocketTask.Message) async throws {
         lock.withLock { _sent.append(message) }
+        if wedged { await withCheckedContinuation { (_: CheckedContinuation<Void, Never>) in } }
         if stalled { try await park() }
     }
 
@@ -81,6 +85,18 @@ private let ready = #"{"type":"ready","session":"s1","engine":"fake","debug_rete
         #expect(await closeReason(session) == "Connection too slow — audio was not sent")
         #expect(transport.cancelled)
         #expect(!session.sendAudio(frame))               // nothing more is queued after the failure
+    }
+
+    /// The selftest hang: audio overflowed the queue before the socket connected, and `stop` then waited forever on a
+    /// pump stuck sending `start`. An aborted session's `stop` returns at once and sends nothing.
+    @Test(.timeLimit(.minutes(1))) func stopAfterAnOverflowReturnsEvenWhenTheSocketIsWedged() async {
+        let transport = FakeTransport(stalled: true, wedged: true)
+        let session = StreamSession(transport: transport, options: StartOptions(), limits: limits(queued: 10 * frame.count))
+        await session.open()
+        for _ in 0..<50 { session.sendAudio(frame) }
+        #expect(await closeReason(session) == "Connection too slow — audio was not sent")
+        await session.stop()
+        #expect(!transport.sent.contains { if case .string(let s) = $0 { s.contains(#""type":"stop""#) } else { false } })
     }
 
     @Test(.timeLimit(.minutes(1))) func aDrainingSocketNeverOverflows() async {

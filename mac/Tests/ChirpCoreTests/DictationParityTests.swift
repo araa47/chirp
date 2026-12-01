@@ -143,6 +143,13 @@ private final class RollingSocket: StreamTransport, @unchecked Sendable {
     func waitForStop() async { for await _ in stops { break } }
 }
 
+private final class Flags: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [Bool] = []
+    var all: [Bool] { lock.withLock { values } }
+    func append(_ value: Bool) { lock.withLock { values.append(value) } }
+}
+
 private final class RollingSockets: @unchecked Sendable {
     private let lock = NSLock()
     private var sockets: [RollingSocket] = []
@@ -345,6 +352,65 @@ private final class RollingSockets: @unchecked Sendable {
         #expect(final.text == "\n\n" && !final.text.isEmpty)
         #expect(final.raw == "New paragraph." && !final.canUseRaw)
         await session.close()
+    }
+
+    /// A 2–3 minute dictation, with and without "Keep listening until I stop", whose clean-up model is cold: each
+    /// segment's server gives up on clean-up at its own budget and sends the raw text. The client's deadline leaves a
+    /// margin over that budget, so the server's raw final wins and the whole dictation is inserted, not a stall.
+    @Test(arguments: [(150.0, false), (170.0, true)])
+    func aLongDictationWithAColdCleanupEndsInTheServersRawText(seconds: Double, keepListening: Bool) async throws {
+        let sockets = RollingSockets()
+        // The server's budget stands for 0.15 s here; the client waits that plus the transport margin.
+        let budget = 0.15
+        let session = RollingDictationSession(correctionTimeout: budget + 0.6, maxTotal: keepListening ? nil : RollingDictationSegmenter.maxTotal,
+                                              makeStream: { sockets.make() })
+        await session.open()
+        session.sendAudio(audio(seconds))
+        await session.stop()
+        #expect(sockets.all.count == 2)
+        #expect(sockets.all.allSatisfy { $0.audioBytes <= 90 * 32_000 })
+        for (index, socket) in sockets.all.enumerated() {
+            await socket.waitForStop()
+            socket.emit(#"{"type":"correcting","seq":1,"raw":"part \#(index)","profile":"default"}"#)
+        }
+        try await Task.sleep(for: .seconds(budget))
+        for (index, socket) in sockets.all.enumerated() {
+            socket.emit(#"{"type":"final","text":"part \#(index)","raw":"part \#(index)","corrected":false,"correction_error":"timeout"}"#)
+        }
+        let final = try #require(await result(session))
+        #expect(final.text == "part 0 part 1")
+        #expect(final.correctionError == "timeout")       // the server's own fallback, not the client's "segment"
+        await session.close()
+    }
+
+    /// Every segment after the first says it continues a dictation (`start.continuation`), so the server keeps the full
+    /// stop of a short tail ("Thanks everyone.") that ends a long dictation. The first segment's start is unchanged.
+    @Test func laterSegmentsAreMarkedAsContinuations() async throws {
+        let sockets = RollingSockets()
+        let flags = Flags()
+        let session = RollingDictationSession(correctionTimeout: 5, makeSegment: { continuation in
+            flags.append(continuation)
+            return sockets.make()
+        })
+        await session.open()
+        session.sendAudio(audio(90))
+        session.sendAudio(audio(91))
+        await session.stop()
+        #expect(flags.all == [false, true, true])
+        var options = StartOptions()
+        #expect(!ClientMessage.start(options).contains("continuation"))
+        options.continuation = true
+        let start = try JSONSerialization.jsonObject(with: Data(ClientMessage.start(options).utf8)) as? [String: Any]
+        #expect(start?["continuation"] as? Bool == true)
+        for (index, socket) in sockets.all.enumerated() { await socket.waitForStop(); socket.final("\(index)") }
+        #expect(try #require(await result(session)).text == "0 1 2")
+        await session.close()
+    }
+
+    /// The client's clean-up deadline is the server's advertised budget plus a transport margin, never the budget itself.
+    @Test func theClientCleanupDeadlineHasAMarginOverTheServerBudget() throws {
+        let health = try JSONDecoder().decode(OperationDeadlines.self, from: Data(#"{"dictation": 8}"#.utf8))
+        #expect(health.timeout(for: .dictation, fallback: 12) >= 8 + 2)
     }
 
     @Test func segmentCleanupFailureKeepsRawAndCommandBreaksSurviveJoining() async throws {

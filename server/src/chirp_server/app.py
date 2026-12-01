@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import contextlib
+import dataclasses
 import json
 import logging
 import re
@@ -23,7 +24,7 @@ from .activity import FLUSH_SECONDS, Activity
 from .audio import MAX_FRAME, MAX_PCM, AudioError, decode_wav, levels, samples, silent
 from .cleanup_models import DEFAULT_MODEL, model_spec
 from .config import Settings, load_token, persist_keep_loaded, read_keep_loaded
-from .correction import CorrectionResult, Corrector
+from .correction import CorrectionResult, Corrector, drop_short_period
 from .devices import Credentials, direct_loopback, encode
 from .engine import EngineWorker
 from .learned import parse_learned
@@ -180,6 +181,9 @@ class Utterance:
         # Opt-in `start.word_timings`: partials, correcting and the final carry `words`.
         self.word_timings = False
         self.retranscribe = False
+        # `start.continuation`: a rolling dictation's later segment, whose short tail ends a
+        # longer dictation and so keeps its full stop.
+        self.continuation = False
         # Opt-in `start.speakers.session`: the final carries `speakers` (Live Notes labels).
         self.speaker_session = None
         self.labelling = None
@@ -215,10 +219,12 @@ class Utterance:
             or not isinstance(control.get("correction", False), bool)
             or not isinstance(control.get("word_timings", False), bool)
             or not isinstance(control.get("retranscribe", False), bool)
+            or not isinstance(control.get("continuation", False), bool)
         ):
             raise AudioError()
         self.word_timings = control.get("word_timings", False)
         self.retranscribe = control.get("retranscribe", False)
+        self.continuation = control.get("continuation", False)
         if "speakers" in control:
             labels = control["speakers"]
             if (
@@ -396,6 +402,8 @@ class Utterance:
             self.offset = len(self.pcm)
         transcript = await self.worker.call(self.stream.finish)
         raw, words = transcript.text, transcript.words if self.word_timings else None
+        if self.dictation:
+            raw, words = short_dictation(raw, words)
         self.stream = None
         self.release()
         if self.cancelled:
@@ -429,6 +437,7 @@ class Utterance:
                 words=words,
                 context=self.context,
                 learned=self.learned,
+                dictation=self.dictation,
             )
         )
         try:
@@ -459,6 +468,12 @@ class Utterance:
             "tailscale-user-login" in self.ws.headers,
         )
         return final
+
+    @property
+    def dictation(self):
+        """A dictation's first (or only) socket, not Live Notes audio and not a rolling
+        dictation's later segment: those keep their sentence ends."""
+        return self.profile != LIVE_NOTES_ID and not self.retranscribe and not self.continuation
 
     def release(self):
         if self.leased:
@@ -497,6 +512,7 @@ async def make_final(
     words=None,
     context=None,
     learned=None,
+    dictation=False,
 ):
     finalized = (time.perf_counter() - started) * 1000
     correction_started = time.perf_counter()
@@ -512,6 +528,9 @@ async def make_final(
         )
     else:
         result = CorrectionResult(raw)
+    if dictation and result.text != (text := drop_short_period(result.text)):
+        # Clean-up may put back the full stop `short_dictation` took off the raw text.
+        result = CorrectionResult(text, text != raw, result.error)
     final = {
         "type": "final",
         "text": result.text,
@@ -529,6 +548,19 @@ async def make_final(
         # Timings describe `raw`; cleaned text cannot map onto the audio word for word.
         final["words"] = [word.payload() for word in words]
     return final
+
+
+def short_dictation(raw, words):
+    """`drop_short_period` for a dictation's raw text, and for its last word timing so the
+    words still join to the text."""
+    text = drop_short_period(raw)
+    if text == raw:
+        return raw, words
+    if words:
+        last = words[-1]
+        if last.text.endswith("."):
+            words = [*words[:-1], dataclasses.replace(last, text=last.text[:-1])]
+    return text, words
 
 
 def create_app(settings=None, engine=None, token=None, corrector=None, speakers=None):

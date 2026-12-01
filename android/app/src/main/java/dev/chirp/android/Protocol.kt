@@ -55,7 +55,8 @@ data class TranscriptWord(val text: String, val start: Double, val end: Double)
 
 object Protocol {
     fun start(correction: Boolean, profile: String = "default", instructions: String = "", prompt: String? = null,
-              speakers: String? = null, learned: LearnedPayload? = null, retranscribe: Boolean = false): String {
+              speakers: String? = null, learned: LearnedPayload? = null, retranscribe: Boolean = false,
+              continuation: Boolean = false): String {
         require(CleanupStyles.validId(profile))
         require(speakers == null || SPEAKER_SESSION.matches(speakers))
         require(CleanupStyles.characterCount(instructions) <= CleanupStyles.MAX_INSTRUCTIONS)
@@ -67,7 +68,9 @@ object Protocol {
         .apply { if (retranscribe) { put("retranscribe", true); put("word_timings", true) } }
         .apply { if (prompt != null) put("correction_prompt", prompt) }
         .apply { if (learned != null && !learned.isEmpty) put("learned", learned.wire()) }
-        .apply { if (speakers != null) put("speakers", JSONObject().put("session", speakers)) }.toString()
+        .apply { if (speakers != null) put("speakers", JSONObject().put("session", speakers)) }
+        // A rolling dictation's later segment: the server keeps a short tail's full stop. Older servers ignore it.
+        .apply { if (continuation) put("continuation", true) }.toString()
     }
     /** A note's random speaker-session id, as the server accepts it. */
     val SPEAKER_SESSION = Regex("[A-Za-z0-9_-]{16,64}")

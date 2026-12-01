@@ -391,7 +391,12 @@ final class DictationController {
         let session = RollingDictationSession(
             correctionTimeout: health?.operationTimeout(.dictation, fallback: Self.correctionTimeout) ?? Self.correctionTimeout,
             commands: settings.spokenCommands, maxTotal: continuous ? nil : RollingDictationSegmenter.maxTotal,
-            makeStream: { StreamSession(config: config, options: options) })
+            makeSegment: { continuation in
+                // Later segments say so: the server keeps a short tail's full stop ("Thanks everyone.").
+                var segment = options
+                segment.continuation = continuation
+                return StreamSession(config: config, options: segment)
+            })
         self.session = session
         let sink = DictationCaptureSink(mode: machine.mode, continuous: continuous, autoStopSilence: settings.autoStopSilence,
                                         send: { session.sendAudio($0) }) { [weak self] level, elapsed in

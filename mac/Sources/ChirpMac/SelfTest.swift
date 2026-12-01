@@ -2,11 +2,17 @@ import AVFoundation
 import ChirpCore
 import Foundation
 
-/// `ChirpMac --selftest <wav> [--url URL] [--token-file PATH] [--correction] [--profile ID] [--fast] [--expect word]…`
-/// Streams a WAV through the real protocol without the mic and prints partials, the final and timings.
+/// `ChirpMac --selftest <wav> [--url URL] [--token-file PATH] [--correction] [--profile ID] [--fast] [--keep-listening]
+/// [--expect word]…`
+/// Streams a WAV through the real protocol without the mic and prints partials, the final and timings. It goes through
+/// the app's own `RollingDictationSession`, so a recording past 90 s rolls onto a new socket as a dictation does, and
+/// the clean-up deadline is the server's advertised budget plus the client margin. `--keep-listening` lifts the
+/// ten-minute ceiling as "Keep listening until I stop" does.
 /// The transcript goes to stdout because the operator asked for it; nothing is written to disk.
 enum SelfTest {
     static func run(_ args: [String]) async -> Int32 {
+        // Line-buffered even when stdout is a file or a pipe, so a redirected run shows its progress as it goes.
+        setvbuf(stdout, nil, _IOLBF, 0)
         func value(_ flag: String) -> String? { args.firstIndex(of: flag).flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil } }
         guard let path = value("--selftest") else { return usage() }
         let fast = args.contains("--fast")
@@ -24,8 +30,18 @@ enum SelfTest {
         let audioMs = frames.count * 50
         print("selftest: \(path) → \(config.streamURL.absoluteString) (\(audioMs) ms audio, \(fast ? "fast" : "real-time"))")
 
-        let session = StreamSession(config: config, options: StartOptions(client: "mac", correction: args.contains("--correction"),
-                                                                  correctionProfile: value("--profile") ?? CorrectionProfile.defaultID))
+        let options = StartOptions(client: "mac", correction: args.contains("--correction"),
+                                   correctionProfile: value("--profile") ?? CorrectionProfile.defaultID)
+        let health = try? await config.fetchHealth()
+        let correctionTimeout = health?.operationTimeout(.dictation, fallback: 12) ?? 12
+        let session = RollingDictationSession(correctionTimeout: correctionTimeout,
+                                              maxTotal: args.contains("--keep-listening") ? nil : RollingDictationSegmenter.maxTotal,
+                                              makeSegment: { [config] continuation in
+                                                  var segment = options
+                                                  segment.continuation = continuation
+                                                  return StreamSession(config: config, options: segment)
+                                              })
+        print("selftest: clean-up deadline \(Int(correctionTimeout)) s (server budget + margin)")
         let t0 = ContinuousClock.now
         func ms(_ since: ContinuousClock.Instant = t0) -> Int {
             let d = ContinuousClock.now - since
@@ -57,13 +73,19 @@ enum SelfTest {
         for (i, frame) in frames.enumerated() {
             session.sendAudio(frame)
             if !fast { try? await Task.sleep(until: paceStart + .milliseconds(50 * (i + 1)), clock: .continuous) }
+            // --fast bursts the first 15 s (what a short dictation looks like) and then feeds 8x real time, so a long
+            // file never overflows a socket's ~16 s send queue while it waits for `ready` (or the engine lease).
+            else if i >= Self.burstFrames {
+                try? await Task.sleep(until: paceStart + .milliseconds(50 * (i + 1 - Self.burstFrames) / 8), clock: .continuous)
+            }
         }
         let stopAt = ContinuousClock.now
         await session.stop()
 
         let outcome = await withTaskGroup(of: (FinalResult?, String?).self) { group in
             group.addTask { await reader.value }
-            group.addTask { try? await Task.sleep(for: .seconds(60)); return (nil, "timed out waiting for final") }
+            // Each rolling segment has its own finalize and clean-up deadlines; this only catches a wedged run.
+            group.addTask { try? await Task.sleep(for: .seconds(60 + correctionTimeout)); return (nil, "timed out waiting for final") }
             let first = await group.next()!
             group.cancelAll()
             return first
@@ -87,6 +109,9 @@ enum SelfTest {
         print("selftest: OK")
         return 0
     }
+
+    /// 15 s of 50 ms frames.
+    static let burstFrames = 300
 
     private static func fmt(_ v: Double?) -> String { v.map { String(Int($0)) + "ms" } ?? "n/a" }
 

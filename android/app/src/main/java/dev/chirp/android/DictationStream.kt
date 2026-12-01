@@ -47,6 +47,8 @@ internal class DictationStream(
     private val countdown: (Int) -> Unit = {},
     private val deadlines: OperationDeadlines = OperationDeadlines(),
     private val timing: SessionTimer? = null,
+    /** A rolling dictation's later segment: its `start` says so (`start.continuation`). */
+    private val continuation: Boolean = false,
 ) : Dictation {
     private var transport: ImeTransport? = null
     private var capture: Capture? = null
@@ -75,6 +77,7 @@ internal class DictationStream(
         buffer = pending
         transport = transportFactory({ if (live) event(it) }, { if (live) fail(unreachable()) })
         transport?.learned(learned)
+        if (continuation) transport?.continuation()
         capture = captureFactory(pending::offer, { value -> handler.post { if (live && !stopping) level(value) } }, { error ->
             handler.post {
                 if (live) {

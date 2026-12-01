@@ -11,6 +11,7 @@ public enum SystemInsertion {
             secureInputEnabled: { IsSecureEventInputEnabled() },
             axTrusted: { AXIsProcessTrusted() },
             frontmostBundleID: { NSWorkspace.shared.frontmostApplication?.bundleIdentifier },
+            frontmostUsesWebEngine: { NSWorkspace.shared.frontmostApplication.map(usesWebEngine) ?? false },
             axInsert: { await axInsert($0) },
             axReplace: { await axReplace(range: $0, expected: $1, replacement: $2) },
             postPaste: { postCommandKey(CGKeyCode(kVK_ANSI_V)) },
@@ -38,12 +39,53 @@ public enum SystemInsertion {
         return AXValueGetValue(v as! AXValue, .cfRange, &r) ? r : nil
     }
 
+    /// How long one AX call on the focused element may take before it gives up. A busy app (one still digesting a long
+    /// paste, a full-screen game, a hung window) would otherwise hold Chirp's main thread for the system's default of
+    /// about 6 s per call, freezing the HUD and the hotkeys right after a long dictation.
+    static let elementTimeout: Float = 0.25
+
     fileprivate static func focusedElement() -> AXUIElement? {
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, 0.5)
         guard let focused = copy(system, "AXFocusedUIElement"), CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
-        return (focused as! AXUIElement)
+        let element = focused as! AXUIElement
+        AXUIElementSetMessagingTimeout(element, elementTimeout)
+        return element
     }
+
+    /// What an AX write is checked against: the character count and the selection, cheap whatever the field holds, and
+    /// the whole value only when the app reports no count. nil when nothing can be read.
+    struct Readback: Equatable {
+        var count: Int?
+        var location: Int?
+        var length: Int?
+        var value: String?
+        var isEmpty: Bool { count == nil && location == nil && value == nil }
+    }
+
+    fileprivate static func readback(_ element: AXUIElement) -> Readback? {
+        let count = copy(element, "AXNumberOfCharacters") as? Int
+        let r = range(element)
+        let value = count == nil ? copy(element, "AXValue") as? String : nil
+        let read = Readback(count: count, location: r?.location, length: r?.length, value: value)
+        return read.isEmpty ? nil : read
+    }
+
+    /// The app is built on Chromium or Electron (it ships one of their frameworks). Their web fields can take an AX write
+    /// late or not at all, as Chrome and Slack do, so they paste first like the apps `InsertionPolicy` names.
+    static func usesWebEngine(_ app: NSRunningApplication) -> Bool {
+        guard let path = app.bundleURL?.path else { return false }
+        if let known = webEngineCache[path] { return known }
+        let frameworks = (try? FileManager.default.contentsOfDirectory(atPath: path + "/Contents/Frameworks")) ?? []
+        let found = frameworks.contains { name in
+            name == "Electron Framework.framework" || name == "Chromium Embedded Framework.framework"
+                || (name.hasSuffix(" Framework.framework") && ["Chrome", "Chromium", "Edge", "Brave", "Vivaldi", "Opera"].contains { name.contains($0) })
+        }
+        webEngineCache[path] = found
+        return found
+    }
+
+    private static var webEngineCache: [String: Bool] = [:]
 
     /// Secure input is on, or the focused field is a password field: history never keeps what goes there.
     public static func focusedFieldIsSecure() -> Bool {
@@ -58,7 +100,6 @@ public enum SystemInsertion {
     /// fields usually don't). A hung app costs at most 0.25 s per read.
     static func focusedFieldState() -> String? {
         guard AXIsProcessTrusted(), !IsSecureEventInputEnabled(), let element = focusedElement() else { return nil }
-        AXUIElementSetMessagingTimeout(element, 0.25)
         let role = copy(element, "AXRole") as? String, subrole = copy(element, "AXSubrole") as? String
         guard role != "AXSecureTextField", subrole != "AXSecureTextField" else { return nil }
         if let count = copy(element, "AXNumberOfCharacters") as? Int {
@@ -73,32 +114,37 @@ public enum SystemInsertion {
         return AXUIElementIsAttributeSettable(element, "AXSelectedText" as CFString, &settable) == .success && settable.boolValue
     }
 
-    /// Sets `AXSelectedText` on the focused element and checks that the value or caret actually moved.
-    /// Some apps apply the write late, so the readback is polled for up to ~150 ms before reporting `.unverified`.
+    /// Sets `AXSelectedText` on the focused element and checks that the count, caret or value actually moved.
+    /// Some apps apply the write late, the more so the longer the text, so the readback is polled for
+    /// `TextInserter.axVerifyWindow(length:)` (150 ms for a word, up to 1 s for a long dictation) before reporting
+    /// `.unverified`. The poll is bounded by the clock, not a count, so a slow app's reads cannot stretch it.
     static func axInsert(_ text: String) async -> AXInsertAttempt {
         guard let element = focusedElement() else { return .notAttempted }
         if let role = copy(element, "AXRole") as? String, role == "AXSecureTextField" { return .notAttempted }
         guard selectedTextSettable(element) else { return .notAttempted }
 
-        let beforeValue = copy(element, "AXValue") as? String
-        let beforeRange = range(element)
         // If we can't read the field back we can't verify the write, so let paste handle it.
-        guard beforeValue != nil || beforeRange != nil else { return .notAttempted }
+        guard let before = readback(element) else { return .notAttempted }
 
         guard AXUIElementSetAttributeValue(element, "AXSelectedText" as CFString, text as CFString) == .success else { return .notAttempted }
         let length = text.utf16.count
-        for _ in 0..<6 {
-            try? await Task.sleep(for: .milliseconds(25))
-            let afterValue = copy(element, "AXValue") as? String
-            let afterRange = range(element)
-            let changed = (beforeValue != nil && afterValue != nil && beforeValue != afterValue)
-                || (beforeRange != nil && afterRange != nil && (beforeRange!.location != afterRange!.location || beforeRange!.length != afterRange!.length))
+        let clock = ContinuousClock(), end = clock.now + TextInserter.axVerifyWindow(length: length)
+        var interval = Duration.milliseconds(25)
+        while clock.now < end {
+            try? await Task.sleep(for: interval)
+            interval = min(interval * 2, .milliseconds(50))
+            // A read that timed out (nil) is no evidence either way.
+            guard let after = readback(element) else { continue }
+            let changed = (before.count != nil && after.count != nil && before.count != after.count)
+                || (before.location != nil && after.location != nil && (before.location != after.location || before.length != after.length))
+                || (before.value != nil && after.value != nil && before.value != after.value)
             guard changed else { continue }
-            if let b = beforeRange { return .verified(NSRange(location: b.location, length: length)) }
-            if let a = afterRange, a.length == 0, a.location >= length { return .verified(NSRange(location: a.location - length, length: length)) }
+            if let b = before.location { return .verified(NSRange(location: b, length: length)) }
+            if let a = after.location, after.length == 0, a >= length { return .verified(NSRange(location: a - length, length: length)) }
             return .verified(nil)
         }
-        // The set call succeeded but we never saw the change. The app may still apply it, so do not paste.
+        // The set call succeeded but we never saw the change. The app may still apply it: `TextInserter` looks again
+        // before it decides whether ⌘V is safe.
         return .unverified
     }
 
