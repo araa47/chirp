@@ -135,6 +135,8 @@ final class HUDController: OverlaySurface {
         p.setFrame(target, display: true)
         p.alphaValue = 0
         p.orderFrontRegardless()
+        // Initial layout can report its size while the panel is still offscreen.
+        resize(to: size)
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = reduceMotion ? 0.12 : Self.appearDuration
             ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
