@@ -163,7 +163,9 @@ def test_timed_out_final_keeps_shared_prewarm_load(settings):
             ws.send_bytes(PCM)
             ws.send_json({"type": "stop"})
             warm = final(ws)
-    assert warm["corrected"] and warm["text"] == "Hello there."
+    assert (
+        warm["corrected"] and warm["text"] == "Hello there"
+    )  # a two-word dictation drops its full stop
     assert len(spawns) == 1
 
 
@@ -210,7 +212,7 @@ def test_cancel_during_prewarm_wait_suppresses_only_that_final(settings):
             ws.send_bytes(PCM)
             ws.send_json({"type": "stop"})
             result = final(ws)
-    assert result["corrected"] and result["text"] == "Hello there."
+    assert result["corrected"] and result["text"] == "Hello there"  # two words: no full stop
 
 
 def test_helper_footprint_mb_reads_this_process():

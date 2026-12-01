@@ -22,7 +22,7 @@ public enum LaunchMode: Equatable, Sendable {
     public static let usageText = """
         usage: ChirpMac                         launch the menu-bar app
                ChirpMac --models                open local model setup
-               ChirpMac --selftest <audio> [--url URL] [--token-file PATH] [--expect WORD] [--fast]
+               ChirpMac --selftest <audio> [--url URL] [--token-file PATH] [--correction] [--expect WORD] [--fast] [--keep-listening]
                ChirpMac --notes-selftest <audio> [--url URL] [--token-file PATH] [--expect WORD] [--fault drop@30,down@60-90] [--fast]
                ChirpMac --call-selftest --mic <audio> --remote <audio> [--url URL] [--token-file PATH] [--fast] [--live]
                ChirpMac --learn-selftest [--url URL] [--token-file PATH]

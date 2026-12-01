@@ -511,7 +511,10 @@ class Corrector:
         budget = timeout or self.config.timeout
         if self.managed:
             if legacy_text is not None:
-                text, finish = await self.managed.generate(legacy_text, system)
+                # The helper's own cap is 512; a longer dictation asks for more, and only then
+                # does the request carry `max_tokens`.
+                extra = {"max_tokens": max_tokens} if max_tokens > DICTATION_MAX_TOKENS else {}
+                text, finish = await self.managed.generate(legacy_text, system, **extra)
             else:
                 text, finish = await self.managed.generate(
                     "",
@@ -582,9 +585,10 @@ class Corrector:
                 text, finish = await self.complete(
                     prompt,
                     "Transcript JSON: " + json.dumps(raw, ensure_ascii=False),
-                    512,
+                    dictation_max_tokens(raw),
                     legacy_text=raw,
                 )
+                text = unwrap_quotes(raw, text)
                 if rejected(raw, text, finish, selected, user_terms):
                     return CorrectionResult(raw, error="rejected")
                 return CorrectionResult(text, text != raw)
@@ -620,6 +624,7 @@ class Corrector:
                     notes_max_tokens(raw),
                     timeout=budget,
                 )
+                text = unwrap_quotes(raw, text)
                 if rejected(raw, text, finish, selected):
                     restored = None
                     if finish in {"stop", "eos"}:
@@ -639,3 +644,55 @@ class Corrector:
 def notes_max_tokens(raw: str) -> int:
     # Deleting only never lengthens the text; English is about 4 characters per token.
     return min(1024, 64 + len(raw) // 2)
+
+
+# The dictation clean-up's output cap: 512 tokens covers about a minute of speech; a rolling
+# segment runs to 90 s, and a longer transcript (a fast talker, an older client)
+# gets room for its whole text rather than a truncated, rejected answer; the helper's own
+# limit is 1024.
+DICTATION_MAX_TOKENS = 512
+
+
+def dictation_max_tokens(raw: str) -> int:
+    return max(DICTATION_MAX_TOKENS, min(1024, 64 + len(raw) // 2))
+
+
+_QUOTES = {'"': '"', "\u201c": "\u201d", "'": "'", "\u2018": "\u2019", "\u00ab": "\u00bb"}
+
+
+def unwrap_quotes(raw: str, text: str) -> str:
+    """Drop one pair of quotes the model wrapped round its whole answer when the transcript
+    had none there: the prompt sends `Transcript JSON: "..."` and a small model sometimes
+    echoes the JSON string's quotes (`Thank you.` came back as `"Thank you."`). A quote
+    inside the answer means the quotes are the speaker's, so it is left alone."""
+    stripped = text.strip()
+    if len(stripped) < 2:
+        return text
+    opening, closing = stripped[0], stripped[-1]
+    if _QUOTES.get(opening) != closing or raw.lstrip().startswith(opening):
+        return text
+    if opening == '"':
+        # An echoed JSON string: decode it, so escapes such as \n come back as text.
+        try:
+            decoded = json.loads(stripped)
+        except ValueError:
+            decoded = None
+        if isinstance(decoded, str) and '"' not in decoded:
+            return decoded
+    inner = stripped[1:-1]
+    if opening in inner or closing in inner:
+        return text
+    return inner
+
+
+def drop_short_period(text: str) -> str:
+    """A dictation of one or two words ("Yes.", "Thank you.") loses the full stop the
+    recogniser puts after it: such a fragment is usually typed into a sentence or a chat,
+    where the dot is wrong. `?` and `!`, an ellipsis and abbreviations ("U.S.") stay."""
+    body = text.rstrip()
+    words = body.split()
+    if not 1 <= len(words) <= 2 or not body.endswith(".") or body.endswith(".."):
+        return text
+    if "." in words[-1][:-1] or len(words[-1]) < 2:
+        return text
+    return body[:-1] + text[len(body) :]

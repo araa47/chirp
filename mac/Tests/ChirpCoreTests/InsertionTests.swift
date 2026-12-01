@@ -38,21 +38,49 @@ final class FakeSystem {
     /// What ⌘V does in the app: whether it reads the pasteboard, and whether the text lands in the field.
     var appReadsPaste = true
     var pasteLands = true
+    /// The frontmost app ships Chromium or Electron.
+    var webEngine = false
+    /// An unverified AX write the app applies late: after this many more reads of the field (nil: it never does).
+    var axLandsAfterReads: Int?
+    /// After the AX write the field stops answering Accessibility (a busy or hung app).
+    var fieldUnreadableAfterAX = false
+    /// ⌘V lands only after this many reads of the field (a slow app taking in a long paste).
+    var pasteLandsAfterReads = 0
+    /// What the pasteboard held at each ⌘V.
+    var pastedTexts: [String] = []
     var calls: [String] = []
+    private var pending: (text: String, reads: Int)?
+
+    private func readField() -> String? {
+        if let p = pending {
+            if p.reads <= 0 { field = (field ?? "") + p.text; pending = nil } else { pending = (p.text, p.reads - 1) }
+        }
+        return field
+    }
 
     func inserter(board: FakePasteboard) -> TextInserter {
         TextInserter(env: InsertionEnvironment(
             secureInputEnabled: { self.secure }, axTrusted: { self.trusted }, frontmostBundleID: { self.bundle },
-            axInsert: { _ in self.calls.append("ax"); return self.ax },
+            frontmostUsesWebEngine: { self.webEngine },
+            axInsert: { text in
+                self.calls.append("ax")
+                if case .unverified = self.ax, let n = self.axLandsAfterReads { self.pending = (text, n) }
+                if self.fieldUnreadableAfterAX { self.field = nil }
+                return self.ax
+            },
             axReplace: { range, expected, new in self.calls.append("axReplace:\(range.location),\(range.length):\(expected)→\(new)"); return self.axReplaceResult },
             postPaste: {
                 self.calls.append("paste")
+                self.pastedTexts.append(board.text ?? "")
                 guard self.pasteResult else { return false }
                 if self.appReadsPaste { board.appRead() }
-                if self.appReadsPaste, self.pasteLands, let f = self.field { self.field = f + (board.text ?? "") }
+                if self.appReadsPaste, self.pasteLands, self.field != nil {
+                    if self.pasteLandsAfterReads > 0 { self.pending = (board.text ?? "", self.pasteLandsAfterReads) }
+                    else { self.field! += board.text ?? "" }
+                }
                 return true
             },
-            focusedFieldState: { self.field },
+            focusedFieldState: { self.readField() },
             // The restore delay is instant, but the undo window must not elapse mid-test (cancelled by forgetUndo).
             sleep: { d in if d >= .seconds(1) { try? await Task.sleep(for: d) } }), pasteboard: board)
     }
@@ -111,15 +139,15 @@ final class FakeSystem {
         #expect(board.text == "user clipboard")
     }
 
-    /// An app that applies the AX write late: the set succeeded but the readback never changed in time.
-    @Test func lateAXWriteIsNeverFollowedByPaste() async {
+    /// The set succeeded but the field can't be read to tell whether it landed: it may still, so never ⌘V on top of it.
+    @Test func anUnreadableAXWriteIsNeverFollowedByPaste() async {
         let sys = FakeSystem(), board = FakePasteboard()
         sys.ax = .unverified
         let inserter = sys.inserter(board: board)
         #expect(await inserter.insert("hello") == .insertedUnverified)
         #expect(sys.calls == ["ax"])                    // no ⌘V, so no duplicate when the write lands late
-        #expect(board.text == "hello")                  // left on the pasteboard for a manual ⌘V
-        #expect(board.lastWriteTransient == true)
+        #expect(board.text == "hello")                  // left on the clipboard for a manual ⌘V
+        #expect(board.lastWriteTransient == false)      // as a normal copy: clipboard managers and ⌘V keep it
         await inserter.settle()
         #expect(board.text == "hello")                  // and not restored away
     }

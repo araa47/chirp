@@ -410,11 +410,15 @@ The token comes from one seam (`PairingLinkMaker`): `DeviceTokenPairing` (a devi
 
 ## How text is inserted
 
-1. **Accessibility:** set the focused element's selected text, then poll the readback for up to ~150 ms to confirm the value or caret really changed.
-2. **Paste:** save every pasteboard item, write the text marked `org.nspasteboard.TransientType` and `ConcealedType` (clipboard managers skip it) and handed over lazily (an `NSPasteboardItemDataProvider`, so Chirp knows when an app reads it), post ⌘V, then check for up to ~600 ms that it arrived: the focused field's length or selection changed, when Accessibility can read it. A confirmed paste restores your clipboard ~600 ms later, only if nothing else wrote to it meanwhile (the change count is compared right before restoring, so a copy you make in that window is never overwritten). An unconfirmed one leaves the text on the clipboard as a normal copy (not restored, never over a copy you made meanwhile) and the HUD says so (see [Getting a dictation back](#getting-a-dictation-back)): "probably in" when the app read it but its field can't be read (Chromium and Electron), "couldn't confirm" when no app read it or a readable field did not change.
+1. **Accessibility:** set the focused element's selected text, then poll the readback (character count and selection, the whole value only when the app reports no count) to confirm it really changed: for ~150 ms for a word, growing with the text to 1 s at about 1,700 characters (`TextInserter.axVerifyWindow`). Every AX call on the focused element gives up after 0.25 s, so a busy app (one still taking in a long paste, a full-screen app) can't freeze Chirp's HUD and hotkeys.
+2. **Paste:** save every pasteboard item, write the text marked `org.nspasteboard.TransientType` and `ConcealedType` (clipboard managers skip it) and handed over lazily (an `NSPasteboardItemDataProvider`, so Chirp knows when an app reads it), post ⌘V, then check that it arrived, for ~600 ms for a short text and up to ~2 s for a long one (`TextInserter.pasteCheckCount`): the focused field's length or selection changed, when Accessibility can read it. A confirmed paste restores your clipboard ~600 ms later, only if nothing else wrote to it meanwhile (the change count is compared right before restoring, so a copy you make in that window is never overwritten). An unconfirmed one leaves the text on the clipboard as a normal copy (not restored, never over a copy you made meanwhile) and the HUD says so (see [Getting a dictation back](#getting-a-dictation-back)): "probably in" when the app read it but its field can't be read (Chromium and Electron), "couldn't confirm" when no app read it or a readable field did not change.
 3. **Copy only:** put the text on the clipboard and say so in the HUD.
 
-Step 2 is only reached when the AX write was never attempted (no focused element, attribute not settable, field unreadable, or the call failed). **Chirp never pastes after an AX write was accepted.** If the readback does not confirm it in time (some apps apply the write late), the HUD says "Inserted? ⌘V if empty" and leaves the text on a transient pasteboard, so the text can never be inserted twice.
+Step 2 is reached when the AX write was never attempted (no focused element, attribute not settable, field unreadable, or the call failed), or when it was accepted and ignored. If the readback does not confirm the write in time, Chirp watches the field again (`TextInserter.lateCheckWindow`, 200 ms to 1 s with the text's length) and decides, so the text is never inserted twice:
+
+- **The field changed:** the write landed late. Done; nothing is pasted.
+- **The field reads exactly as it did before the write:** the app accepted the write and ignored it (some Catalyst, Java and web-backed apps do). Nothing landed, so Chirp pastes (step 2).
+- **The field can't be read any more** (the app stopped answering Accessibility): the write may still land, so Chirp does not paste. The HUD says "Inserted? ⌘V if empty" and the text waits on the clipboard as a normal copy, so ⌘V and Paste Last Dictation (⌃⌥V) get it.
 
 Each paste logs (no text) the app at insertion and at ⌘V, whether Chirp was active, the change counts, when the pasteboard was read after ⌘V (`read_ms`, or `none`), what the field check found and what happened to the clipboard: `log show --predicate 'subsystem == "dev.chirp.mac"' --info --last 1h | grep -E 'insert target|paste '`.
 
@@ -425,6 +429,7 @@ If secure input is on (a password field, `IsSecureEventInputEnabled()`), Chirp r
 - terminals: Terminal, iTerm2, Warp, Ghostty, kitty, Alacritty, Hyper, WezTerm
 - Chromium browsers: Chrome (and Canary), Chromium, Brave, Edge, Arc, Vivaldi, Opera
 - Electron apps: VS Code, Cursor, Slack, Discord, Notion, Teams, Obsidian
+- any other app that ships `Electron Framework`, `Chromium Embedded Framework` or a Chromium browser framework in `Contents/Frameworks` (`SystemInsertion.usesWebEngine`): their web fields take an AX write late or not at all, as Chrome's and Slack's do
 
 **Use raw** (offered for 5 s after a corrected insertion): secure input is checked first and refuses with no side effect. For AX insertions the exact inserted range is reselected (`AXSelectedTextRange`) and overwritten with the raw transcript, but only if the same app is still frontmost and the field still holds the inserted text there; otherwise the raw text is copied ("Copied raw — press ⌘V"). A pasted insertion can't be verified, so Chirp never posts a blind ⌘Z: it copies the raw text for a manual ⌘V. The raw transcript is kept only in the inserter's undo state, which is cleared when the 5 s expire, on Esc/cancel, on errors and when a new dictation starts.
 
@@ -466,7 +471,7 @@ The other fixes run `chirp-server setup restart` or `replace`; a `chirp-server` 
 | Symptom | What is happening |
 |---|---|
 | "Copied — press ⌘V" instead of typed text | Accessibility is missing or the app is paste-first; the text is on the clipboard as a fallback. Grant Accessibility and relaunch if needed. |
-| "Inserted? ⌘V if empty" | The AX write was accepted but the readback did not confirm in time; the text waits on a transient pasteboard so it can't be inserted twice. |
+| "Inserted? ⌘V if empty" | The AX write was accepted, the readback did not confirm it, and the field then stopped answering, so it may still land; the text waits on the clipboard as a normal copy (no paste, so it can't be inserted twice). |
 | A dictation didn't appear in a browser or Electron field | The page took the paste but its field had lost focus, which Chirp can't see there. The HUD said "Pasted · also on the clipboard": click the field and press ⌘V, or ⌃⌥V to paste the newest dictation again. Every dictation is in History (⌃⌥H). The log's `paste … read_ms=` line shows the app read the clipboard. |
 | "Couldn't confirm it went in — press ⌘V" | No app read the paste, or the field can be read and did not change; the text is on the clipboard. |
 | "Secure field", nothing inserted | A password field has secure input on; Chirp refuses to insert and copies nothing. |
@@ -487,10 +492,11 @@ Streams a WAV through the real protocol against a running server:
 ```sh
 say -o /tmp/chirp.aiff "hello world, this is a test" && afconvert -f WAVE -d LEI16@16000 -c 1 /tmp/chirp.aiff /tmp/chirp.wav
 build/Chirp.app/Contents/MacOS/ChirpMac --selftest /tmp/chirp.wav --expect hello
-#   options: --url URL  --token-file PATH  --correction  --profile ID  --fast (don't pace in real time)  --expect WORD (repeatable)
+#   options: --url URL  --token-file PATH  --correction  --profile ID  --fast (don't pace in real time)
+#            --keep-listening (no ten-minute ceiling)  --expect WORD (repeatable)
 ```
 
-It prints partials, the final text and timings (client-measured stop→final plus the server's), and exits 0 on success, 1 on a protocol or connection failure, 3 if an `--expect` word is missing. The transcript is printed to stdout only. The token comes from the token file, or `CHIRP_TOKEN`.
+It goes through the app's own rolling dictation session, so a recording past 90 s rolls onto a new socket at a pause as a dictation does, and the clean-up deadline is the server's advertised budget plus the client's margin. Output is line-buffered, so a run with stdout redirected shows its progress as it goes. `--fast` sends the first 15 s at once and the rest at 8x real time, so a long file never overflows a socket's ~16 s send queue. It prints partials, the final text and timings (client-measured stop→final plus the server's), and exits 0 on success, 1 on a protocol or connection failure, 3 if an `--expect` word is missing. The transcript is printed to stdout only. The token comes from the token file, or `CHIRP_TOKEN`.
 
 ### Live Notes self-test (no microphone)
 

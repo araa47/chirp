@@ -211,7 +211,11 @@ public actor StreamSession {
     /// Finalize: flush queued audio, then ask for the final transcript (with Live Notes' clean-up `context`).
     public func stop(context: String? = nil) async {
         audioIn.finish()
+        // Already aborted (too much unsent audio, no `ready`, a lost socket): nothing more is sent, and a pump stuck
+        // on a socket cancelled before it connected must not hold `stop` forever.
+        guard !closing else { return }
         await pump?.value
+        guard !closing else { return }
         try? await transport.send(.string(ClientMessage.stop(context: context)))
     }
 

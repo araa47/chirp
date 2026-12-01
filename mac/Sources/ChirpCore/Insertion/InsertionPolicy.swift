@@ -6,8 +6,9 @@ public enum InsertionMethod: String, Sendable, Equatable {
 
 public enum InsertionOutcome: Sendable, Equatable {
     case inserted(InsertionMethod)
-    /// The AX write was accepted but never confirmed (some apps apply it late). Nothing was pasted, to avoid
-    /// a duplicate; the text waits on a transient pasteboard for ⌘V.
+    /// The AX write was accepted but never confirmed, and the field could not be read again (the app is busy or stopped
+    /// answering Accessibility), so it may still land. Nothing was pasted, to avoid a duplicate; the text waits on the
+    /// clipboard as a normal copy for ⌘V, and Paste Again has it too.
     case insertedUnverified
     /// ⌘V reached the app but Chirp could not confirm the text arrived. The text stays on the clipboard as a normal copy
     /// (when nobody copied something else meanwhile), so ⌘V gets it; history and Paste Again have it too.
@@ -83,10 +84,12 @@ public enum InsertionPolicy {
         case try_([InsertionMethod])
     }
 
-    public static func plan(secureInput: Bool, axTrusted: Bool, bundleID: String?) -> Plan {
+    /// `webEngine`: the app ships Chromium or Electron (one not named in `pasteFirstBundleIDs`); it pastes first too.
+    public static func plan(secureInput: Bool, axTrusted: Bool, bundleID: String?, webEngine: Bool = false) -> Plan {
         if secureInput { return .refuseSecure }
         // Without Accessibility trust we can neither set AX text nor post ⌘V.
         if !axTrusted { return .try_([.copy]) }
+        if webEngine { return .try_([.paste, .copy]) }
         if let bundleID, pasteFirstBundleIDs.contains(bundleID) { return .try_([.paste, .copy]) }
         return .try_([.ax, .paste, .copy])
     }
