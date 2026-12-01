@@ -192,6 +192,16 @@ Use a throwaway server on another port, never the real one on 7821 (the app's po
 5. With Chirp's own LaunchAgent running older code and an app built by `mac/scripts/bundle.sh`, the menu row, Settings → Advanced → Server and the Notes banner offer **Update Server**. Click it: "Updating server…", then "Restarting the server…", then "Server updated and restarted." and the "out of date" state is gone. Without `uv` on any of its four paths the message is "Install uv to update the server: …". With the agent's plist pointing at another program (a checkout's venv), the Application Support copy updates, the plist is unchanged and the message names the program and the `chirp-server service` commands. Never click it on a machine whose server you cannot restart.
 6. Routine update: install an app built from a newer commit than the running server's, with the same API level, over Chirp's own LaunchAgent (the Application Support install). The menu gets an **Update Server** row marked "Update available" and Settings → Advanced → Server says **Update available**; the status line does not say "Server out of date" and the Notes banner stays away. After the update both disappear. On a Mac whose agent runs a dev checkout (or with a server started by hand), the same app shows nothing.
 
+### Check for Updates
+
+Network needed for steps 2 to 4; never click Update Server on a server you cannot restart.
+
+1. Menu bar → **Check for Updates…** is always there, above Settings…, and so is **Check for Updates…** under Settings → About. Nothing is requested until one of them is clicked (watch with Little Snitch or `nettop`: no connection to api.github.com while Chirp idles or the window is closed).
+2. On an app built from `main`'s tip with `bundle.sh`: "Chirp is up to date (build abc1234)." and "Server is up to date." (or the server's own state with its button). **View on GitHub** opens the repository.
+3. On an app built a few commits behind `main`: "N updates on GitHub since this build", the latest commit titles, the update how-to line, and **View on GitHub** opening `https://github.com/<repo>/compare/<build>...main`.
+4. Turn Wi-Fi off, press **Check Again**: "Couldn't reach GitHub." with "This Mac is offline.", **Retry** and **View on GitHub**. A private repository (or a commit only on this Mac) says "GitHub doesn't know this build". A build from a tree without `.git` says "This build has no commit to compare." and makes no request.
+5. With the server out of date or updatable, its button inside the window works and shows "Updating server…". With Settings → Server pointing at another machine, the line names the host and has no button.
+
 ### Mac Live Notes
 
 Run on the reference Mac after installing the build with `./scripts/install-mac.sh` and selecting the default correction model.

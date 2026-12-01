@@ -87,6 +87,16 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
+# Which build this is and where it came from, for Check for Updates: the full commit, and the GitHub owner/repo of
+# `origin` (the app falls back to araa47/chirp). Neither is written outside git or for a non-GitHub remote.
+if BUILD_SHA=$(git -C "$REPO" rev-parse HEAD 2>/dev/null); then
+    /usr/libexec/PlistBuddy -c "Add :ChirpBuildCommit string $BUILD_SHA" "$APP/Contents/Info.plist"
+    ORIGIN_REPO=$(scripts/github-repo.sh "$(git -C "$REPO" remote get-url origin 2>/dev/null || true)")
+    if [ -n "$ORIGIN_REPO" ]; then
+        /usr/libexec/PlistBuddy -c "Add :ChirpRepository string $ORIGIN_REPO" "$APP/Contents/Info.plist"
+    fi
+fi
+
 if security find-identity -p codesigning | grep -q "\"$IDENTITY\""; then
     codesign --force --options runtime --entitlements scripts/Chirp.entitlements --sign "$IDENTITY" "$APP"
     echo "Signed with \"$IDENTITY\"."

@@ -11,7 +11,7 @@ public enum LaunchState: Equatable, Sendable {
 public enum MenuAction: Equatable, Sendable {
     /// `toggleNotes` starts, stops or resumes the recording; `newNote` always starts a new one; `openNote` carries a note id.
     case togglePrivateSession, toggleDictation, toggleNotes, newNote, showNotes, openNote(String), useRaw, pickInput(String?), toggleCleanup, pickStyle(String)
-    case fixServer, showSettings, editStyles, showSetup, quit
+    case fixServer, checkForUpdates, showSettings, editStyles, showSetup, quit
     /// v2 design only: the island in the notch, or the classic HUD.
     case toggleShowInNotch
     /// Dictation history: the window, and one recent dictation's Insert Again, Copy and Show in History (its id).
@@ -244,7 +244,7 @@ public enum MenuContent {
 
     /// The rows below the header: the newest dictation (to paste again or copy when it did not go in), what to do now
     /// (dictate, take notes), the last result's Use raw while it is on offer, the two choices people change between
-    /// dictations, then Settings and Quit. Set-once preferences (sounds, the server, About) live in Settings.
+    /// dictations, then the server's fix, Check for Updates, Settings and Quit. Set-once preferences (sounds, the server, About) live in Settings.
     public static func entries(_ m: MenuInputs) -> [MenuEntry] {
         var out: [MenuEntry] = [.separator]
 
@@ -294,6 +294,7 @@ public enum MenuContent {
 
         out += serverFixRows(m)
         if m.setupIncomplete { out.append(MenuEntry(title: "Set Up Chirp…", action: .showSetup)) }
+        out.append(MenuEntry(title: "Check for Updates…", action: .checkForUpdates))
         out.append(MenuEntry(title: "Settings…", shortcut: "⌘,", action: .showSettings, keyEquivalent: ","))
         out.append(.separator)
         out.append(MenuEntry(title: "Quit Chirp", shortcut: "⌘Q", action: .quit, keyEquivalent: "q"))

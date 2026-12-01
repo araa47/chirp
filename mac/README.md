@@ -50,7 +50,7 @@ It creates a self-signed "Chirp Local Dev" code-signing certificate in your logi
 
 For a standalone install use `./scripts/install-mac.sh` from the repository root. It installs the server in Application Support and the app in `~/Applications`, then restarts Chirp's own server if it was running (or says what else owns the port; `--no-restart` only reports); it does not require dotfiles or Nix. The app finds this server without relying on the terminal's PATH. Existing CLI/Nix-managed installations remain supported.
 
-`bundle.sh` also puts the server this app was built from inside it (`Chirp.app/Contents/Resources/server/`: `pyproject.toml`, `uv.lock` and `src/chirp_server/`, with the build's `git rev-parse --short=12 HEAD` in `src/chirp_server/BUILD_COMMIT`, or none outside git) next to `install-server.sh`, the installer `scripts/install-mac.sh` also runs (`server/scripts/install-server.sh SOURCE_DIR`). Installing a newer app therefore lets the app update the server itself, with no checkout: see [An out-of-date server](#an-out-of-date-server).
+`bundle.sh` also records the build for Check for Updates (`ChirpBuildCommit`, `ChirpRepository` in Info.plist; see [Check for Updates](#check-for-updates)). It also puts the server this app was built from inside it (`Chirp.app/Contents/Resources/server/`: `pyproject.toml`, `uv.lock` and `src/chirp_server/`, with the build's `git rev-parse --short=12 HEAD` in `src/chirp_server/BUILD_COMMIT`, or none outside git) next to `install-server.sh`, the installer `scripts/install-mac.sh` also runs (`server/scripts/install-server.sh SOURCE_DIR`). Installing a newer app therefore lets the app update the server itself, with no checkout: see [An out-of-date server](#an-out-of-date-server).
 
 Open **Settings → Advanced → Manage Local Models…**, or **Set Up Models…** on the setup window's server step. Pick a speech model — English Parakeet v2 (MLX on Apple Silicon, ONNX on Intel), multilingual v3 (MLX on Apple Silicon), or SenseVoice Small for Mandarin, Cantonese, English and mixed speech (CPU; the picker groups them by engine) — and a local correction model (Qwen3 4B Instruct, Qwen3.5 0.8B/2B/4B). Model sizes appear in the picker; details describe the default or alternative. Smaller correction models scored lower in Chirp's evaluations; compatibility alone does not guarantee quality.
 
@@ -335,6 +335,7 @@ Clean-up                              Default  ›
 Microphone                          BOYA CM40  ›
 ─────────────
 Set Up Chirp…                                          only while setup is incomplete
+Check for Updates…
 Settings…                                     ⌘,
 ─────────────
 Quit Chirp                                    ⌘Q
@@ -356,6 +357,7 @@ Quit Chirp                                    ⌘Q
 | Clean-up | Value: the default style, or Off. Submenu: Clean up Text (checkmark), the styles (checkmark on the default) and Clean-up Settings…. A server with clean-up off shows "Unavailable" and one explanatory line. |
 | Microphone | Value: the device in use. Submenu: Follow System Default (the default, including USB plug and unplug) and every input device with a checkmark. A picked device that is unplugged falls back to the default. The choice applies from the next dictation; Settings → Dictation has the same picker. |
 | Set Up Chirp… | The first-run window. Only while the Microphone or Accessibility permission is missing or the server is unreachable. An out-of-date server adds its fix here as a row too. |
+| Check for Updates… | Always there, above Settings. Opens the window described in [Check for Updates](#check-for-updates); it checks only when you open it. |
 | Settings…, Quit Chirp | Settings (⌘,) and Quit (⌘Q). |
 
 Values longer than 22 characters, and note titles longer than 28, end in "…" (a long microphone name never stretches the menu); VoiceOver still reads the whole value. The top-level rows are custom views (`MenuRowView`) so the value, shortcut and chevron share one set of measurements (24 pt rows, text 16 pt from the edge); the submenus are plain native items.
@@ -375,7 +377,7 @@ Settings is one window laid out like System Settings: a sidebar with a search fi
 | Notes | Library: Open Notes Library, Delete notes older than (Never by default, 1 year, 90 days, 30 days), Recently Deleted (how many, Empty…). Audio: Keep audio with notes (off by default), Allow re-transcribing (on by default), Kept audio (total size, Delete…). Export: Export folder (Choose…, Reset). Smart notes: Structure notes and Auto-reorganize, the defaults for new recordings (the ✦ menu in the Notes window changes them while you record). Speakers: Label speakers, the speaker model (on this Mac or not, with Remove), and Saved voices, a detail page with Remember voices of people I name and Forget. |
 | Devices | Phones: Pair a Phone…, and the phones paired with their own token (name, when paired, last seen) with Revoke…. Advanced: Rotate Shared Token… (see [Pair a phone](#pair-a-phone)). |
 | Advanced | Server: URL, token, status (with **Update Server** (or **Restart server**) when the server is out of date or an update is available, see [An out-of-date server](#an-out-of-date-server); when it is unreachable, the address that did not answer and what to try). Tools: Manage Local Models…, Copy Doctor Command. |
-| About | The icon, version and Third-Party Notices…. |
+| About | The icon, version, **Check for Updates…** (the menu's window) and Third-Party Notices…. |
 
 | General | Dictation | Notes | Advanced |
 | :---: | :---: | :---: | :---: |
@@ -461,6 +463,24 @@ If the agent's `ProgramArguments[0]` is not the Application Support venv's `pyth
 
 The other fixes run `chirp-server setup restart` or `replace`; a `chirp-server` too old to know them says to run `scripts/install-mac.sh`. A current server shows none of this, and unauthenticated health (no token) says nothing about age, so it never shows it either.
 
+## Check for Updates
+
+**Check for Updates…** in the menu (above Settings…) and in Settings → About opens a small window that answers two questions, and runs only when you open it or press **Check Again** or **Retry**. Chirp never checks by itself, never downloads or installs the app, and sends no token or identifier.
+
+**Chirp against GitHub.** `bundle.sh` records the commit the app was built from and its GitHub `owner/repo` (parsed from `git remote get-url origin` by `scripts/github-repo.sh`; `araa47/chirp` when there is none) in Info.plist as `ChirpBuildCommit` and `ChirpRepository`. A check makes one unauthenticated `GET https://api.github.com/repos/<repo>/compare/<build>...main`: no account, no token, no body, a generic `Chirp` user agent. Because the comparison runs from the build to `main`, `ahead_by` is the number of commits `main` has that the build lacks (GitHub's `behind_by` counts the opposite direction), and the commit list gives the titles.
+
+| GitHub says | The window says |
+|---|---|
+| Same commit | "Chirp is up to date (build abc1234)." (and "This build is N commits ahead of main." when the build holds commits `main` lacks) |
+| `main` is ahead | "N updates on GitHub since this build", the latest few commit titles (the first few after the build when there are more than 100), and how to update: rerun `scripts/install-mac.sh` from an updated checkout, or `chirp-app-install` on Nix-managed Macs. Then Update Server brings the server along. **View on GitHub** opens the comparison. |
+| The build was made outside git | "This build has no commit to compare." No request is made. |
+| 404 | "GitHub doesn't know this build (abc1234)." A commit that exists only on this Mac gets this, and so does a private repository, which GitHub hides from an unauthenticated request. |
+| Offline, rate limited (60 requests an hour without a token) or any other failure | "Couldn't reach GitHub." with the reason, and **Retry**. |
+
+**The server against this app.** The window reuses the out-of-date checks above: "Server is up to date.", "Server update available: …" (Update Server), "This Mac's Chirp server is out of date …" (Update Server or Restart server, as in [An out-of-date server](#an-out-of-date-server)), a remote server named by host with nothing to click, "Couldn't reach the server at <host>." and, without a pairing token, a note that the build can't be checked. The buttons and progress ("Updating server…") work inside the window.
+
+**View on GitHub** is always there: the comparison when there are updates, the repository page otherwise. The window also says what a check sends, and the privacy note in [docs/privacy.md](../docs/privacy.md) lists it as the one request Chirp makes to a third party, and only on request.
+
 ## Troubleshooting
 
 | Symptom | What is happening |
@@ -539,11 +559,11 @@ The menu snapshots are built from the same `MenuHeaderView` and `MenuRowView` th
 ## Layout
 
 ```
-Sources/ChirpCore/    protocol, Preferences, StreamSession (URLSessionWebSocketTask), DictationMachine, Live Notes (NotesSegmenter, NotesDocument, NotesMarkdown, NotesRecorder), HotKey (Carbon and the event tap) and its validation, Activation (modes, auto-stop), onboarding flow, sound cues and packs, audio helpers, input selection, server version and ownership (ServerVersion), the bundled server and Update Server's decisions and commands (ServerUpdate), pairing (link, Tailscale Serve parsing, flow and timer), paired devices (the `chirp-server` device CLI, name rules, list model), Insertion/
+Sources/ChirpCore/    protocol, Preferences, StreamSession (URLSessionWebSocketTask), DictationMachine, Live Notes (NotesSegmenter, NotesDocument, NotesMarkdown, NotesRecorder), HotKey (Carbon and the event tap) and its validation, Activation (modes, auto-stop), onboarding flow, sound cues and packs, audio helpers, input selection, server version and ownership (ServerVersion), the bundled server and Update Server's decisions and commands (ServerUpdate), the build and the GitHub comparison behind Check for Updates (AppUpdate), pairing (link, Tailscale Serve parsing, flow and timer), paired devices (the `chirp-server` device CLI, name rules, list model), Insertion/
 Sources/ChirpUI/      Pond theme and Ripple, HUD view and waveform, Notes window (NotesLibraryModel, NotesSidebar, NotesView, NotesInspector with replay, NotesOrganizeReview, NotesEditor and NotesEditorStyle: the NSTextView editor and its live-preview Markdown styling), menu content, menu views and status-icon rules, settings shell, layout and form, shortcut recorder, setup and About views, Pair a Phone view and QR code, the Devices list, snapshot renderer (no system access)
-Sources/ChirpMac/     app: out-of-date-server check, Update Server and the other fixes (ServerWatch), menu bar, HUD panel, the Settings window, setup and Pair a Phone windows (and the Tailscale CLI runner), capture, controller, NotesController and NotesWindowController, --selftest
+Sources/ChirpMac/     app: out-of-date-server check, Update Server and the other fixes (ServerWatch), the Check for Updates window (UpdateCheckWindow), menu bar, HUD panel, the Settings window, setup and Pair a Phone windows (and the Tailscale CLI runner), capture, controller, NotesController and NotesWindowController, --selftest
 Tests/ChirpCoreTests/
-scripts/              bundle.sh (also bundles the server and its installer), make-cert.sh, install.sh, test.sh, make-sounds.swift (the sound packs), check-sounds.sh, Chirp.entitlements
+scripts/              bundle.sh (also bundles the server and its installer; github-repo.sh parses the origin remote for it), make-cert.sh, install.sh, test.sh, make-sounds.swift (the sound packs), check-sounds.sh, Chirp.entitlements
 ```
 
 ## Known limits

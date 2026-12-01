@@ -172,7 +172,7 @@ public enum SettingsTab: String, CaseIterable, Sendable {
                       "structure", "reorganize", "speakers", "voices", "saved voices", "call audio", "sources", "zoom", "meeting"]
         case .devices: ["phone", "pair", "paired", "android", "iphone", "token", "revoke"]
         case .advanced: ["server", "url", "token", "models", "doctor", "keep loaded", "status"]
-        case .about: ["version", "notices", "licenses"]
+        case .about: ["version", "notices", "licenses", "updates", "update", "github"]
         }
     }
 
@@ -356,8 +356,8 @@ public final class SettingsForm {
     private let accessibilityStatus = StatusLine()
     private var launchUnavailable = false
 
-    public init(_ state: SettingsState, icon: NSImage? = nil, onNotices: (() -> Void)? = nil) {
-        about = AboutView(icon: icon, info: state.about, onNotices: onNotices)
+    public init(_ state: SettingsState, icon: NSImage? = nil, onNotices: (() -> Void)? = nil, onCheckUpdates: (() -> Void)? = nil) {
+        about = AboutView(icon: icon, info: state.about, onNotices: onNotices, onCheckUpdates: onCheckUpdates)
         recorder.onStatusChange = { [weak self] _ in self?.refreshHotkeyHelp() }
         serverURL.placeholderString = ServerConfig.defaultURL.absoluteString
         serverURL.font = MenuStyle.font

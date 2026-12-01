@@ -33,6 +33,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         /// A server older than the app, what the last fix said, and the fix.
         var serverNotice: () -> (notice: ServerNotice?, message: String?) = { (nil, nil) }
         var fixServer: () -> Void = {}
+        /// Check for Updates…: the window that compares this build with GitHub and the server with this app.
+        var checkForUpdates: () -> Void = {}
         /// Dictation history: the window (on a dictation when given), whether it is on, the newest dictations, and
         /// one dictation's Insert Again and Copy (by id).
         var showHistory: (String?) -> Void = { _ in }
@@ -282,6 +284,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         case .toggleCleanup: #selector(toggleCleanup)
         case .pickStyle: #selector(pickStyle(_:))
         case .fixServer: #selector(fixServer)
+        case .checkForUpdates: #selector(checkForUpdates)
         case .showSettings: #selector(showSettings)
         case .editStyles: #selector(editStyles)
         case .showSetup: #selector(showSetup)
@@ -315,6 +318,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         if id == CorrectionProfile.customID { actions.openSettings(.cleanup) }
     }
     @objc private func fixServer() { actions.fixServer() }
+    @objc private func checkForUpdates() { actions.checkForUpdates() }
     @objc private func showSettings() { actions.openSettings(nil) }
     @objc private func editStyles() { actions.openSettings(.cleanup) }
     @objc private func showSetup() { actions.openSetup() }
