@@ -200,6 +200,11 @@ internal fun NotesLibraryScreen(
     BackHandler(selected != null) { close() }
     BackHandler(trash) { trash = false; clearSelection() }
     BackHandler(selecting) { clearSelection() }
+    suspend fun restore(ids: Collection<String>) {
+        // restore() publishes the index from IO. Give returning rows fresh swipe state before they can reappear.
+        restoreVersion++
+        withContext(Dispatchers.IO) { ids.forEach { library?.restore(it) } }
+    }
     fun delete(ids: List<String>) {
         val deletable = ids.filterNot { recording && it == liveId }
         if (deletable.isEmpty()) return
@@ -215,7 +220,7 @@ internal fun NotesLibraryScreen(
             if (!live.state.active && live.document.uid in deleted) live.clear()
             snackbar.currentSnackbarData?.dismiss()
             if (snackbar.showSnackbar(resources.getQuantityString(R.plurals.notes_library_deleted, deleted.size, deleted.size), resources.getString(R.string.notes_action_undo), duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
-                withContext(Dispatchers.IO) { deleted.forEach { library?.restore(it) } }; restoreVersion++
+                restore(deleted)
             }
         }
     }
@@ -296,7 +301,7 @@ internal fun NotesLibraryScreen(
                                     Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 if (selecting) {
-                                    if (trash) TextButton(enabled = selection.isNotEmpty(), onClick = { val ids = selection; clearSelection(); scope.launch { withContext(Dispatchers.IO) { ids.forEach { library?.restore(it) } } } }) { Text(stringResource(R.string.notes_library_restore)) }
+                                    if (trash) TextButton(enabled = selection.isNotEmpty(), onClick = { val ids = selection; clearSelection(); scope.launch { restore(ids) } }) { Text(stringResource(R.string.notes_library_restore)) }
                                     else IconButton({ delete(selection) }, enabled = selection.isNotEmpty()) { Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.notes_library_delete_selected)) }
                                 } else if (!trash) {
                                     val optionsLabel = stringResource(R.string.notes_library_options)
@@ -404,7 +409,7 @@ internal fun NotesLibraryScreen(
                                     NoteLibraryRow(entry, query, hits.firstOrNull { it.entry.id == entry.id }?.snippet ?: entry.snippet,
                                         selected == entry.id || entry.id in selection, selecting, trash, entry.id != entries.last().id,
                                         click = { if (trash || selecting) select() else open(entry.id) }, longClick = select,
-                                        delete = { delete(listOf(entry.id)) }, restore = { scope.launch { withContext(Dispatchers.IO) { library?.restore(entry.id) } } }, now = currentTime)
+                                        delete = { delete(listOf(entry.id)) }, restore = { scope.launch { restore(listOf(entry.id)) } }, now = currentTime)
                                 }
                             }
                             if (trash && shown.isNotEmpty()) item(key = "trash-info") {

@@ -444,7 +444,8 @@ final class SlowTap: SystemAudioTap, @unchecked Sendable {
         await h.record()
         #expect(tap.starts == [zoom])
         #expect(h.model.capturingCall)
-        #expect(h.recorder.speakers is CallSpeakers, "the microphone is You, the call is diarized")
+        // The tap can start before the speaker model has finished loading in the background.
+        await h.until("call diarization is attached") { h.recorder.speakers is CallSpeakers }
         h.model.onSourcesChange(.microphone)
         #expect(h.session.sources.callAudio, "locked while recording")
         #expect(h.edges.beeps == 1)
