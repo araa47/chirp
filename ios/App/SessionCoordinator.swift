@@ -450,7 +450,10 @@ final class SessionCoordinator: ObservableObject {
     func rollOver() {
         guard armed, let id = utterance, let live = stream, ready, !stopRequested, let config, let options = utteranceOptions,
               finishing.count < RollingDictation.maxFinishing else { return }
-        let next = makeStream(config, options, http)
+        // The new segment continues this dictation: the server keeps a short tail's full stop ("Thanks everyone.").
+        var continued = options
+        continued.continuation = true
+        let next = makeStream(config, continued, http)
         let old = FinishingSegment(index: segmentIndex, stream: live, partial: text, lastSequence: lastServerSequence, task: eventTask)
         finishing.append(old)
         segmentIndex += 1; timer?.rolledOver()

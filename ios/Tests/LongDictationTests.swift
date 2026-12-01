@@ -111,6 +111,19 @@ extension SessionCoordinatorTests {
         #expect(f.values.copied == ["First part. Second part."])
     }
 
+    /// The rolled-over segment's `start` says it continues the dictation, so the server keeps the full stop of a short
+    /// tail ("Thanks everyone.") that ends it; the first segment's `start` does not.
+    @Test func theRolledOverSegmentStartsAsAContinuation() async throws {
+        let f = try await fixture(); defer { f.clean() }
+        try await rolled(f)
+        func start(_ index: Int) -> String? {
+            f.values.transports[index].sent.lazy.compactMap { if case .string(let v) = $0, v.contains(#""type":"start""#) { v } else { nil } }.first
+        }
+        #expect(start(0).map { !$0.contains("continuation") } == true)
+        #expect(start(1)?.contains(#""continuation":true"#) == true)
+        f.model.cancelDictation()
+    }
+
     @Test func aLaterFinalWaitsForTheEarlierSegment() async throws {
         let f = try await fixture(); defer { f.clean() }
         try await rolled(f)

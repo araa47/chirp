@@ -258,6 +258,9 @@ public struct StartOptions: Sendable, Equatable {
     /// Re-transcribe kept Notes audio (`start.retranscribe`, health `notes_retranscribe`): no partials, and the engine
     /// only when no live utterance waits. Off leaves the start message as it was.
     public var retranscribe: Bool
+    /// A rolling dictation's later segment (`start.continuation`): the server keeps the full stop of a short tail such
+    /// as "Thanks everyone." that ends a long dictation. Off leaves the start message as it was; older servers ignore it.
+    public var continuation = false
     public init(client: String = "mac", correction: Bool = false, correctionProfile: String = CorrectionProfile.defaultID,
                 correctionInstructions: String? = nil, correctionPrompt: String? = nil, wordTimings: Bool = false,
                 learned: LearnedPayload? = nil, speakersSession: String? = nil, retranscribe: Bool = false) {
@@ -304,6 +307,7 @@ public enum ClientMessage {
         if let learned = o.learned, !learned.isEmpty { message["learned"] = learned.wire }
         if let session = o.speakersSession, SpeakerSession.isValid(session) { message["speakers"] = ["session": session] }
         if o.retranscribe { message["retranscribe"] = true }
+        if o.continuation { message["continuation"] = true }
         return json(message)
     }
     public static let stop = json(["type": "stop"])

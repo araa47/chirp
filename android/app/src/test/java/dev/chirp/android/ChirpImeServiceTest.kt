@@ -84,6 +84,8 @@ class ChirpImeServiceTest {
                         val order: MutableList<String>) : ImeTransport {
         var learnedPayload: LearnedPayload? = null
         override fun learned(payload: LearnedPayload?) { learnedPayload = payload }
+        var continues = false
+        override fun continuation() { continues = true }
         var connected = false
         var starts = 0
         var correctionRequested = false

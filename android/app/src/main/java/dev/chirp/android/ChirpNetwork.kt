@@ -136,6 +136,8 @@ internal interface ImeTransport {
     /** Optional versioned preferences for this utterance, set before start. */
     fun learned(payload: LearnedPayload?) {}
     fun retranscription(context: String?) {}
+    /** A rolling dictation's later segment (`start.continuation`), set before start. */
+    fun continuation() {}
     fun connect()
     fun start(correction: Boolean, profile: String, instructions: String, prompt: String? = null): Boolean = start(correction)
     /** Live Notes: [speakers] is the note's speaker session (labels on), else null. */
@@ -232,6 +234,8 @@ internal class StreamTransport(
     private var retranscribe = false
     private var retranscribeContext: String? = null
     override fun retranscription(context: String?) { retranscribe = true; retranscribeContext = context }
+    private var continues = false
+    override fun continuation() { continues = true }
     private var learnedPayload: LearnedPayload? = null
     override fun learned(payload: LearnedPayload?) { learnedPayload = payload }
     override fun start(correction: Boolean, profile: String, instructions: String, prompt: String?): Boolean =
@@ -248,7 +252,7 @@ internal class StreamTransport(
         return !closed
     }
     private fun sendStart() {
-        startSent = socket?.send(Protocol.start(correction, profile, instructions, prompt, speakers, learnedPayload, retranscribe)) == true
+        startSent = socket?.send(Protocol.start(correction, profile, instructions, prompt, speakers, learnedPayload, retranscribe, continues)) == true
         if (!startSent) failed()
     }
     private fun failed() {

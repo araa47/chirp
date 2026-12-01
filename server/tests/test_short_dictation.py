@@ -165,3 +165,23 @@ def test_long_audio_final_is_complete(settings):
         result = stream(client, {**START, "word_timings": True}, pcm)[-1]
     assert result["text"] == spoken.strip()
     assert len(result["words"]) == len(spoken.split())
+
+
+def test_a_rolling_dictations_later_segment_keeps_its_full_stop(settings):
+    """`start.continuation`: the short tail of a long rolling dictation ends that dictation,
+    so its full stop stays; the first segment (or a plain dictation) still drops it."""
+    with TestClient(create_app(settings, FakeEngine("Thanks everyone."), TOKEN)) as client:
+        tail = stream(client, {**START, "continuation": True, "word_timings": True})[-1]
+        first = stream(client, {**START, "continuation": False})[-1]
+    assert tail["text"] == tail["raw"] == "Thanks everyone."
+    assert tail["words"][-1]["text"] == "everyone."
+    assert first["text"] == "Thanks everyone"
+
+
+@pytest.mark.parametrize("value", ["yes", 1, None])
+def test_continuation_must_be_a_boolean(settings, value):
+    with TestClient(create_app(settings, FakeEngine("Yes."), TOKEN)) as client:
+        with client.websocket_connect("/v1/stream", headers=HEADERS) as ws:
+            ws.send_json({**START, "continuation": value})
+            message = ws.receive_json()
+    assert message["type"] == "error" and message["code"] == "bad_audio"

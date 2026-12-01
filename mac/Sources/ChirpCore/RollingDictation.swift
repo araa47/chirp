@@ -39,7 +39,8 @@ public final class RollingDictationSession: @unchecked Sendable {
     public let events: AsyncStream<StreamEvent>
     private let output: AsyncStream<StreamEvent>.Continuation
     private let lock = NSLock()
-    private let makeStream: @Sendable () -> StreamSession
+    /// Makes one segment's stream; the argument is true for every segment after the first (`StartOptions.continuation`).
+    private let makeStream: @Sendable (_ continuation: Bool) -> StreamSession
     private let correctionTimeout: TimeInterval
     private let commands: Bool
     /// The whole dictation's ceiling in seconds of audio; nil ("Keep listening until I stop") rolls segments forever.
@@ -70,14 +71,23 @@ public final class RollingDictationSession: @unchecked Sendable {
         }
     }
 
+    /// `makeSegment(continuation)` makes each segment's stream; `continuation` is true after the first segment, so its
+    /// `start` can say so and the server keeps a short tail's full stop.
     public init(correctionTimeout: TimeInterval, commands: Bool = false,
                 maxTotal: TimeInterval? = RollingDictationSegmenter.maxTotal,
-                makeStream: @escaping @Sendable () -> StreamSession) {
+                makeSegment: @escaping @Sendable (_ continuation: Bool) -> StreamSession) {
         self.correctionTimeout = correctionTimeout
         self.commands = commands
         self.maxTotal = maxTotal
-        self.makeStream = makeStream
+        self.makeStream = makeSegment
         (events, output) = AsyncStream.makeStream(of: StreamEvent.self)
+    }
+
+    /// Every segment from the same factory, with no continuation marker.
+    public convenience init(correctionTimeout: TimeInterval, commands: Bool = false,
+                            maxTotal: TimeInterval? = RollingDictationSegmenter.maxTotal,
+                            makeStream: @escaping @Sendable () -> StreamSession) {
+        self.init(correctionTimeout: correctionTimeout, commands: commands, maxTotal: maxTotal, makeSegment: { _ in makeStream() })
     }
 
     public func open() async {
@@ -153,7 +163,7 @@ public final class RollingDictationSession: @unchecked Sendable {
     // All helpers below run under lock. No lock spans an await.
     private func appendSegment() {
         let index = segments.count
-        let segment = Segment(makeStream(), offset: Double(totalBytes / 2) / PCMConverter.sampleRate)
+        let segment = Segment(makeStream(index > 0), offset: Double(totalBytes / 2) / PCMConverter.sampleRate)
         segments.append(segment)
         segment.task = Task { [weak self, stream = segment.stream, opening = segment.opening] in
             await opening.value

@@ -181,6 +181,9 @@ class Utterance:
         # Opt-in `start.word_timings`: partials, correcting and the final carry `words`.
         self.word_timings = False
         self.retranscribe = False
+        # `start.continuation`: a rolling dictation's later segment, whose short tail ends a
+        # longer dictation and so keeps its full stop.
+        self.continuation = False
         # Opt-in `start.speakers.session`: the final carries `speakers` (Live Notes labels).
         self.speaker_session = None
         self.labelling = None
@@ -216,10 +219,12 @@ class Utterance:
             or not isinstance(control.get("correction", False), bool)
             or not isinstance(control.get("word_timings", False), bool)
             or not isinstance(control.get("retranscribe", False), bool)
+            or not isinstance(control.get("continuation", False), bool)
         ):
             raise AudioError()
         self.word_timings = control.get("word_timings", False)
         self.retranscribe = control.get("retranscribe", False)
+        self.continuation = control.get("continuation", False)
         if "speakers" in control:
             labels = control["speakers"]
             if (
@@ -466,8 +471,9 @@ class Utterance:
 
     @property
     def dictation(self):
-        """A dictation, not Live Notes audio (its segments keep their sentence ends)."""
-        return self.profile != LIVE_NOTES_ID and not self.retranscribe
+        """A dictation's first (or only) socket, not Live Notes audio and not a rolling
+        dictation's later segment: those keep their sentence ends."""
+        return self.profile != LIVE_NOTES_ID and not self.retranscribe and not self.continuation
 
     def release(self):
         if self.leased:

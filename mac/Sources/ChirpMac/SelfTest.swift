@@ -36,7 +36,11 @@ enum SelfTest {
         let correctionTimeout = health?.operationTimeout(.dictation, fallback: 12) ?? 12
         let session = RollingDictationSession(correctionTimeout: correctionTimeout,
                                               maxTotal: args.contains("--keep-listening") ? nil : RollingDictationSegmenter.maxTotal,
-                                              makeStream: { [config] in StreamSession(config: config, options: options) })
+                                              makeSegment: { [config] continuation in
+                                                  var segment = options
+                                                  segment.continuation = continuation
+                                                  return StreamSession(config: config, options: segment)
+                                              })
         print("selftest: clean-up deadline \(Int(correctionTimeout)) s (server budget + margin)")
         let t0 = ContinuousClock.now
         func ms(_ since: ContinuousClock.Instant = t0) -> Int {

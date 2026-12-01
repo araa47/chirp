@@ -149,6 +149,8 @@ internal class RollingDictation(
     }
     private fun open() {
         val segment = Segment()
+        // Every segment after the first continues the dictation, so the server keeps a short tail's full stop.
+        val continuation = segments.isNotEmpty()
         segments.addLast(segment)
         segment.stream = DictationStream(
             transportFactory = transportFactory,
@@ -166,7 +168,7 @@ internal class RollingDictation(
             handler = handler,
             correcting = { if (live) { segment.raw = it; if (segment === segments.firstOrNull()) correcting(it) } },
             kept = kept?.let { keep -> { heard, reason -> segment.outcome = { keep(heard, reason) } } },
-            timing = timing(), deadlines = deadlines,
+            timing = timing(), deadlines = deadlines, continuation = continuation,
         )
         begin(segment.stream)
     }

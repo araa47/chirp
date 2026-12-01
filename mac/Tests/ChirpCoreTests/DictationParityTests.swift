@@ -143,6 +143,13 @@ private final class RollingSocket: StreamTransport, @unchecked Sendable {
     func waitForStop() async { for await _ in stops { break } }
 }
 
+private final class Flags: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [Bool] = []
+    var all: [Bool] { lock.withLock { values } }
+    func append(_ value: Bool) { lock.withLock { values.append(value) } }
+}
+
 private final class RollingSockets: @unchecked Sendable {
     private let lock = NSLock()
     private var sockets: [RollingSocket] = []
@@ -373,6 +380,30 @@ private final class RollingSockets: @unchecked Sendable {
         let final = try #require(await result(session))
         #expect(final.text == "part 0 part 1")
         #expect(final.correctionError == "timeout")       // the server's own fallback, not the client's "segment"
+        await session.close()
+    }
+
+    /// Every segment after the first says it continues a dictation (`start.continuation`), so the server keeps the full
+    /// stop of a short tail ("Thanks everyone.") that ends a long dictation. The first segment's start is unchanged.
+    @Test func laterSegmentsAreMarkedAsContinuations() async throws {
+        let sockets = RollingSockets()
+        let flags = Flags()
+        let session = RollingDictationSession(correctionTimeout: 5, makeSegment: { continuation in
+            flags.append(continuation)
+            return sockets.make()
+        })
+        await session.open()
+        session.sendAudio(audio(90))
+        session.sendAudio(audio(91))
+        await session.stop()
+        #expect(flags.all == [false, true, true])
+        var options = StartOptions()
+        #expect(!ClientMessage.start(options).contains("continuation"))
+        options.continuation = true
+        let start = try JSONSerialization.jsonObject(with: Data(ClientMessage.start(options).utf8)) as? [String: Any]
+        #expect(start?["continuation"] as? Bool == true)
+        for (index, socket) in sockets.all.enumerated() { await socket.waitForStop(); socket.final("\(index)") }
+        #expect(try #require(await result(session)).text == "0 1 2")
         await session.close()
     }
 

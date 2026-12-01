@@ -71,6 +71,13 @@ class RollingDictationTest {
         h.final(h.transports[0], "One."); h.advance()
         assertEquals(listOf("final:One."), h.landed); assertEquals(1, h.ended); assertEquals(0, h.nexts)
     }
+    @Test fun `later segments start as continuations so a short tail keeps its full stop`() {
+        val h = Harness(); h.session.start(false); h.transports[0].ready()
+        h.rollOver(); h.transports[1].ready(); h.rollOver()
+        assertEquals(listOf(false, true, true), h.transports.map { it.continues })
+        assertFalse(org.json.JSONObject(Protocol.start(false)).has("continuation"))
+        assertTrue(org.json.JSONObject(Protocol.start(false, continuation = true)).getBoolean("continuation"))
+    }
     @Test fun `the hand-off drops no frame and keeps capture order across sockets`() {
         val h = Harness(); h.session.start(false); h.transports[0].ready()
         h.rollOver()
