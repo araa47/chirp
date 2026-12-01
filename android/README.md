@@ -161,6 +161,10 @@ Android 17/API 37 needs `ACCESS_LOCAL_NETWORK` for servers reached directly over
 
 The full keyboard always **stays selected after a final** — including when an old installation had the voice-only keyboard's auto-return enabled. (That auto-return is gone; the old voice-only implementation lives only in test sources and is not registered or shipped, and its historical preference now defaults OFF.) **Use raw** is offered for five seconds after a corrected final; moving the cursor or editing the field invalidates it.
 
+### Music pauses while you dictate
+
+Settings → Dictation → **Pause music while dictating**, on by default. While Chirp Keyboard, the floating mic, Quick dictate or the Scratchpad has the microphone on, Chirp holds transient audio focus (`AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE`, the kind Android asks speech recognition to take), so music and video players pause; it gives the focus back when the dictation stops, is cancelled or fails, and they play again. Players resume only if they paused for Chirp, so nothing that wasn't playing starts. Pressing play during a dictation takes the focus back, and if Chirp's process dies Android releases its focus, so the music is never left paused. Notes recordings and "Use this phone's recogniser" don't take focus.
+
 ### Press Send after dictating
 
 **Chirp settings → Dictation → Press Send** (off by default): **Off**, **Always**, or **In chat apps only** (apps whose rule is the Chat style, editable under Per-app styles). Once the last words of a dictation have landed, Chirp performs the field's own editor action (`IME_ACTION_SEND`, `GO` or `DONE`), or sends an Enter key when the field has no action. The strip adds "· ↵ sent" to the status. It is the same setting as **Return** on the Mac and **Press Return after dictating** on iPhone; Android names it after Send because it runs the field's own action (a chat app's Send button), which a Mac or iOS keyboard cannot.
