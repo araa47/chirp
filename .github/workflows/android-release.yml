@@ -1,0 +1,113 @@
+name: Android release
+
+on:
+  pull_request:
+    paths:
+      - "android/**"
+      - ".github/workflows/android-release.yml"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      tag: ${{ steps.release_meta.outputs.tag }}
+      version: ${{ steps.release_meta.outputs.version }}
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: "21"
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools platforms;android-37.2 build-tools;37.0.0 ndk;28.0.13004108
+      - uses: gradle/actions/setup-gradle@v6
+
+      # Pull requests build and test without signing credentials or publishing permissions.
+      - name: Build and test pull request
+        if: github.event_name == 'pull_request'
+        run: ./gradlew --console=plain lint testDebugUnitTest assembleRelease
+
+      - name: Prepare release signing key
+        if: github.event_name != 'pull_request'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "Required repository secret is missing: $name" >&2
+              exit 1
+            fi
+          done
+          mkdir -p keystore
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > keystore/local-debug.keystore
+          chmod 600 keystore/local-debug.keystore
+
+      - name: Build signed release and update manifest
+        if: github.event_name != 'pull_request'
+        env:
+          CHIRP_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          CHIRP_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          CHIRP_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          base_version="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)"
+          ref_slug="$(printf '%s' "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9._-' '-')"
+          short_sha="${GITHUB_SHA::8}"
+          version="${base_version}-${ref_slug}.${short_sha}"
+          version_code="$((30 + GITHUB_RUN_NUMBER))"
+          tag="android-v${version}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          ./gradlew --console=plain assembleRelease \
+            "-Pchirp.versionCode=$version_code" "-Pchirp.versionName=$version"
+          ./scripts/make-update-manifest.sh
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk build/chirp-apk/chirp-latest.apk
+
+      - name: Upload release assets
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-release-assets
+          path: android/build/chirp-apk/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: android-release-assets
+          path: release-assets
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.build.outputs.tag }}
+          name: Chirp Android ${{ needs.build.outputs.version }}
+          generate_release_notes: true
+          make_latest: true
+          overwrite_files: true
+          files: release-assets/*

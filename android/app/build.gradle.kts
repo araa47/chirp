@@ -21,15 +21,17 @@ android {
         applicationId = "dev.chirp.android"
         minSdk = 31
         targetSdk = 37
-        versionCode = 25
-        versionName = "0.8.9"
+        // CI supplies monotonically increasing release codes and a commit-qualified name.
+        // Local builds retain the checked-in version unless explicitly overridden.
+        versionCode = providers.gradleProperty("chirp.versionCode").orNull?.toIntOrNull() ?: 25
+        versionName = providers.gradleProperty("chirp.versionName").orNull ?: "0.8.9"
     }
     signingConfigs {
         create("local") {
-            storeFile = rootProject.file("keystore/local-debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+            storeFile = rootProject.file(System.getenv("CHIRP_KEYSTORE_PATH") ?: "keystore/local-debug.keystore")
+            storePassword = System.getenv("CHIRP_KEYSTORE_PASSWORD") ?: "android"
+            keyAlias = System.getenv("CHIRP_KEY_ALIAS") ?: "androiddebugkey"
+            keyPassword = System.getenv("CHIRP_KEY_PASSWORD") ?: "android"
         }
     }
     // The dev-only key is per checkout (scripts/make-keystore.sh, gitignored); without it the release APK is unsigned.
