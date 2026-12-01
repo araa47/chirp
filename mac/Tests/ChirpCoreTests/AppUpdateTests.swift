@@ -122,7 +122,7 @@ import Testing
         let state = AppUpdateState.make(build: build, statusCode: 404, rateLimitRemaining: nil, data: Data())
         #expect(state == .unknownCommit(build: "0123456"))
         #expect(state.headline == "GitHub doesn’t know this build (0123456).")
-        #expect(state.details == ["It may be a commit that exists only on this Mac, or the repository may be private."])
+        #expect(state.details == ["It may be a commit that exists only on this Mac, or one that is not on GitHub yet."])
     }
 
     @Test func offlineRateLimitedAndOtherFailuresAreCouldntReachGitHubWithRetry() {
