@@ -159,7 +159,7 @@ with `tests/client_sim.py` before reporting network timings.
 
 ## Selectable local models
 
-The Mac app's **Manage Local Models…** window provides selection, explicit downloads and update checks without editing configuration. For a standalone server install run `./scripts/install-mac.sh --server-only` from the repo root; it uses a locked environment in `~/Library/Application Support/Chirp/server`.
+The Mac app's **Manage Local Models…** window provides selection, explicit downloads and update checks without editing configuration. For a standalone server install run `./scripts/install-mac.sh --server-only` from the repo root; it uses a locked environment in `~/Library/Application Support/Chirp/server`. An installed Chirp.app can refresh that copy itself with **Update Server** (see [An out-of-date server](#an-out-of-date-server)).
 
 From `server/`, the equivalent helper commands are:
 
@@ -843,7 +843,7 @@ Chirp Server.
 
 ### An out-of-date server
 
-A server keeps running the code it started with, so updating the files (or reinstalling the Mac app) does not change what answers on the port. Authenticated `/v1/health` reports `version`, `commit`, `api`, `capabilities`, `started_at`, `pid` and `source` so the Mac app can compare them with what it needs (see [docs/architecture.md](../docs/architecture.md)); the install script writes the commit into the installed copy, and a checkout is asked via git.
+A server keeps running the code it started with, so updating the files (or reinstalling the Mac app) does not change what answers on the port. Authenticated `/v1/health` reports `version`, `commit`, `api`, `capabilities`, `started_at`, `pid` and `source` so the Mac app can compare them with what it needs (see [docs/architecture.md](../docs/architecture.md)); the installer writes the commit into the installed copy (`src/chirp_server/BUILD_COMMIT`), and a checkout is asked via git.
 
 ```sh
 uv run chirp-server --port 7821 setup restart   # reload the LaunchAgent (dev.chirp.server) so it runs the code on disk now
@@ -851,6 +851,14 @@ uv run chirp-server --port 7821 setup replace   # same, after stopping a server 
 ```
 
 Both print JSON events (`stopping`, `starting`, `restarted`, or `error` with a `reason`). `replace` stops only a process that no launchd job owns; if another LaunchAgent runs the server it refuses and prints the `launchctl bootout` command, since launchd would just start that one again. The Mac app's **Restart server** and **Use Chirp's managed server instead** buttons run these.
+
+The Mac app also carries the server it was built with (`Chirp.app/Contents/Resources/server`), so when its LaunchAgent runs older code the app offers **Update Server**: it runs `scripts/install-server.sh` on that folder, then `setup restart` with the installed copy. That script is the one installer for a standalone install; `scripts/install-mac.sh` calls it with this checkout's `server/`:
+
+```sh
+server/scripts/install-server.sh SOURCE_DIR   # SOURCE_DIR has pyproject.toml, uv.lock and src/chirp_server/; needs uv on PATH
+```
+
+It copies those into `~/Library/Application Support/Chirp/server`, keeps the venv (and the SenseVoice runtime if present), runs `uv sync --locked --no-dev` (plus the Intel extras on x86_64), and writes `BUILD_COMMIT` from the source's own `BUILD_COMMIT` if it has one, else from git, else none. It never touches the LaunchAgent, a running server or any model.
 
 Install renders the current virtual environment's absolute Python path and bootstraps a user LaunchAgent. Keep this checkout and virtual environment in place while installed. Output goes to `/dev/null`; run in a terminal for metadata diagnostics or visible debug warnings. Debug retention is also always visible in the health/ready flags. Installation has **not** been run. Tailnet publication is managed by integration; this package does not change Tailscale settings.
 

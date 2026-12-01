@@ -47,6 +47,21 @@ cp -R Assets/ThirdParty "$APP/Contents/Resources/ThirdParty"
 mkdir -p "$APP/Contents/Resources/Sounds"
 cp Assets/Sounds/* "$APP/Contents/Resources/Sounds/"
 
+# The server this app was built with, so "Update Server" can install it without a checkout or the network. The
+# layout is what server/scripts/install-server.sh takes as its source: Resources/server/{pyproject.toml,uv.lock,
+# src/chirp_server/}. BUILD_COMMIT is the build's commit (the installed server reports it in its health); outside
+# git there is none, and the app then treats the bundled server as of unknown age.
+REPO=$(cd .. && pwd)
+SERVER_RES="$APP/Contents/Resources/server"
+mkdir -p "$SERVER_RES/src/chirp_server"
+cp "$REPO/server/pyproject.toml" "$REPO/server/uv.lock" "$SERVER_RES/"
+rsync -a --exclude __pycache__ --exclude '*.pyc' --exclude BUILD_COMMIT "$REPO/server/src/chirp_server/" "$SERVER_RES/src/chirp_server/"
+if COMMIT=$(git -C "$REPO" rev-parse --short=12 HEAD 2>/dev/null); then
+    printf '%s\n' "$COMMIT" >"$SERVER_RES/src/chirp_server/BUILD_COMMIT"
+fi
+cp "$REPO/server/scripts/install-server.sh" "$APP/Contents/Resources/install-server.sh"
+chmod +x "$APP/Contents/Resources/install-server.sh"
+
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

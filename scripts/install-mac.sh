@@ -35,33 +35,8 @@ if [ "$MODE" = app ] && ! xcode-select -p >/dev/null 2>&1; then
   echo 'Install Apple Command Line Tools first: xcode-select --install' >&2
   exit 1
 fi
-# Copy only the server source and locked environment definition; preserve its venv.
-mkdir -p "$SERVER"
-cp "$ROOT/server/pyproject.toml" "$ROOT/server/uv.lock" "$SERVER/"
-mkdir -p "$SERVER/src/chirp_server"
-rsync -a --exclude __pycache__ "$ROOT/server/src/chirp_server/" "$SERVER/src/chirp_server/"
-# Keep the optional SenseVoice runtime if the app added it; a plain sync would remove it.
-EXTRA=
-# Intel Macs use portable Parakeet; MLX wheels are installed only on arm64.
-if [ "$(uname -m)" != arm64 ]; then
-  EXTRA='--extra onnx --extra cleanup'
-  # Under Rosetta an arm64 clang interprets -march=native as an Apple CPU even
-  # when building x86_64. Use llama.cpp's portable x86 CPU flags instead.
-  # Chirp downloads through Python; llama.cpp needs no HTTPS/OpenSSL dependency
-  # (which can otherwise resolve to an incompatible arm64 Homebrew library).
-  export CMAKE_ARGS="${CMAKE_ARGS:-} -DGGML_NATIVE=OFF -DLLAMA_OPENSSL=OFF"
-fi
-if "$SERVER/.venv/bin/python" -c 'import importlib.util as u, sys; sys.exit(not u.find_spec("sherpa_onnx"))' 2>/dev/null; then
-  EXTRA="$EXTRA --extra sensevoice"
-fi
-# shellcheck disable=SC2086
-uv sync --project "$SERVER" --locked --no-dev $EXTRA
-# The server reports this commit in its health; the copy has no .git to ask.
-if COMMIT=$(git -C "$ROOT" rev-parse --short=12 HEAD 2>/dev/null); then
-  printf '%s\n' "$COMMIT" >"$SERVER/src/chirp_server/BUILD_COMMIT"
-else
-  rm -f "$SERVER/src/chirp_server/BUILD_COMMIT"
-fi
+# The server install is shared with Chirp.app's "Update Server"; it copies server/ into Application Support.
+"$ROOT/server/scripts/install-server.sh" "$ROOT/server"
 
 # A server that was already running keeps running the old code until it restarts. Say which one it is.
 check_running_server() {

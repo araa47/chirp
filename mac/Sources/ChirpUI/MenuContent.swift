@@ -292,7 +292,7 @@ public enum MenuContent {
         out.append(microphoneMenu(m))
         out.append(.separator)
 
-        if let fix = m.serverNotice?.fix { out.append(MenuEntry(title: fix.buttonTitle, action: .fixServer)) }
+        out += serverFixRows(m)
         if m.setupIncomplete { out.append(MenuEntry(title: "Set Up Chirp…", action: .showSetup)) }
         out.append(MenuEntry(title: "Settings…", shortcut: "⌘,", action: .showSettings, keyEquivalent: ","))
         out.append(.separator)
@@ -452,6 +452,20 @@ public enum MenuContent {
     }
 
     // MARK: server
+
+    /// The out-of-date server's fix as a row. While an update or restart runs the row shows its progress and does nothing;
+    /// after a failed update the reason (as far as a menu row holds it) sits above Retry Update.
+    static func serverFixRows(_ m: MenuInputs) -> [MenuEntry] {
+        guard let fix = m.serverNotice?.fix else { return [] }
+        if let message = m.serverFixMessage, message.hasSuffix("…") { return [MenuEntry(title: message, tone: .warning)] }
+        var rows: [MenuEntry] = []
+        if fix == .retryUpdate, let message = m.serverFixMessage {
+            let line = message.split(separator: "\n").first.map(String.init) ?? message
+            rows.append(MenuEntry(title: line.count > 70 ? String(line.prefix(69)) + "…" : line, tone: .error))
+        }
+        rows.append(MenuEntry(title: fix.buttonTitle, action: .fixServer))
+        return rows
+    }
 
     /// The server's state in words and tone, for the Settings window.
     public static func serverStatus(health: Health?, healthError: String?, notice: ServerNotice? = nil) -> (text: String, tone: MenuEntry.Tone) {
