@@ -54,10 +54,10 @@ enum HUDDemo {
         let hud = HUDController()
         defer { hud.retire(); page.orderOut(nil) }
 
-        func capture(_ name: String, movie: Bool = false) throws -> Process {
+        func capture(to url: URL, movie: Bool = false) throws -> Process {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-            process.arguments = ["-x", region] + (movie ? ["-v", "-V2"] : []) + [directory.appendingPathComponent(name).path]
+            process.arguments = ["-x", region] + (movie ? ["-v", "-V2"] : []) + [url.path]
             try process.run()
             return process
         }
@@ -84,7 +84,7 @@ enum HUDDemo {
                 try png.write(to: directory.appendingPathComponent(name + ".png"))
                 return
             }
-            let process = try capture(name + ".png")
+            let process = try capture(to: directory.appendingPathComponent(name + ".png"))
             process.waitUntilExit()
             guard process.terminationStatus == 0 else { throw CocoaError(.fileWriteUnknown) }
         }
@@ -115,7 +115,10 @@ enum HUDDemo {
                 ])
             }
             try await shot("busy-" + theme)
-            let movie = video && dark && CGPreflightScreenCaptureAccess() ? try capture("fast-partials.mov", movie: true) : nil
+            // screencapture requires a fresh file. Keep the last complete movie until its replacement is ready.
+            let recording = directory.appendingPathComponent(".hud-demo-\(UUID().uuidString).mov")
+            let movie = video && dark && CGPreflightScreenCaptureAccess() ? try capture(to: recording, movie: true) : nil
+            defer { if movie != nil { try? FileManager.default.removeItem(at: recording) } }
             for index in 1...8 {
                 m.stable = String(repeating: "Review the next paragraph together. ", count: index)
                 m.unstable = "Latest revision \(index)."
@@ -133,6 +136,8 @@ enum HUDDemo {
             if let movie {
                 await Task.detached { movie.waitUntilExit() }.value
                 guard movie.terminationStatus == 0 else { throw CocoaError(.fileWriteUnknown) }
+                try Data(contentsOf: recording, options: .mappedIfSafe)
+                    .write(to: directory.appendingPathComponent("fast-partials.mov"), options: .atomic)
             }
             hud.retire()
         }
