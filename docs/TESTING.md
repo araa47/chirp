@@ -199,7 +199,7 @@ Network needed for steps 2 to 4; never click Update Server on a server you canno
 1. Menu bar → **Check for Updates…** is always there, above Settings…, and so is **Check for Updates…** under Settings → About. Nothing is requested until one of them is clicked (watch with Little Snitch or `nettop`: no connection to api.github.com while Chirp idles or the window is closed).
 2. On an app built from `main`'s tip with `bundle.sh`: "Chirp is up to date (build abc1234)." and "Server is up to date." (or the server's own state with its button). **View on GitHub** opens the repository.
 3. On an app built a few commits behind `main`: "N updates on GitHub since this build", the latest commit titles, the update how-to line, and **View on GitHub** opening `https://github.com/<repo>/compare/<build>...main`.
-4. Turn Wi-Fi off, press **Check Again**: "Couldn't reach GitHub." with "This Mac is offline.", **Retry** and **View on GitHub**. A private repository (or a commit only on this Mac) says "GitHub doesn't know this build". A build from a tree without `.git` says "This build has no commit to compare." and makes no request.
+4. Turn Wi-Fi off, press **Check Again**: "Couldn't reach GitHub." with "This Mac is offline.", **Retry** and **View on GitHub**. A build whose commit is only on this Mac (not pushed) says "GitHub doesn't know this build". A build from a tree without `.git` says "This build has no commit to compare." and makes no request.
 5. With the server out of date or updatable, its button inside the window works and shows "Updating server…". With Settings → Server pointing at another machine, the line names the host and has no button.
 
 ### Local changes in a build

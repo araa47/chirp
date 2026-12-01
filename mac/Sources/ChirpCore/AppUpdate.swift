@@ -103,7 +103,7 @@ public enum AppUpdateState: Equatable, Sendable {
     case behind(count: Int, titles: [String], truncated: Bool, alsoAhead: Int)
     /// A build made outside git.
     case noCommit
-    /// GitHub answered 404: a commit it does not know (local only), or a repository it will not show without a token.
+    /// GitHub answered 404: a commit it does not know (one that exists only on this Mac, or is not pushed yet).
     case unknownCommit(build: String)
     case unreachable(reason: String)
 
@@ -143,7 +143,7 @@ public enum AppUpdateState: Equatable, Sendable {
             lines += ["", Self.howToUpdate]
             return lines
         case .noCommit: return ["Chirp was built outside a git checkout, so there is nothing to compare with GitHub."]
-        case .unknownCommit: return ["It may be a commit that exists only on this Mac, or the repository may be private."]
+        case .unknownCommit: return ["It may be a commit that exists only on this Mac, or one that is not on GitHub yet."]
         case .unreachable(let reason): return [reason]
         }
     }
