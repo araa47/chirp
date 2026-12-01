@@ -92,3 +92,101 @@ def test_reinstall_keeps_the_sensevoice_runtime_the_app_added(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert trace.read_text().splitlines()[-2:] == ["--extra", "sensevoice"]
+
+
+def _bundled_source(root: Path, commit: str | None) -> Path:
+    """What mac/scripts/bundle.sh puts in Chirp.app/Contents/Resources/server."""
+    source = root / "Chirp.app/Contents/Resources/server"
+    package = source / "src/chirp_server"
+    (package / "__pycache__").mkdir(parents=True)
+    (package / "__pycache__/junk.pyc").write_text("")
+    (package / "build.py").write_text("# bundled\n")
+    (source / "pyproject.toml").write_text("[project]\nname = 'chirp-server'\n")
+    (source / "uv.lock").write_text("# lock\n")
+    if commit:
+        (package / "BUILD_COMMIT").write_text(commit + "\n")
+    return source
+
+
+def _run_installer(tmp_path, source, extra_env=None, uv=True):
+    home = tmp_path / "home"
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir(exist_ok=True)
+    (fake_bin / "uname").write_text(
+        '#!/bin/sh\ncase "$1" in -s) echo Darwin;; -m) echo arm64;; esac\n'
+    )
+    if uv:
+        (fake_bin / "uv").write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$TRACE"\n')
+    for tool in fake_bin.iterdir():
+        tool.chmod(0o755)
+    script = Path(__file__).resolve().parents[1] / "scripts/install-server.sh"
+    result = subprocess.run(
+        [str(script), str(source)],
+        capture_output=True,
+        text=True,
+        env={
+            **os.environ,
+            "HOME": str(home),
+            "TRACE": str(tmp_path / "trace"),
+            "PATH": str(fake_bin) + ":/usr/bin:/bin",
+            **(extra_env or {}),
+        },
+    )
+    return home / "Library/Application Support/Chirp/server", result
+
+
+def test_installer_installs_the_apps_bundled_server_and_its_commit(tmp_path):
+    source = _bundled_source(tmp_path, "0123456789ab")
+    server, result = _run_installer(tmp_path, source)
+    assert result.returncode == 0, result.stderr
+    package = server / "src/chirp_server"
+    assert (package / "build.py").read_text() == "# bundled\n"
+    assert not (package / "__pycache__").exists()
+    assert (server / "pyproject.toml").is_file() and (server / "uv.lock").is_file()
+    assert (package / "BUILD_COMMIT").read_text().strip() == "0123456789ab"
+    assert (tmp_path / "trace").read_text().splitlines() == [
+        "sync",
+        "--project",
+        str(server),
+        "--locked",
+        "--no-dev",
+    ]
+
+
+def test_installer_reports_no_commit_for_a_bundle_built_outside_git(tmp_path):
+    source = _bundled_source(tmp_path, None)
+    server, _ = _run_installer(tmp_path, source)
+    stale = server / "src/chirp_server/BUILD_COMMIT"
+    stale.write_text("stale\n")
+    server, result = _run_installer(tmp_path, source)
+    assert result.returncode == 0, result.stderr
+    assert not stale.exists()
+
+
+def test_installer_takes_the_commit_of_a_checkout_from_git(tmp_path):
+    repo_server = Path(__file__).resolve().parents[1]
+    server, result = _run_installer(tmp_path, repo_server)
+    assert result.returncode == 0, result.stderr
+    expected = subprocess.run(
+        ["git", "-C", str(repo_server), "rev-parse", "--short=12", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert (server / "src/chirp_server/BUILD_COMMIT").read_text().strip() == expected
+
+
+def test_installer_says_so_when_uv_is_missing_and_changes_nothing(tmp_path):
+    source = _bundled_source(tmp_path, "0123456789ab")
+    server, result = _run_installer(tmp_path, source, uv=False)
+    assert result.returncode == 1
+    assert "Install uv first" in result.stderr
+    assert not server.exists()
+
+
+def test_installer_rejects_a_folder_that_is_not_a_server(tmp_path):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    server, result = _run_installer(tmp_path, empty)
+    assert result.returncode == 64
+    assert not server.exists()

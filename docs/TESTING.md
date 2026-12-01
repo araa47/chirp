@@ -188,7 +188,8 @@ Use a throwaway server on another port, never the real one on 7821 (the app's po
 1. Start an older server by hand on 7899 from a checkout before this change, point Settings → Server at `http://127.0.0.1:7899`, and open Live Notes. Settings → Server, the menu's status line and the Notes banner say "out of date" with the sentence about where it started; the button is **Use Chirp's managed server instead** (the process is not a LaunchAgent).
 2. Stop it, start the current server by hand on 7899: no "Out of date" anywhere.
 3. `scripts/install-mac.sh --server-only` with `CHIRP_PORT=7899` while a hand-started server holds 7899 prints the pid and command and the two commands to switch, and restarts nothing.
-4. On the reference Mac, with Chirp's own LaunchAgent running an old checkout, **Restart server** brings it to the current code; Settings → Server shows the restart result.
+4. On the reference Mac, with Chirp's own LaunchAgent running an old checkout and an app built without a bundled server (or whose build is the running one), **Restart server** brings it to the current code; Settings → Server shows the restart result.
+5. With Chirp's own LaunchAgent running older code and an app built by `mac/scripts/bundle.sh`, the menu row, Settings → Advanced → Server and the Notes banner offer **Update Server**. Click it: "Updating server…", then "Restarting the server…", then "Server updated and restarted." and the "out of date" state is gone. Without `uv` on any of its four paths the message is "Install uv to update the server: …". With the agent's plist pointing at another program (a checkout's venv), the Application Support copy updates, the plist is unchanged and the message names the program and the `chirp-server service` commands. Never click it on a machine whose server you cannot restart.
 
 ### Mac Live Notes
 

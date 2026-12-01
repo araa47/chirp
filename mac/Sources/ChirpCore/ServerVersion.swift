@@ -70,13 +70,21 @@ public enum ServerFix: Equatable, Sendable {
     case restart
     /// Stop the other server and start the managed one.
     case useManaged
+    /// Install the server this app carries (`ServerUpdate`), then restart the agent so it runs it.
+    case update
+    /// The same after an update failed; its reason is in the message.
+    case retryUpdate
 
     public var buttonTitle: String {
         switch self {
         case .restart: "Restart server"
         case .useManaged: "Use Chirp’s managed server instead"
+        case .update: "Update Server"
+        case .retryUpdate: "Retry Update"
         }
     }
+
+    public var isUpdate: Bool { self == .update || self == .retryUpdate }
 }
 
 /// One message for every place the server's age shows up: the menu, Settings → Server and the Notes banner.
@@ -110,8 +118,12 @@ public struct ServerNotice: Equatable, Sendable {
     /// - Parameters:
     ///   - local: the server is on this Mac, so the app can restart it; a remote one is only named.
     ///   - process: the listener on the port, when it could be found.
+    ///   - bundle: the server this app carries; with Chirp's own LaunchAgent it replaces Restart by Update Server, because
+    ///     a restart would only reload the same old code.
+    ///   - updateFailed: the last Update Server failed, so the button says Retry.
     public static func make(health: Health?, process: ServerProcess?, local: Bool, host: String,
-                            requirement: ServerRequirement = .current, now: Date = Date(), home: String = NSHomeDirectory(),
+                            requirement: ServerRequirement = .current, bundle: BundledServer? = nil, updateFailed: Bool = false,
+                            now: Date = Date(), home: String = NSHomeDirectory(),
                             uid: UInt32 = getuid(), timeZone: TimeZone = .current) -> ServerNotice? {
         guard let health, requirement.isOutdated(health) else { return nil }
         guard local else {
@@ -121,7 +133,10 @@ public struct ServerNotice: Equatable, Sendable {
         let origin = origin(startedAt: startedAt, source: health.source ?? process?.source(home: home), timeZone: timeZone)
         let head = "This Mac’s Chirp server is out of date" + (origin.map { " (\($0))" } ?? "") + "."
         guard let process else { return ServerNotice(message: head, fix: .restart) }
-        if process.isManaged { return ServerNotice(message: head, fix: .restart) }
+        if process.isManaged {
+            guard ServerUpdate.isOffered(health: health, bundle: bundle) else { return ServerNotice(message: head, fix: .restart) }
+            return ServerNotice(message: head, fix: updateFailed ? .retryUpdate : .update)
+        }
         if let label = process.label {
             return ServerNotice(message: head + " It runs as the LaunchAgent \(label), which Chirp does not manage. Stop it with: launchctl bootout gui/\(uid)/\(label)", fix: nil)
         }
