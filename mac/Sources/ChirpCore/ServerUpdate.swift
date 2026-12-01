@@ -1,5 +1,36 @@
 import Foundation
 
+/// The identity a server build reports as its `commit` (health) and BUILD_COMMIT file: the 12-character HEAD, or
+/// `<sha>-dirty-<8 hex>` when `server/` had uncommitted edits (see `server/scripts/build-id.sh`). Two identities are the
+/// same build only when the strings are equal, so a dirty build never matches its clean HEAD or another dirty build.
+public enum BuildIdentity {
+    private static let dirtyMarker = "-dirty-"
+
+    /// The identity in `raw` (a BUILD_COMMIT file's text): a clean one cut to 12 characters, a dirty one kept whole.
+    /// Nil when there is nothing in it.
+    public static func normalize(_ raw: String) -> String? {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        if let range = text.range(of: dirtyMarker) {
+            let sha = text[..<range.lowerBound], hash = text[range.upperBound...]
+            if !sha.isEmpty, sha.allSatisfy(\.isHexDigit), hash.count == 8, hash.allSatisfy(\.isHexDigit) {
+                return String(sha.prefix(12)) + dirtyMarker + hash
+            }
+        }
+        return String(text.prefix(12))
+    }
+
+    public static func isDirty(_ id: String) -> Bool { id.contains(dirtyMarker) }
+
+    /// "abc1234 (local changes)" for a dirty build, the identity itself for a clean one. `withHash` adds the change hash
+    /// ("abc1234 (local changes 1f2e3d4c)") for when two dirty builds of one commit must be told apart.
+    public static func display(_ id: String, withHash: Bool = false) -> String {
+        guard let range = id.range(of: dirtyMarker) else { return id }
+        let hash = id[range.upperBound...]
+        return "\(id[..<range.lowerBound].prefix(7)) (local changes\(withHash ? " " + hash : ""))"
+    }
+}
+
 /// The server this app was built with: `Chirp.app/Contents/Resources/server` (pyproject.toml, uv.lock and
 /// src/chirp_server, with the build's commit in src/chirp_server/BUILD_COMMIT) and the installer next to it.
 /// `mac/scripts/bundle.sh` puts both there; a build outside the app bundle has neither.
@@ -27,7 +58,7 @@ public struct BundledServer: Equatable, Sendable {
               fileManager.isExecutableFile(atPath: installer.path) else { return nil }
         let written = (try? String(contentsOf: source.appendingPathComponent("BUILD_COMMIT"), encoding: .utf8))?
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return BundledServer(directory: directory, installer: installer, commit: written.flatMap { $0.isEmpty ? nil : String($0.prefix(12)) })
+        return BundledServer(directory: directory, installer: installer, commit: written.flatMap(BuildIdentity.normalize))
     }
 }
 
@@ -78,12 +109,15 @@ public enum ServerUpdate {
         return runsInstalledCopy(source: health?.source, program: agentProgram, home: home)
     }
 
-    /// "Server update available: …", saying which builds are involved when the server reports its own.
+    /// "Server update available: …", saying which builds are involved when the server reports its own. A build with
+    /// local changes reads "abc1234 (local changes)", with the change hash added when both sides would read the same.
     public static func updateAvailableMessage(running: String?, bundled: String?) -> String {
         switch (running, bundled) {
-        case let (running?, bundled?): "Server update available: this Mac’s Chirp server runs build \(running) and this app carries \(bundled)."
-        case let (nil, bundled?): "Server update available: this app carries a newer Chirp server (build \(bundled)) than the one running on this Mac."
-        default: "Server update available: this app carries a newer Chirp server than the one running on this Mac."
+        case let (running?, bundled?):
+            let same = BuildIdentity.display(running) == BuildIdentity.display(bundled)
+            return "Server update available: this Mac’s Chirp server runs build \(BuildIdentity.display(running, withHash: same)) and this app carries \(BuildIdentity.display(bundled, withHash: same))."
+        case let (nil, bundled?): return "Server update available: this app carries a newer Chirp server (build \(BuildIdentity.display(bundled))) than the one running on this Mac."
+        default: return "Server update available: this app carries a newer Chirp server than the one running on this Mac."
         }
     }
 

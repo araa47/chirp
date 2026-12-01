@@ -49,14 +49,16 @@ cp Assets/Sounds/* "$APP/Contents/Resources/Sounds/"
 
 # The server this app was built with, so "Update Server" can install it without a checkout or the network. The
 # layout is what server/scripts/install-server.sh takes as its source: Resources/server/{pyproject.toml,uv.lock,
-# src/chirp_server/}. BUILD_COMMIT is the build's commit (the installed server reports it in its health); outside
-# git there is none, and the app then treats the bundled server as of unknown age.
+# src/chirp_server/}. BUILD_COMMIT is the build's identity from server/scripts/build-id.sh (the installed server
+# reports it in its health): the 12-character HEAD, or `<sha>-dirty-<hash>` when server/ has uncommitted edits, so a
+# build with local server edits differs from the same HEAD. Outside git there is none, and the app then treats the
+# bundled server as of unknown age.
 REPO=$(cd .. && pwd)
 SERVER_RES="$APP/Contents/Resources/server"
 mkdir -p "$SERVER_RES/src/chirp_server"
 cp "$REPO/server/pyproject.toml" "$REPO/server/uv.lock" "$SERVER_RES/"
 rsync -a --exclude __pycache__ --exclude '*.pyc' --exclude BUILD_COMMIT "$REPO/server/src/chirp_server/" "$SERVER_RES/src/chirp_server/"
-if COMMIT=$(git -C "$REPO" rev-parse --short=12 HEAD 2>/dev/null); then
+if COMMIT=$("$REPO/server/scripts/build-id.sh" "$REPO" 2>/dev/null); then
     printf '%s\n' "$COMMIT" >"$SERVER_RES/src/chirp_server/BUILD_COMMIT"
 fi
 cp "$REPO/server/scripts/install-server.sh" "$APP/Contents/Resources/install-server.sh"
@@ -87,10 +89,13 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-# Which build this is and where it came from, for Check for Updates: the full commit, and the GitHub owner/repo of
-# `origin` (the app falls back to araa47/chirp). Neither is written outside git or for a non-GitHub remote.
+# Which build this is and where it came from, for Check for Updates: the full clean commit (what GitHub knows),
+# whether the work tree had uncommitted changes on top of it, and the GitHub owner/repo of `origin` (the app falls
+# back to araa47/chirp). Nothing is written outside git, and the repository only for a GitHub remote.
 if BUILD_SHA=$(git -C "$REPO" rev-parse HEAD 2>/dev/null); then
     /usr/libexec/PlistBuddy -c "Add :ChirpBuildCommit string $BUILD_SHA" "$APP/Contents/Info.plist"
+    if [ -n "$(git -C "$REPO" status --porcelain --untracked-files=all 2>/dev/null)" ]; then BUILD_DIRTY=true; else BUILD_DIRTY=false; fi
+    /usr/libexec/PlistBuddy -c "Add :ChirpBuildDirty bool $BUILD_DIRTY" "$APP/Contents/Info.plist"
     ORIGIN_REPO=$(scripts/github-repo.sh "$(git -C "$REPO" remote get-url origin 2>/dev/null || true)")
     if [ -n "$ORIGIN_REPO" ]; then
         /usr/libexec/PlistBuddy -c "Add :ChirpRepository string $ORIGIN_REPO" "$APP/Contents/Info.plist"

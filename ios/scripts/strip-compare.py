@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""Build docs/screenshots/ios/strip-compare-{iphone,ipad}-{light,dark}.png: Chirp Keyboard's top row beside Android's
-keyboard strip, state by state (idle, listening, polishing, final, offline).
+"""Build build/screenshots/ios/strip-compare-{iphone,ipad}-{light,dark}.png: Chirp Keyboard's top row beside Android's
+keyboard strip, state by state (idle, listening, polishing, final, offline). The output folder is gitignored.
 
 Inputs are current captures, not hand-made crops:
-- iOS: docs/screenshots/ios/{iphone,ipad}-keyboard-{armed,listening,polishing,finished,error}-{light,dark}.png
-  (ChirpKeyboardUITests/testKeyboardStateScreenshotsInMessages).
+- iOS: {iphone,ipad}-keyboard-{armed,listening,polishing,finished,error}-{light,dark}.png in --ios (default
+  build/screenshots/ios), exported from the xcresult of ChirpKeyboardUITests/testKeyboardStateScreenshotsInMessages
+  (`xcrun xcresulttool export attachments`; rename them to this scheme).
 - Android: the Robolectric strip renders keyboard-{state}-{look}.png (phone, Gboard look) and
   keyboard-gboard-inner-{state}-{look}.png (unfolded, compared with iPad) from KeyboardRenderTest. Render them with
   `./gradlew testDebugUnitTest --tests dev.chirp.android.KeyboardRenderTest` (they land in
   android/app/build/screenshots).
+
+The result is review evidence: attach it to the PR (gh pr comment <N> --attach FILE#alt) instead of committing it.
 
 Usage: uv run --with pillow python ios/scripts/strip-compare.py [--android DIR] [--ios DIR] [--out DIR]
 """
@@ -92,9 +95,10 @@ def sheet(device: str, look: str, android_dir: Path, ios_dir: Path) -> Image.Ima
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--android", type=Path, default=ROOT / "android/app/build/screenshots")
-    parser.add_argument("--ios", type=Path, default=ROOT / "docs/screenshots/ios")
-    parser.add_argument("--out", type=Path, default=ROOT / "docs/screenshots/ios")
+    parser.add_argument("--ios", type=Path, default=ROOT / "build/screenshots/ios")
+    parser.add_argument("--out", type=Path, default=ROOT / "build/screenshots/ios")
     args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
     for device in DEVICES:
         for look in ("light", "dark"):
             path = args.out / f"strip-compare-{device}-{look}.png"

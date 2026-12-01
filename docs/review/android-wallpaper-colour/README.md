@@ -1,5 +1,7 @@
 # Android: Match wallpaper on real wallpapers (#332)
 
+> **Images removed.** The renders this write-up names are no longer committed: screenshots are PR evidence, not repo content (see [AGENTS.md](../../../AGENTS.md)). They remain in git history at `4993555e` (`git show 4993555e:docs/review/android-wallpaper-colour/<file>`); the file names below are kept for traceability.
+
 Until #332, dynamic colour ("Match wallpaper") had only been checked against Robolectric fixture schemes. These sheets
 come from the emulator with real system wallpapers. Each wallpaper is set through `WallpaperManager`, Android extracts
 its colours, and System UI builds the Monet palette the app reads with `dynamicLightColorScheme` /

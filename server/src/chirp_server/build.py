@@ -6,6 +6,7 @@ are. Metadata only: no text, audio, tokens or URLs.
 
 import functools
 import os
+import re
 import subprocess
 import time
 from importlib import metadata
@@ -25,8 +26,11 @@ CAPABILITIES = (
     # `GET/POST /v1/speakers/voices` and `final.speakers.matches` (saved voices, #247).
     "speaker_voices",
 )
-# Written next to the code by scripts/install-mac.sh, whose copy has no .git to ask.
+# Written next to the code by scripts/install-server.sh (and bundled in Chirp.app), whose copy has
+# no .git to ask: `<sha>` or, for a tree with uncommitted server edits, `<sha>-dirty-<8 hex>`
+# (see scripts/build-id.sh).
 COMMIT_FILE = "BUILD_COMMIT"
+_WRITTEN = re.compile(r"([0-9a-fA-F]+)(-dirty-[0-9a-f]{8})?")
 
 PACKAGE = Path(__file__).resolve().parent
 STARTED_AT = int(time.time())
@@ -41,11 +45,17 @@ def version() -> str:
 
 @functools.cache
 def commit() -> str | None:
-    """Short commit of the code this process runs: the installer's file, else git HEAD."""
+    """Identity of the code this process runs: the installer's file, else git HEAD.
+
+    The installer's file may carry a `-dirty-<hash>` suffix (uncommitted edits at install time).
+    It is kept whole so two different dirty builds, and a dirty build and its clean HEAD, never
+    compare equal.
+    """
     try:
         written = (PACKAGE / COMMIT_FILE).read_text().strip()
         if written:
-            return written[:12]
+            parts = _WRITTEN.fullmatch(written)
+            return parts.group(1)[:12] + (parts.group(2) or "") if parts else written[:12]
     except OSError:
         pass
     try:

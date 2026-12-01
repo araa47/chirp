@@ -5,7 +5,7 @@ A research and design record for making Chirp for Android feel like a current Ma
 ## How the audit was done
 
 - **Source:** the debug unit-test build at `5bc7952` (after #51, #53 and #55), re-checked against `5a2ab7a` (Scratchpad, #63).
-- **Committed renders:** `docs/screenshots/android/` (setup, keyboard, panel, history, Fold).
+- **Renders:** the Robolectric tests write them to `android/app/build/screenshots/` (not committed); `docs/screenshots/android/` keeps only the few that docs and the site embed.
 - **Throwaway Robolectric renders:** the same composables in a 411 × 3200 dp viewport, so whole scroll pages are visible, in light, dark and fontScale 2.0. These were not committed.
 - **No emulator session:** the shared fold emulator was in use by other workers.
 

@@ -1,0 +1,26 @@
+# Keeps screenshots out of the repository: a tracked image under docs/ must be embedded by a doc, read by the site build or
+# read by a test, and every image a doc embeds must exist. Screenshots are PR evidence, not repo content (AGENTS.md).
+# Plain Python, no checkout of heavy inputs; it runs on every PR because any Markdown edit can break an image link.
+name: doc-images
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: doc-images-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check tracked images and image references
+        run: python3 scripts/check-doc-images.py

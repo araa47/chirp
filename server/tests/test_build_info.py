@@ -41,6 +41,33 @@ def test_commit_prefers_the_installers_file(tmp_path, monkeypatch):
     build.commit.cache_clear()
 
 
+@pytest.mark.parametrize(
+    ("written", "expected"),
+    [
+        ("0123456789ab-dirty-1f2e3d4c\n", "0123456789ab-dirty-1f2e3d4c"),
+        ("0123456789abcdef-dirty-1f2e3d4c", "0123456789ab-dirty-1f2e3d4c"),
+        ("0123456789ab-dirty-1f2e3d4c5", "0123456789ab"),  # not an id: the old truncation
+        ("0123456789ab", "0123456789ab"),
+        ("not a commit at all, really", "not a commit"),
+    ],
+)
+def test_commit_keeps_the_dirty_suffix_whole(tmp_path, monkeypatch, written, expected):
+    (tmp_path / build.COMMIT_FILE).write_text(written)
+    monkeypatch.setattr(build, "PACKAGE", tmp_path)
+    build.commit.cache_clear()
+    assert build.commit() == expected
+    build.commit.cache_clear()
+
+
+def test_health_reports_the_dirty_identity(client, tmp_path, monkeypatch):
+    (tmp_path / build.COMMIT_FILE).write_text("0123456789ab-dirty-1f2e3d4c\n")
+    monkeypatch.setattr(build, "PACKAGE", tmp_path)
+    build.commit.cache_clear()
+    health = client.get("/v1/health", headers=HEADERS).json()
+    assert health["commit"] == "0123456789ab-dirty-1f2e3d4c"
+    build.commit.cache_clear()
+
+
 def test_commit_is_none_without_file_or_git(tmp_path, monkeypatch):
     monkeypatch.setattr(build, "PACKAGE", tmp_path)
     monkeypatch.setattr(

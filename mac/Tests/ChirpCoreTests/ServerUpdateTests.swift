@@ -269,4 +269,62 @@ import Testing
         model.serverNotice = notice(old, process: managed, bundle: bundle)
         #expect(model.serverFix == .update)
     }
+
+    // MARK: builds with local changes
+
+    @Test func aBuildIdentityKeepsADirtySuffixWholeAndCutsACleanOneToTwelve() {
+        #expect(BuildIdentity.normalize("0123456789abcdef0123\n") == "0123456789ab")
+        #expect(BuildIdentity.normalize("0123456789ab-dirty-1f2e3d4c\n") == "0123456789ab-dirty-1f2e3d4c")
+        #expect(BuildIdentity.normalize("0123456789abcdef-dirty-1f2e3d4c") == "0123456789ab-dirty-1f2e3d4c")
+        #expect(BuildIdentity.normalize("0123456789ab-dirty-xyz") == "0123456789ab") // not an id: the clean cut
+        #expect(BuildIdentity.normalize("  \n") == nil)
+        #expect(BuildIdentity.isDirty("0123456789ab-dirty-1f2e3d4c") && !BuildIdentity.isDirty("0123456789ab"))
+    }
+
+    @Test func aDirtyIdentityReadsAsLocalChanges() {
+        #expect(BuildIdentity.display("0123456789ab-dirty-1f2e3d4c") == "0123456 (local changes)")
+        #expect(BuildIdentity.display("0123456789ab-dirty-1f2e3d4c", withHash: true) == "0123456 (local changes 1f2e3d4c)")
+        #expect(BuildIdentity.display("0123456789ab") == "0123456789ab")
+    }
+
+    @Test func aDirtyBundleIsFoundWithItsWholeIdentity() throws {
+        let fm = FileManager.default
+        let resources = fm.temporaryDirectory.appendingPathComponent("chirp-dirty-bundle-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: resources) }
+        let source = resources.appendingPathComponent("server/src/chirp_server")
+        try fm.createDirectory(at: source, withIntermediateDirectories: true)
+        try "[project]".write(to: resources.appendingPathComponent("server/pyproject.toml"), atomically: true, encoding: .utf8)
+        try "".write(to: resources.appendingPathComponent("server/uv.lock"), atomically: true, encoding: .utf8)
+        let installer = resources.appendingPathComponent("install-server.sh")
+        try "#!/bin/sh\n".write(to: installer, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: installer.path)
+        try "0123456789ab-dirty-1f2e3d4c\n".write(to: source.appendingPathComponent("BUILD_COMMIT"), atomically: true, encoding: .utf8)
+        #expect(BundledServer.locate(resources: resources)?.commit == "0123456789ab-dirty-1f2e3d4c")
+    }
+
+    @Test func dirtyIdentitiesCompareByExactString() {
+        func offered(running: String?, bundled: String) -> Bool {
+            var b = bundle; b.commit = bundled
+            var h = current(commit: running)
+            h.commit = running
+            return notice(h, process: managed, bundle: b, program: installedPython)?.kind == .updateAvailable
+        }
+        let clean = "0123456789ab", dirtyA = "0123456789ab-dirty-1f2e3d4c", dirtyB = "0123456789ab-dirty-aaaa0000"
+        #expect(offered(running: clean, bundled: dirtyA)) // local server edits on the running HEAD are installed
+        #expect(offered(running: dirtyA, bundled: clean)) // and a clean build replaces a dirty one
+        #expect(offered(running: dirtyA, bundled: dirtyB))
+        #expect(!offered(running: dirtyA, bundled: dirtyA)) // the same dirty build matches itself after Update Server
+        #expect(!offered(running: clean, bundled: clean))
+        #expect(ServerUpdate.commitDiffers(health: current(commit: clean), bundle: BundledServer(directory: bundle.directory, installer: bundle.installer, commit: dirtyA)))
+    }
+
+    @Test func theUpdateAvailableMessageNamesLocalChanges() {
+        #expect(ServerUpdate.updateAvailableMessage(running: "0123456789ab", bundled: "0123456789ab-dirty-1f2e3d4c")
+            == "Server update available: this Mac’s Chirp server runs build 0123456789ab and this app carries 0123456 (local changes).")
+        // Two dirty builds of one commit read the same, so the change hash tells them apart.
+        #expect(ServerUpdate.updateAvailableMessage(running: "0123456789ab-dirty-1f2e3d4c", bundled: "0123456789ab-dirty-aaaa0000")
+            == "Server update available: this Mac’s Chirp server runs build 0123456 (local changes 1f2e3d4c) and this app carries 0123456 (local changes aaaa0000).")
+        #expect(ServerUpdate.updateAvailableMessage(running: nil, bundled: "0123456789ab-dirty-1f2e3d4c")
+            == "Server update available: this app carries a newer Chirp server (build 0123456 (local changes)) than the one running on this Mac.")
+    }
 }

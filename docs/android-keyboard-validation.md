@@ -29,7 +29,8 @@ PcmCapture/StreamTransport path, live composing partials, committed finals, two
 consecutive utterances with exactly one boundary space in both partials and finals,
 tap/hold/cancel/hide, ordinary QWERTY typing after dictation,
 HeliBoard settings → Chirp setup, and viewing/copying Diagnostics. Light and dark
-screenshots are in [screenshots/android](screenshots/android/README.md).
+screenshots of that run are no longer committed (they remain in git history); the tooling that produces such captures is described in
+[screenshots/android](screenshots/android/README.md).
 No Chirp Java/native crash was recorded. The emulator has an unrelated UWB HAL crash
 loop; checks are scoped to Chirp. The throwaway server was stopped and its credentials
 and synthetic-input preference removed; the emulator stays running with Chirp selected.

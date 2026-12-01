@@ -24,6 +24,21 @@ import Testing
         #expect(none.commit == nil && none.shortCommit == nil && none.repository == "araa47/chirp")
     }
 
+    @Test func aBuildWithLocalChangesKeepsTheCleanShaForGitHubAndSaysSo() {
+        let dirty = AppBuild(infoDictionary: ["ChirpBuildCommit": sha, "ChirpBuildDirty": true])
+        #expect(dirty.dirty && dirty.commit == sha)
+        #expect(dirty.compareAPIURL == build.compareAPIURL && dirty.compareWebURL == build.compareWebURL)
+        #expect(!AppBuild(infoDictionary: ["ChirpBuildCommit": sha, "ChirpBuildDirty": false]).dirty)
+        #expect(!AppBuild(infoDictionary: ["ChirpBuildCommit": sha]).dirty)
+        let server = ServerUpdateStatus(kind: .upToDate, headline: "Server is up to date.", fix: nil)
+        let identical = AppUpdateState.upToDate(build: "0123456", aheadOfMain: 0)
+        #expect(UpdateReport(build: build, app: identical, server: server).appDetails.isEmpty)
+        let report = UpdateReport(build: dirty, app: identical, server: server)
+        #expect(report.appDetails == ["This build has local changes on top of 0123456, so it is not exactly what GitHub has."])
+        let behind = UpdateReport(build: dirty, app: .behind(count: 2, titles: ["a"], truncated: false, alsoAhead: 0), server: server)
+        #expect(behind.appDetails.first == report.appDetails.first && behind.appDetails.count > 1)
+    }
+
     @Test func aMalformedCommitOrRepositoryNeverReachesAURL() {
         #expect(AppBuild(commit: "abc123", repository: "a/b").commit == nil)
         #expect(AppBuild(commit: String(repeating: "z", count: 40), repository: "a/b").commit == nil)

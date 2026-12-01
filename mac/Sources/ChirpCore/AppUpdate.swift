@@ -1,7 +1,7 @@
 import Foundation
 
 /// The commit this app was built from and the GitHub repository it came from, as `mac/scripts/bundle.sh` records them in
-/// Info.plist (`ChirpBuildCommit`, `ChirpRepository`). Check for Updates compares the commit with `main` on GitHub.
+/// Info.plist (`ChirpBuildCommit`, `ChirpBuildDirty`, `ChirpRepository`). Check for Updates compares the commit with `main` on GitHub.
 public struct AppBuild: Equatable, Sendable {
     public static let defaultRepository = "araa47/chirp"
     public static let branch = "main"
@@ -10,8 +10,12 @@ public struct AppBuild: Equatable, Sendable {
     public var commit: String?
     /// `owner/repo`.
     public var repository: String
+    /// The work tree had uncommitted changes when the app was built, so it is `commit` plus local edits. GitHub still only
+    /// knows `commit`, which is what the comparison uses.
+    public var dirty: Bool
 
-    public init(commit: String? = nil, repository: String = AppBuild.defaultRepository) {
+    public init(commit: String? = nil, repository: String = AppBuild.defaultRepository, dirty: Bool = false) {
+        self.dirty = dirty
         self.commit = Self.isValid(commit: commit) ? commit?.lowercased() : nil
         self.repository = Self.isValid(repository: repository) ? repository : Self.defaultRepository
     }
@@ -20,7 +24,8 @@ public struct AppBuild: Equatable, Sendable {
     /// counts as none, so nothing odd ever reaches a URL.
     public init(infoDictionary: [String: Any]?) {
         self.init(commit: infoDictionary?["ChirpBuildCommit"] as? String,
-                  repository: infoDictionary?["ChirpRepository"] as? String ?? Self.defaultRepository)
+                  repository: infoDictionary?["ChirpRepository"] as? String ?? Self.defaultRepository,
+                  dirty: infoDictionary?["ChirpBuildDirty"] as? Bool ?? false)
     }
 
     public static func isValid(commit: String?) -> Bool {
@@ -274,6 +279,12 @@ public struct UpdateReport: Equatable, Sendable {
     public static let gitHubButtonTitle = "View on GitHub"
     public static let retryButtonTitle = "Retry"
     public static let checkAgainButtonTitle = "Check Again"
+
+    /// The build's own lines under the GitHub answer: a build with local changes says so, whatever GitHub answered.
+    public var appDetails: [String] {
+        guard build.dirty, let short = build.shortCommit else { return app.details }
+        return ["This build has local changes on top of \(short), so it is not exactly what GitHub has."] + app.details
+    }
 
     /// What the View on GitHub button opens: the comparison when there are updates, else the repository.
     public var gitHubURL: URL {

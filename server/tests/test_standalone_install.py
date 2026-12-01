@@ -163,17 +163,101 @@ def test_installer_reports_no_commit_for_a_bundle_built_outside_git(tmp_path):
     assert not stale.exists()
 
 
-def test_installer_takes_the_commit_of_a_checkout_from_git(tmp_path):
-    repo_server = Path(__file__).resolve().parents[1]
-    server, result = _run_installer(tmp_path, repo_server)
-    assert result.returncode == 0, result.stderr
-    expected = subprocess.run(
-        ["git", "-C", str(repo_server), "rev-parse", "--short=12", "HEAD"],
+GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
+
+
+def _checkout(root: Path) -> Path:
+    """A git checkout shaped like the repo (server/ and mac/), with one commit."""
+    repo = root / "checkout"
+    package = repo / "server/src/chirp_server"
+    package.mkdir(parents=True)
+    (package / "build.py").write_text("# v1\n")
+    (repo / "server/pyproject.toml").write_text("[project]\nname = 'chirp-server'\n")
+    (repo / "server/uv.lock").write_text("# lock\n")
+    (repo / "mac").mkdir()
+    (repo / "mac/App.swift").write_text("// app\n")
+    (repo / ".gitignore").write_text("__pycache__/\nBUILD_COMMIT\n")
+    subprocess.run([*GIT, "init", "-q", str(repo)], check=True)
+    subprocess.run([*GIT, "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run([*GIT, "-C", str(repo), "commit", "-q", "-m", "one"], check=True)
+    return repo
+
+
+def _head(repo: Path) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "--short=12", "HEAD"],
         capture_output=True,
         text=True,
         check=True,
     ).stdout.strip()
-    assert (server / "src/chirp_server/BUILD_COMMIT").read_text().strip() == expected
+
+
+def _installed_id(tmp_path, source) -> str:
+    server, result = _run_installer(tmp_path, source)
+    assert result.returncode == 0, result.stderr
+    return (server / "src/chirp_server/BUILD_COMMIT").read_text().strip()
+
+
+def test_installer_takes_the_commit_of_a_clean_checkout_from_git(tmp_path):
+    repo = _checkout(tmp_path)
+    assert _installed_id(tmp_path, repo / "server") == _head(repo)
+
+
+def test_installer_marks_a_checkout_with_uncommitted_server_edits_dirty(tmp_path):
+    repo = _checkout(tmp_path)
+    head = _head(repo)
+    (repo / "server/src/chirp_server/build.py").write_text("# v2, edited\n")
+    first = _installed_id(tmp_path, repo / "server")
+    assert first.startswith(head + "-dirty-") and len(first) == 12 + len("-dirty-") + 8
+    # The same tree gives the same id again.
+    assert _installed_id(tmp_path, repo / "server") == first
+    # A different dirty tree gives a different id, whether tracked or untracked files differ.
+    (repo / "server/src/chirp_server/build.py").write_text("# v3, edited again\n")
+    second = _installed_id(tmp_path, repo / "server")
+    assert second.startswith(head + "-dirty-") and second != first
+    (repo / "server/src/chirp_server/new.py").write_text("# new file\n")
+    third = _installed_id(tmp_path, repo / "server")
+    assert third != second
+    (repo / "server/src/chirp_server/new.py").write_text("# new file, changed\n")
+    assert _installed_id(tmp_path, repo / "server") != third
+    # Going back to the committed code is clean again.
+    (repo / "server/src/chirp_server/new.py").unlink()
+    (repo / "server/src/chirp_server/build.py").write_text("# v1\n")
+    assert _installed_id(tmp_path, repo / "server") == head
+
+
+def test_dirty_identity_ignores_ignored_files_and_edits_outside_server(tmp_path):
+    repo = _checkout(tmp_path)
+    (repo / "mac/App.swift").write_text("// app, edited\n")
+    (repo / "server/src/chirp_server/__pycache__").mkdir()
+    (repo / "server/src/chirp_server/__pycache__/x.pyc").write_text("junk")
+    assert _installed_id(tmp_path, repo / "server") == _head(repo)
+
+
+def test_a_bundled_commit_beats_git_even_inside_a_dirty_checkout(tmp_path):
+    repo = _checkout(tmp_path)
+    (repo / "server/src/chirp_server/build.py").write_text("# edited\n")
+    (repo / "server/src/chirp_server/BUILD_COMMIT").write_text("0123456789ab-dirty-1f2e3d4c\n")
+    assert _installed_id(tmp_path, repo / "server") == "0123456789ab-dirty-1f2e3d4c"
+
+
+def test_build_id_script_prints_nothing_outside_git(tmp_path):
+    script = Path(__file__).resolve().parents[1] / "scripts/build-id.sh"
+    result = subprocess.run([str(script), str(tmp_path)], capture_output=True, text=True)
+    assert result.returncode == 1 and result.stdout == ""
+
+
+def test_build_id_script_takes_the_checkout_or_its_server_folder(tmp_path):
+    repo = _checkout(tmp_path)
+    (repo / "server/src/chirp_server/build.py").write_text("# edited\n")
+    script = Path(__file__).resolve().parents[1] / "scripts/build-id.sh"
+    ids = {
+        subprocess.run(
+            [str(script), str(where)], capture_output=True, text=True, check=True
+        ).stdout.strip()
+        for where in (repo, repo / "server")
+    }
+    assert len(ids) == 1 and "-dirty-" in ids.pop()
 
 
 def test_installer_says_so_when_uv_is_missing_and_changes_nothing(tmp_path):

@@ -89,7 +89,19 @@ It creates its own `iPhone chirp-e2e-<pid>` / `iPad chirp-e2e-<pid>` (simulator.
 - Accessibility tree: on failure the tests attach `app.debugDescription`. For a live look, drive the Simulator window with the `peekaboo` skill.
 - App/keyboard logs: `xcrun simctl spawn "$UDID" log show --last 10m --predicate 'process == "Chirp" OR process == "ChirpKeyboard"' --style compact`. The app logs content-free phases only; **never paste transcript text** into issues, commits or reports.
 - Server log: `$WORK/server.log` printed by `simulator-e2e.sh`; it must contain no spoken words (the script greps and fails).
-- Keep screenshots in `/tmp` or the evidence dir; commit one to `docs/screenshots/ios/` only when the user wants it.
+- **Screenshots are PR evidence, not repo content.** Keep them in `/tmp` or the evidence dir and never `git add` one (`docs/screenshots/` is gitignored on purpose). To show a change, pick the few captures a reviewer needs from `$OUT/<device>-attachments/` and attach them with `gh pr comment <N> --attach` (see "Attaching screenshots to a PR" below). An image goes into the repo only when a tracked doc embeds it (or the site build or a test reads it): embed it from that doc in the same PR, `git add -f` just that file, and run `python3 scripts/check-doc-images.py`.
+
+## Attaching screenshots to a PR
+
+`gh pr create`, `gh pr edit` and `gh pr comment` (also `gh issue comment`) take `--attach 'path.png#alt text'`, repeatable, up to 50 files, images and video. gh uploads each file to GitHub (the body ends up with `github.com/user-attachments/...` URLs). If the body or `--body-file` references `![alt](./shot.png)`, that reference is rewritten to the uploaded asset (paths in a body file resolve relative to its directory); any attached file the body does not reference is appended. Nothing is committed.
+
+```sh
+gh pr comment 123 --attach "$OUT/iPhone-attachments/notes-light.png#Notes, light" --attach "$OUT/iPhone-attachments/notes-dark.png#Notes, dark"
+gh pr create --body-file body.md --attach ./shot.png         # or at creation
+gh pr edit 123 --attach ./shot.png                           # no body flag: keeps the body, appends the image
+```
+
+Do this after `gh pr create` and before the PR gate, and say in the PR body what each image shows. **PR attachments are public**: this repository is public, so anyone can open them. Attach only screenshots that show synthetic or test data. Never real dictation text, notes, names, device names, tailnet hostnames, tokens or pairing QR codes; anything else stays local in `/tmp` or the evidence dir and is described in words.
 
 ## Known pitfalls (short list; more in reference.md)
 

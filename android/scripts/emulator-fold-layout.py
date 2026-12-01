@@ -114,6 +114,7 @@ def main():
                 print('PASS:', opt.look, form, theme, 'tablet' if tablet else 'phone',
                       {k: geometry[k] for k in ('Q', 'Z', 'Delete', 'Space', 'Return')}, flush=True)
                 data = adb('exec-out', 'screencap', '-p')
+                smoke.OUT.mkdir(parents=True, exist_ok=True)
                 target = smoke.OUT / ('fold-layout-' + ('before' if opt.before else 'after') + '-' + opt.look + '-' + form + '-' + theme + '.png')
                 target.write_bytes(data[data.index(b'\x89PNG'):])
                 assert target.stat().st_size < 2_000_000

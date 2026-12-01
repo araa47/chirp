@@ -202,6 +202,13 @@ Network needed for steps 2 to 4; never click Update Server on a server you canno
 4. Turn Wi-Fi off, press **Check Again**: "Couldn't reach GitHub." with "This Mac is offline.", **Retry** and **View on GitHub**. A private repository (or a commit only on this Mac) says "GitHub doesn't know this build". A build from a tree without `.git` says "This build has no commit to compare." and makes no request.
 5. With the server out of date or updatable, its button inside the window works and shows "Updating server…". With Settings → Server pointing at another machine, the line names the host and has no button.
 
+### Local changes in a build
+
+Needs a throwaway checkout and a Chirp-managed server you can restart.
+
+1. `scripts/install-mac.sh --server-only` from a checkout with an uncommitted edit under `server/` writes `<sha>-dirty-<hash>` into `~/Library/Application Support/Chirp/server/src/chirp_server/BUILD_COMMIT`; after a restart, authenticated `/v1/health` reports the same `commit`. Edit another server file and install again: the hash changes. Revert both: the clean 12-character HEAD.
+2. `mac/scripts/bundle.sh` from that dirty checkout: the app's `Contents/Resources/server/src/chirp_server/BUILD_COMMIT` has a `-dirty-` id and Info.plist has `ChirpBuildDirty` = true. Run against the clean-HEAD server, the menu offers **Update Server** and the window says "…this app carries abc1234 (local changes)." After the update the offer is gone. Check for Updates still compares the clean SHA with GitHub and adds "This build has local changes on top of abc1234…".
+
 ### Mac Live Notes
 
 Run on the reference Mac after installing the build with `./scripts/install-mac.sh` and selecting the default correction model.

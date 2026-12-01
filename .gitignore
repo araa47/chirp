@@ -14,3 +14,24 @@ local.properties
 .ruff_cache/
 server/fixtures/
 server/src/chirp_server/BUILD_COMMIT
+
+# Screenshots are PR evidence, not repo content (see AGENTS.md). Generated renders go to build/ (ignored above) or /tmp.
+# A capture that a doc or the website genuinely needs is added on purpose with `git add -f` and embedded from that doc
+# in the same PR; scripts/check-doc-images.py fails on any tracked image nothing needs. Files already tracked are unaffected.
+/docs/screenshots/**/*.png
+/docs/screenshots/**/*.jpg
+/docs/screenshots/**/*.jpeg
+/docs/screenshots/**/*.webp
+/docs/screenshots/**/*.gif
+/docs/screenshots/**/*.heic
+/docs/screenshots/**/*.mp4
+/docs/screenshots/**/*.mov
+/docs/review/**/*.png
+/docs/review/**/*.jpg
+/docs/review/**/*.jpeg
+/docs/review/**/*.webp
+/docs/review/**/*.gif
+/docs/review/**/*.heic
+/docs/review/**/*.mp4
+/docs/review/**/*.mov
+*.xcresult/

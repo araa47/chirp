@@ -22,7 +22,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Renders the app shell to docs/screenshots/android/history-*.png: cover (bar) and Fold inner (rail) widths, light and dark. */
+/** Renders the app shell to app/build/screenshots/history-*.png: cover (bar) and Fold inner (rail) widths, light and dark. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

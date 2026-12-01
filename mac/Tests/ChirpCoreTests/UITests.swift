@@ -612,16 +612,22 @@ import Testing
         #expect(Snapshots.committedScenarios.map(\.name) == names)
     }
 
-    @Test func theCommittedFilesAreExactlyTheCuratedSetUnderTwentyMegabytes() throws {
+    /// Screenshots are PR evidence, not repo content. Only the captures a doc, the website or a test needs are tracked in
+    /// `docs/screenshots/mac`; `scripts/check-doc-images.py` checks that each one is needed. This checks that each is a
+    /// curated render (so `scripts/snapshots.sh tracked` can refresh it), that the goldens below are present, and that
+    /// the folder stays small.
+    @Test func theTrackedCapturesAreCuratedRendersUnderTenMegabytes() throws {
         let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("docs/screenshots/mac")
         guard FileManager.default.fileExists(atPath: dir.path) else { return }   // not a full checkout
         let files = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasSuffix(".png") }.sorted()
-        let expected = Snapshots.committedNames.flatMap { ["\($0)-dark.png", "\($0)-light.png"] }.sorted()
-        #expect(files == expected, "docs/screenshots/mac is out of date: run mac/scripts/snapshots.sh")
+        let curated = Set(Snapshots.committedNames.flatMap { ["\($0)-dark.png", "\($0)-light.png"] })
+        #expect(Set(files).isSubset(of: curated), "not curated renders: \(Set(files).subtracting(curated).sorted())")
+        let goldens = ["settings-general-ready-light.png", "settings-saved-voices-ready-light.png", "notes-recording-dark.png",
+                       "notes-recording-light.png", "notes-empty-dark.png", "notes-empty-light.png"]
+        #expect(goldens.allSatisfy(files.contains), "the golden captures read by the tests below must stay tracked")
         let total = try files.reduce(0) { $0 + (try FileManager.default.attributesOfItem(atPath: dir.appendingPathComponent($1).path)[.size] as? Int ?? 0) }
-        // Full-height Settings captures include Speakers and Saved voices.
-        #expect(total < 20_000_000, "\(total) bytes")
+        #expect(total < 10_000_000, "\(total) bytes")
     }
 
     @Test func curatedRenderingWritesOnlyTheCommittedNames() async throws {
@@ -649,7 +655,7 @@ import Testing
         return try #require(NSBitmapImageRep(data: data))
     }
 
-    /// The committed PNG of `name` (rendered by `scripts/snapshots.sh` in the app process, where the sidebar's
+    /// The tracked golden PNG of `name` (rendered by `scripts/snapshots.sh tracked` in the app process, where the sidebar's
     /// List material behaves as on screen — the test runner's plainer AppKit draws it differently). nil when this
     /// is not a full checkout.
     private func committed(_ name: String) throws -> NSBitmapImageRep? {

@@ -1,5 +1,7 @@
 # Mac Notes: readable text and honest capture states (#303)
 
+> **Images removed.** The renders this write-up names are no longer committed: screenshots are PR evidence, not repo content (see [AGENTS.md](../../../AGENTS.md)). They remain in git history at `4993555e` (`git show 4993555e:docs/review/mac-modern-ux/<file>`); the file names below are kept for traceability.
+
 Before/after evidence for the Mac part of #303. Every image comes from the app's own offscreen renderer
 (`ChirpMac --render-snapshots`), at half the rendered resolution. `before/` is the base commit `3fb6722f`;
 `after/` is this branch. File names are `<state>-<window width>-<text size>-<appearance>.png`; 760 is the

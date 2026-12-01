@@ -87,7 +87,7 @@ public final class UpdateCheckView: NSView {
         appIcon.isHidden = app.tone == .working
         Self.set(appIcon, tone: app.tone)
         appHeadline.stringValue = app.headline
-        let lines = app.details
+        let lines = report.appDetails
         appDetails.stringValue = lines.joined(separator: "\n")
         appDetails.isHidden = lines.isEmpty
 
