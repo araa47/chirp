@@ -143,11 +143,17 @@ public enum ServerUpdate {
     /// The bundled installer run against the bundled source. `PATH` starts with the folder `uv` was found in, then the
     /// other places tools are installed (cmake for an Intel build lives in Homebrew), then what the app inherited.
     public static func installCommand(bundle: BundledServer, uv: String, home: String, inheritedPath: String?) -> Command {
-        var directories = [(uv as NSString).deletingLastPathComponent] + uvDirectories(home: home)
+        Command(executable: "/bin/bash", arguments: [bundle.installer.path, bundle.directory.path],
+                path: toolPath(uv: uv, home: home, inheritedPath: inheritedPath))
+    }
+
+    /// `PATH` for the installers: `uv`'s folder (when found), the other places tools are installed, then what the app
+    /// inherited, each once. Install Update's helper gets the same.
+    public static func toolPath(uv: String?, home: String, inheritedPath: String?) -> String {
+        var directories = (uv.map { [($0 as NSString).deletingLastPathComponent] } ?? []) + uvDirectories(home: home)
         directories += (inheritedPath ?? "/usr/bin:/bin:/usr/sbin:/sbin").split(separator: ":").map(String.init)
         var seen = Set<String>()
-        let path = directories.filter { !$0.isEmpty && seen.insert($0).inserted }.joined(separator: ":")
-        return Command(executable: "/bin/bash", arguments: [bundle.installer.path, bundle.directory.path], path: path)
+        return directories.filter { !$0.isEmpty && seen.insert($0).inserted }.joined(separator: ":")
     }
 
     /// `chirp-server --port N setup restart`, the freshly installed one.

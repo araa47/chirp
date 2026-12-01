@@ -562,21 +562,31 @@ public enum Snapshots {
         let remote = ServerUpdateStatus(kind: .remote, headline: "The server at studio.tailnet.ts.net is up to date. It is remote, so Chirp does not update it.", fix: nil)
         let down = ServerUpdateStatus(kind: .unreachable, headline: "Couldn’t reach the server at 127.0.0.1.", fix: nil)
         let behind = AppUpdateState.behind(count: 7, titles: ["Pause music while dictating and play it again afterwards", "Keep live Mac transcripts readable during dictation", "Offer Update Server for Chirp’s own install", "Update Server installs the app’s bundled server"], truncated: false, alsoAhead: 0)
-        let cases: [(String, AppUpdateState, ServerUpdateStatus, String?)] = [
-            ("up-to-date", .upToDate(build: "0123456", aheadOfMain: 0), current, nil),
-            ("behind-server-update", behind, available, nil),
-            ("behind-updating", behind, available, ServerUpdate.updatingMessage),
-            ("server-out-of-date", .upToDate(build: "0123456", aheadOfMain: 0), outdated, nil),
-            ("offline", .unreachable(reason: "This Mac is offline."), down, nil),
-            ("rate-limited", .unreachable(reason: "GitHub’s limit for requests without a token is reached. Try again later."), remote, nil),
-            ("no-commit", .noCommit, current, nil),
-            ("unknown-commit", .unknownCommit(build: "0123456"), current, nil),
-            ("checking", .checking, current, nil),
+        let offer = InstallPresentation(buttonTitle: AppInstall.installButtonTitle, isEnabled: true)
+        func install(_ progress: InstallProgress, offer: InstallOffer? = .install, blocked: String? = nil) -> InstallPresentation? {
+            .make(offer: offer, progress: progress, blocked: blocked, unavailable: nil)
+        }
+        let failed = InstallProgress.failed(message: "The build failed: error: no such module ’FluidAudio’", log: "/Users/me/Library/Logs/Chirp/update.log")
+        let cases: [(String, AppUpdateState, ServerUpdateStatus, String?, InstallPresentation?)] = [
+            ("up-to-date", .upToDate(build: "0123456", aheadOfMain: 0), current, nil, nil),
+            ("behind-server-update", behind, available, nil, offer),
+            ("behind-updating", behind, available, ServerUpdate.updatingMessage, offer),
+            ("server-out-of-date", .upToDate(build: "0123456", aheadOfMain: 0), outdated, nil, nil),
+            ("offline", .unreachable(reason: "This Mac is offline."), down, nil, nil),
+            ("rate-limited", .unreachable(reason: "GitHub’s limit for requests without a token is reached. Try again later."), remote, nil, nil),
+            ("no-commit", .noCommit, current, nil, nil),
+            ("unknown-commit", .unknownCommit(build: "0123456"), current, nil, install(.idle, offer: .reinstall)),
+            ("checking", .checking, current, nil, nil),
+            ("install-offered", behind, current, nil, offer),
+            ("install-building", behind, current, nil, install(.building)),
+            ("install-restarting", behind, current, nil, install(.restarting)),
+            ("install-failed", behind, current, nil, install(failed)),
+            ("install-while-recording", behind, current, nil, install(.idle, blocked: InstallPresentation.recordingReason)),
         ]
-        return cases.map { name, app, server, message in
+        return cases.map { name, app, server, message, install in
             Scenario(name: "update-check-" + name) {
                 let view = UpdateCheckView()
-                view.apply(UpdateReport(build: build, app: app, server: server, serverMessage: message))
+                view.apply(UpdateReport(build: build, app: app, server: server, serverMessage: message, install: install))
                 view.frame = NSRect(x: 0, y: 0, width: UpdateCheckView.width, height: view.fittingHeight)
                 return view
             }

@@ -63,6 +63,10 @@ if COMMIT=$("$REPO/server/scripts/build-id.sh" "$REPO" 2>/dev/null); then
 fi
 cp "$REPO/server/scripts/install-server.sh" "$APP/Contents/Resources/install-server.sh"
 chmod +x "$APP/Contents/Resources/install-server.sh"
+# Install Update's helper (Check for Updates): downloads main into the app's own clone, builds it, swaps the app and
+# updates the server. The app starts it detached; see the script's header.
+cp scripts/install-update.sh "$APP/Contents/Resources/install-update.sh"
+chmod +x "$APP/Contents/Resources/install-update.sh"
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
