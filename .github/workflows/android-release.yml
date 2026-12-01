@@ -70,12 +70,7 @@ jobs:
           CHIRP_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          base_version="$(python3 -c '
-import re, pathlib
-text = pathlib.Path("app/build.gradle.kts").read_text()
-m = re.search(r"versionName = .*\?: \"([^\"]+)\"", text) or re.search(r"versionName = \"([^\"]+)\"", text)
-print(m.group(1) if m else "0.0.0")
-')"
+          base_version="$(awk -F'"' '/versionName = / { print $(NF-1); exit }' app/build.gradle.kts)"
           ref_slug="$(printf '%s' "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9._-' '-')"
           short_sha="${GITHUB_SHA::8}"
           version="${base_version}-${ref_slug}.${short_sha}"
