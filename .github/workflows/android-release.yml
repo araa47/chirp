@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     outputs:
-      tag: ${{ steps.release_meta.outputs.tag }}
+      release_tag: ${{ steps.release_meta.outputs.release_tag }}
       version: ${{ steps.release_meta.outputs.version }}
     defaults:
       run:
@@ -70,14 +70,21 @@ jobs:
           CHIRP_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          base_version="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)"
+          base_version="$(python3 -c '
+import re, pathlib
+text = pathlib.Path("app/build.gradle.kts").read_text()
+m = re.search(r"versionName = .*\?: \"([^\"]+)\"", text) or re.search(r"versionName = \"([^\"]+)\"", text)
+print(m.group(1) if m else "0.0.0")
+')"
           ref_slug="$(printf '%s' "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9._-' '-')"
           short_sha="${GITHUB_SHA::8}"
           version="${base_version}-${ref_slug}.${short_sha}"
           version_code="$((30 + GITHUB_RUN_NUMBER))"
-          tag="android-v${version}"
+          # Do not prefix tags with a string that appears in repo secrets; GitHub
+          # strips those substrings from job outputs, which dropped the tag.
+          release_tag="chirp-v${version}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$release_tag" >> "$GITHUB_OUTPUT"
           ./gradlew --console=plain assembleRelease \
             "-Pchirp.versionCode=$version_code" "-Pchirp.versionName=$version"
           ./scripts/make-update-manifest.sh
@@ -106,7 +113,7 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ needs.build.outputs.tag }}
+          tag_name: ${{ needs.build.outputs.release_tag }}
           name: Chirp Android ${{ needs.build.outputs.version }}
           generate_release_notes: true
           make_latest: true
