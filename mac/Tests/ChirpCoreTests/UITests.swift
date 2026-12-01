@@ -547,7 +547,7 @@ import Testing
         #expect(files.count == Snapshots.allScenarios.count * 2)
         #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).count == files.count)
         let names = Set(files.map(\.lastPathComponent))
-        for state in ["listening", "listening-multiline", "listening-contrast", "listening-reduce-motion", "finalizing", "inserted", "copied", "unverified-ax", "secure-field",
+        for state in ["busy-page", "partial-revision", "cleanup-settled", "listening", "listening-multiline", "listening-contrast", "listening-reduce-motion", "finalizing", "inserted", "copied", "unverified-ax", "secure-field",
                       "no-mic-signal", "debug-badge", "correction-use-raw", "cleaned-no-raw-button"] {
             #expect(names.contains("hud-\(state)-light.png") && names.contains("hud-\(state)-dark.png"))
         }

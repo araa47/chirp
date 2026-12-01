@@ -4,6 +4,22 @@ import ChirpUI
 import Foundation
 
 let arguments = CommandLine.arguments
+#if DEBUG
+if arguments.dropFirst().first == "--hud-demo" {
+    guard arguments.count == 3 || (arguments.count == 4 && arguments[3] == "--video") else {
+        print("usage: ChirpMac --hud-demo <directory> [--video]")
+        exit(64)
+    }
+    do {
+        try await HUDDemo.run(directory: URL(fileURLWithPath: arguments[2], isDirectory: true),
+                              video: arguments.count == 4)
+        exit(0)
+    } catch {
+        FileHandle.standardError.write(Data("HUD demo failed: \(error.localizedDescription)\n".utf8))
+        exit(1)
+    }
+}
+#endif
 // The design is read once, before any UI or colour exists: the colour providers read it nonisolated (see ChirpDesign).
 ChirpDesign.current = ChirpDesign.from(designV2: settings.designV2)
 switch LaunchMode.parse(Array(arguments.dropFirst())) {
