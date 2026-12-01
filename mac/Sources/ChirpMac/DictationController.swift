@@ -110,6 +110,20 @@ final class DictationController {
         use: { [weak self] in self?.useRaw() },
         onChange: { [weak self] in self?.onChange?() })
 
+    /// "Pause music while dictating" (on by default): pauses what is playing while the microphone is open and plays
+    /// it again afterwards, only if Chirp paused it. A guard process plays it again if Chirp dies holding the pause.
+    private let mediaPause: MediaPauseCoordinator = {
+        let guardProcess = MediaPauseGuard()
+        let coordinator = MediaPauseCoordinator(
+            player: SystemMediaPlayer(),
+            guardHold: .init(arm: { guardProcess.arm($0) }, disarm: { guardProcess.disarm() }),
+            isEnabled: { settings.pauseMediaWhileDictating })
+        coordinator.onEvent = { event, player in
+            chirpLog.info("media \(event, privacy: .public) app=\(player?.bundleID ?? "-", privacy: .public)")
+        }
+        return coordinator
+    }()
+
     /// The menu's main switch. Every hotkey registration goes through it, so a paused Chirp stays unreachable.
     private(set) lazy var gate = PauseGate(
         register: { [weak self] in
@@ -261,6 +275,8 @@ final class DictationController {
     private func send(_ event: DictationEvent) {
         let before = machine.state
         let effects = machine.handle(event)
+        // Before the effects, so a state change they cause (a failure inside `begin`) is seen after this one.
+        mediaPause.dictationChanged(from: before, to: machine.state, mode: machine.mode)
         if machine.state != before {
 
             chirpLog.info("state \(String(describing: before), privacy: .public) -> \(String(describing: self.machine.state), privacy: .public)")

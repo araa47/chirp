@@ -39,6 +39,11 @@ extension Snapshots {
             s("connecting") { $0.status = HUDStatus.connecting; $0.duration = nil },
             s("listening") { $0.status = HUDStatus.listening; $0.levels = .demo(peak: 0.6) },
             s("live") { $0.status = HUDStatus.listening; $0.levels = .demo(peak: 0.8); $0.stable = stable; $0.unstable = tail },
+            s("overflow") {
+                $0.status = HUDStatus.listening
+                $0.stable = "First paragraph\nSecond paragraph\n" + String(repeating: "W", count: 48)
+                $0.unstable = "\nLatest words"
+            },
             s("polishing") { $0.beginPolishing(raw: islandRaw, style: "Email"); $0.shimmerPhase = 0.45 },
             s("diff") {
                 $0.status = HUDStatus.polished; $0.indicator = .sparkle; $0.styleName = "Email"

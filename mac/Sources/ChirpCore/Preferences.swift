@@ -114,6 +114,12 @@ public final class Preferences: @unchecked Sendable {
         get { defaults.bool(forKey: "continuousListening") }
         set { defaults.set(newValue, forKey: "continuousListening") }
     }
+    /// "Pause music while dictating": what is playing (Music, Spotify, a video…) pauses while the microphone is open
+    /// and plays again afterwards, only if Chirp paused it (`MediaPauseCoordinator`). On by default.
+    public var pauseMediaWhileDictating: Bool {
+        get { defaults.object(forKey: "pauseMediaWhileDictating") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "pauseMediaWhileDictating") }
+    }
     /// Press Return after a successful insertion: off (the default), always, or only in apps with a Chat style rule.
     public var autoEnter: AutoEnter {
         get { defaults.string(forKey: "autoEnter").flatMap(AutoEnter.init(rawValue:)) ?? .off }

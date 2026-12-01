@@ -47,7 +47,7 @@ public final class HUDModel {
     public var utterance = UtteranceLevels()
     /// The words on screen with their audio spans (empty without timings: the plain text shows instead).
     public var wordCells: [WordCell] = []
-    /// Words whose text was revised by the latest partial, for the brief in-place crossfade.
+    /// Words whose text was revised by the latest partial, for the brief colour highlight.
     public var revisedWords: Set<Int> = []
     /// Older words were dropped from the front of a long dictation.
     public var wordsTruncated = false
@@ -94,13 +94,9 @@ public final class HUDModel {
         guard wordWaveform else { return }
         let trimmed = WordWaveform.tail(WordWaveform.cells(text: text, words: words))
         let (changed, cells) = WordWaveform.revised(wordCells, to: trimmed.cells)
-        if reduceMotion {
-            wordCells = cells; revisedWords = changed; wordsTruncated = trimmed.truncated
-        } else {
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
-                wordCells = cells; revisedWords = changed; wordsTruncated = trimmed.truncated
-            }
-        }
+        wordCells = cells
+        revisedWords = changed
+        wordsTruncated = trimmed.truncated
     }
 
     /// The uncorrected final arrived: its words are the whole utterance, settled, shown until the HUD fades.
@@ -119,7 +115,7 @@ public final class HUDModel {
 
     /// Clean-up started: the raw transcript stays on screen as solid text with a shimmer and the "Polishing…" status.
     /// With the word waveform on, the raw words keep their audio (`words` is the final decode's timing) and settle,
-    /// since the cleaned text cannot map onto the audio word for word: the ribbon fades out when the cleaned text lands.
+    /// since the cleaned text cannot map onto the audio word for word: the ribbon is replaced when the cleaned text lands.
     public func beginPolishing(raw: String, style: String?, words: [WordTiming]? = nil) {
         if let style { styleName = style }
         status = HUDStatus.polishing
@@ -138,15 +134,15 @@ public final class HUDModel {
             wordCells = wordCells.map { var c = $0; c.stable = true; return c }
             revisedWords = []
         }
-        withAnimation(.easeInOut(duration: 0.2)) { polishing = true }
+        polishing = true
     }
 
     /// The change highlight still playing; settling or resetting cancels it, so it never lands on the next dictation.
     @ObservationIgnored private var highlightTask: Task<Void, Never>?
 
-    /// The cleaned text arrived: crossfade to it with the changes highlighted (removed words struck through and fading,
+    /// The cleaned text arrived: show it with the changes highlighted (removed words struck through and fading,
     /// changed words tinted) for `OutcomePresentation.highlightDuration`, then settle on the plain cleaned text.
-    /// Without a usable diff (or nothing changed) it is a plain crossfade. Reduce Motion shows the highlight without the fade.
+    /// Without a usable diff (or nothing changed) the cleaned text appears without highlighting. Reduce Motion shows the highlight without the fade.
     /// Returns at once with the highlight running: the text is inserted while it plays, never after it.
     @discardableResult
     public func startChangeHighlight(raw: String, cleaned: String) -> Task<Void, Never> {
@@ -156,7 +152,8 @@ public final class HUDModel {
         indicator = .sparkle
         if let segments {
             diffFade = 0
-            withAnimation(.easeInOut(duration: 0.22)) { polishing = false; diff = segments }
+            polishing = false
+            diff = segments
         }
         let reduceMotion = reduceMotion
         let task = Task { [weak self] in
@@ -195,14 +192,12 @@ public final class HUDModel {
     public func settle(on text: String) {
         highlightTask?.cancel()
         highlightTask = nil
-        withAnimation(.easeInOut(duration: 0.2)) {
-            polishing = false
-            diff = nil
-            diffFade = 0
-            stable = text
-            unstable = ""
-            wordCells = []
-        }
+        polishing = false
+        diff = nil
+        diffFade = 0
+        stable = text
+        unstable = ""
+        wordCells = []
     }
     public func silence() { levels.clear() }
 
@@ -356,40 +351,34 @@ public struct HUDView: View {
             let shown = HUDText.tail(stable: model.stable, unstable: model.unstable, limit: HUDText.lineBudget)
             let viewport = TranscriptViewport(maxHeight: HUDViewMetrics.transcriptMaxHeight(wordWaveform: model.showsWordWaveform))
             let fade = TranscriptFade(maxHeight: viewport.maxHeight, length: HUDViewMetrics.transcriptPeek(wordWaveform: model.showsWordWaveform))
-            if model.showsWordWaveform {
+            if model.showsWordWaveform || model.diff != nil || !shown.stable.isEmpty || !shown.unstable.isEmpty {
                 viewport {
-                    WordWaveformView(cells: model.wordCells, levels: model.utterance, revised: model.revisedWords,
-                                     truncated: model.wordsTruncated, polishing: model.polishing, animated: !model.reduceMotion,
-                                     contrast: model.increaseContrast, pulsePhase: model.pulsePhase, shimmerPhase: model.shimmerPhase,
-                                     maxWidth: contentWidth)
-                }
-                .modifier(fade)
-                .transition(.opacity)
-            } else if let diff = model.diff {
-                viewport {
-                    DiffText(segments: diff, fade: model.diffFade, contrast: model.increaseContrast)
+                    transcript(stable: shown.stable, unstable: shown.unstable)
                         .frame(width: contentWidth, alignment: .leading)
                 }
                 .modifier(fade)
-                .transition(.opacity)
-            } else if model.polishing, !shown.stable.isEmpty || !shown.unstable.isEmpty {
-                viewport {
-                    ShimmerText(text: shown.stable + shown.unstable, animated: !model.reduceMotion, phase: model.shimmerPhase)
-                        .frame(width: contentWidth, alignment: .leading)
-                }
-                .modifier(fade)
-                .transition(.opacity)
-            } else if !shown.stable.isEmpty || !shown.unstable.isEmpty {
-                viewport {
-                    (Text(shown.stable) + Text(shown.unstable).foregroundStyle(Color.primary.opacity(model.increaseContrast ? 0.72 : 0.5)))
-                        .pondFont(15)
-                        .frame(width: contentWidth, alignment: .leading)
-                }
-                .modifier(fade)
+                .transition(.identity)
+                .transaction { $0.animation = nil }
                 .accessibilityAddTraits(.updatesFrequently)
             }
         }
         .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private func transcript(stable: String, unstable: String) -> some View {
+        if model.showsWordWaveform {
+            WordWaveformView(cells: model.wordCells, levels: model.utterance, revised: model.revisedWords,
+                             truncated: model.wordsTruncated, polishing: model.polishing, animated: !model.reduceMotion,
+                             contrast: model.increaseContrast, pulsePhase: model.pulsePhase, shimmerPhase: model.shimmerPhase,
+                             maxWidth: contentWidth)
+        } else if let diff = model.diff {
+            DiffText(segments: diff, fade: model.diffFade, contrast: model.increaseContrast)
+        } else if model.polishing {
+            ShimmerText(text: stable + unstable, animated: !model.reduceMotion, phase: model.shimmerPhase)
+        } else {
+            (Text(stable) + Text(unstable).foregroundStyle(HUDColors.unstable(contrast: model.increaseContrast)))
+                .pondFont(15)
+        }
     }
 
     @ViewBuilder private var durationLabel: some View {
@@ -521,13 +510,15 @@ private struct HUDSurface: ViewModifier {
     }
 
     private func hairline(_ content: Content) -> some View {
-        content.overlay { shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 1) }.clipShape(shape)
+        content.background { shape.fill(HUDColors.surface.opacity(0.96)) }
+            .overlay { shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 1) }.clipShape(shape)
     }
 
     @ViewBuilder private func glassed(_ content: Content) -> some View {
         #if swift(>=6.2)
         if #available(macOS 26, *) {
-            content.glassEffect(.regular, in: shape)
+            content.background { shape.fill(HUDColors.surface.opacity(0.96)) }
+                .glassEffect(.regular, in: shape)
         } else {
             hairline(content)
         }
@@ -743,7 +734,7 @@ public enum HUDColors {
             return NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: 1)
         })
     }
-    /// The opaque stand-in for the HUD material (Increase Contrast, snapshots), a touch translucent like the material.
+    /// The opaque stand-in for the HUD material (Increase Contrast, snapshots), also used as the backing for live materials.
     /// These are Pond's neutral greys; v2 keeps the light one and takes the Graphite popover in dark (`surfaceRGB(in:)`).
     public static let surfaceLight: RGB = (0.97, 0.97, 0.98)
     public static let surfaceDark: RGB = (0.16, 0.16, 0.18)
@@ -756,12 +747,13 @@ public enum HUDColors {
     public static let surface = Color(nsColor: NSColor(name: nil) { appearance in
         let pair = surfaceRGB(in: ChirpDesign.current)
         let c = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? pair.dark : pair.light
-        return NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: 0.94)
+        return NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: 1)
     })
+    static func unstable(contrast: Bool) -> Color { Color.primary.opacity(contrast ? 0.88 : 0.76) }
     public static let error = dynamic(light: errorLight, dark: errorDark)
     public static let action = Color(nsColor: ChirpColor.dynamic(.koi))
     public static let badge = Color(red: badgeRGB.r, green: badgeRGB.g, blue: badgeRGB.b)
-    /// A word the recogniser just revised, for the brief crossfade.
+    /// A word the recogniser just revised, for the brief colour highlight.
     public static let change = action
     /// The shimmer's highlight band while clean-up runs: moon, the AI/polish colour.
     public static let shimmer = Color.chirp.moon.opacity(0.9)

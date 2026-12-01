@@ -91,6 +91,7 @@ final class SettingsWindowController: NSObject, NSTextFieldDelegate {
         s.autoEnter = settings.autoEnter
         s.autoStopSilence = settings.autoStopSilence
         s.continuousListening = settings.continuousListening
+        s.pauseMedia = settings.pauseMediaWhileDictating
         s.serverURL = settings.serverURL
         s.tokenPresent = ServerConfig.readToken() != nil
         s.launch = LaunchAtLogin.state
@@ -402,6 +403,8 @@ final class SettingsWindowController: NSObject, NSTextFieldDelegate {
         form.silence.action = #selector(silenceChanged(_:))
         form.keepListening.target = self
         form.keepListening.action = #selector(toggleKeepListening(_:))
+        form.pauseMedia.target = self
+        form.pauseMedia.action = #selector(togglePauseMedia(_:))
         form.sounds.target = self
         form.sounds.action = #selector(toggleSounds(_:))
         form.soundPack.target = self
@@ -767,6 +770,8 @@ final class SettingsWindowController: NSObject, NSTextFieldDelegate {
         settings.continuousListening = sender.state == .on
         form?.showMode(settings.activationMode, silence: settings.autoStopSilence, continuous: settings.continuousListening)
     }
+
+    @objc private func togglePauseMedia(_ sender: NSButton) { settings.pauseMediaWhileDictating = sender.state == .on }
 
     @objc private func silenceChanged(_ sender: NSPopUpButton) {
         guard let seconds = sender.selectedItem?.representedObject as? Double else { return }

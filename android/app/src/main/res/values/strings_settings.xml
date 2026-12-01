@@ -388,6 +388,9 @@
     <string name="stop_when_tap">When I tap</string>
     <string name="stop_pause_length">Pause length</string>
     <string name="stop_info_pause">Chirp stops after you pause, judged against the room\'s background noise. It never stops before you speak, and gives up after 10 seconds of silence. Either way, dictation ends at 10 minutes.</string>
+    <string name="settings_while_dictating">While dictating</string>
+    <string name="settings_pause_media">Pause music while dictating</string>
+    <string name="settings_pause_media_summary">Pauses music or a video while the microphone is on, so you\'re heard clearly, and plays it again when you stop.</string>
     <string name="stop_keep_listening">Keep listening until I stop</string>
     <string name="stop_keep_listening_info">Chirp keeps the microphone on through pauses and long dictations. It stops only when you tap Stop.</string>
     <string name="stop_info_tap">Tap the stop button to finish. Either way, a countdown starts 15 seconds before the limit and dictation ends at 10 minutes.</string>

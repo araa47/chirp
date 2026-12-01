@@ -111,6 +111,10 @@ class SettingsStore(context: Context) {
         set(value) { prefs.edit { putBoolean("continuous_listening", value) } }
     /** The pause that ends a dictation on its own, or null when it stops only on tap (or keeps listening). */
     val autoStopSeconds: Double? get() = pauseSeconds.takeIf { stopOnPause && !continuousListening }
+    /** "Pause music while dictating" (on by default): dictations take transient audio focus (see [AudioFocusRequester]). */
+    var pauseMediaWhileDictating: Boolean
+        get() = prefs.getBoolean("pause_media", true)
+        set(value) { prefs.edit { putBoolean("pause_media", value) } }
     var hardwareShortcut: Boolean
         get() = prefs.getBoolean("hardware_shortcut", true)
         set(value) { prefs.edit { putBoolean("hardware_shortcut", value) } }

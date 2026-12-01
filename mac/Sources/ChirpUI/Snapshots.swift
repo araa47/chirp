@@ -38,14 +38,20 @@ public enum Snapshots {
     /// The brand glyph (the operator-approved template PNG in `Assets/`), About and onboarding's hero.
     static let appIcon: NSImage? = ChirpBrand.glyph()
 
-    static func hud(_ name: String, _ configure: @escaping (HUDModel) -> Void) -> Scenario {
+    static func hud(_ name: String, updates: [(HUDModel) -> Void] = [], _ configure: @escaping (HUDModel) -> Void) -> Scenario {
         Scenario(name: "hud-\(name)") {
             let model = HUDModel()
             // No window to blur through offscreen, so the HUD draws its flat stand-in for the material.
             model.flatSurface = true
             model.duration = "0:24 / 10:00"
             configure(model)
-            return NSHostingView(rootView: SnapshotBackdrop { HUDView(model: model) })
+            let host = NSHostingView(rootView: SnapshotBackdrop { HUDView(model: model) })
+            for update in updates {
+                host.setFrameSize(host.fittingSize)
+                host.layoutSubtreeIfNeeded()
+                update(model)
+            }
+            return host
         }
     }
 
@@ -149,6 +155,37 @@ public enum Snapshots {
         let (stable, tail) = splitPartial(text: sentence + " about the release", stable: sentence)
         let long = Array(repeating: "and then we should also check the rollout plan with the whole team", count: 5).joined(separator: ", ")
         return [
+            Scenario(name: "hud-busy-page") {
+                let model = HUDModel()
+                model.status = HUDStatus.listening
+                model.pulsePhase = 0.4
+                model.stable = "Bring the revised meeting notes to the rehearsal."
+                model.unstable = " Please bring a printed copy."
+                // Render the same backing as a live panel, over a page whose text would otherwise show through.
+                return NSHostingView(rootView: HUDView(model: model)
+                    .padding(24)
+                    .background {
+                        Text(String(repeating: "Review the draft before Friday. Check the next section. ", count: 40))
+                            .font(.system(size: 12, design: .monospaced))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Color(nsColor: .textBackgroundColor))
+                            .clipped()
+                    })
+            },
+            hud("partial-revision", updates: [
+                { $0.unstable = " by Tuesday morning." },
+                { $0.unstable = " by Thursday afternoon." },
+            ]) {
+                $0.status = HUDStatus.listening
+                $0.stable = longDictation
+            },
+            hud("cleanup-settled", updates: [
+                { $0.startChangeHighlight(raw: rawSentence, cleaned: cleanedSentence) },
+                { $0.settle(on: cleanedSentence) },
+            ]) {
+                $0.beginPolishing(raw: rawSentence, style: "Email")
+                $0.shimmerPhase = 0.5
+            },
             hud("rolling") { $0.status = HUDStatus.listening; $0.duration = "2:01 / 10:00"; $0.stable = sentence; $0.levels = .demo(peak: 0.8) },
             hud("private") { $0.status = HUDStatus.listening; $0.privateSession = true; $0.duration = "0:24 / 10:00"; $0.stable = sentence; $0.levels = .demo(peak: 0.6) },
             hud("duration-limit") { $0.status = HUDStatus.finishing; $0.duration = "10:00 / 10:00"; $0.stable = sentence },

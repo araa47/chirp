@@ -20,6 +20,8 @@ public struct SettingsState: Sendable {
     public var autoStopSilence = AutoStopDetector.defaultSilence
     /// Dictation: "Keep listening until I stop" (off by default).
     public var continuousListening = false
+    /// Dictation: "Pause music while dictating" (on by default).
+    public var pauseMedia = true
     public var serverURL = ServerConfig.defaultURL.absoluteString
     public var tokenPresent = true
     public var launch: LaunchState = .off
@@ -161,7 +163,7 @@ public enum SettingsTab: String, CaseIterable, Sendable {
         switch self {
         case .general: ["startup", "launch at login", "dock", "permissions", "microphone", "accessibility", "setup"]
         case .dictation: ["shortcuts", "hotkey", "hold to talk", "auto-stop", "stop", "silence", "keep listening", "continuous",
-                          "pause", "return", "word waveform",
+                          "pause", "music", "media", "return", "word waveform",
                           "sounds", "volume", "input device", "use raw", "new note", "spoken commands", "new line", "new paragraph"]
         case .privacy: ["history", "dictation history", "recent dictations", "retention", "clear", "privacy", "learn",
                         "learned", "edits", "vocabulary", "terms", "private session", "never keep", "excluded"]
@@ -228,6 +230,8 @@ public final class SettingsForm {
     public let silence = NSPopUpButton(frame: .zero, pullsDown: false)
     /// "Keep listening until I stop": overrides auto-stop's pause (the Stop after menu is disabled while it is on).
     public let keepListening = NSButton(checkboxWithTitle: "Keep listening until I stop", target: nil, action: nil)
+    /// Pause what is playing while the microphone is on, and play it again after (`MediaPauseCoordinator`).
+    public let pauseMedia = NSButton(checkboxWithTitle: "Pause music while dictating", target: nil, action: nil)
     /// Press Return after inserting: Off, Always, or in chat apps only.
     public let autoEnter = NSPopUpButton(frame: .zero, pullsDown: false)
     private let modeHelp = SettingsForm.help("")
@@ -362,7 +366,7 @@ public final class SettingsForm {
         for button in [micButton, accessibilityButton, removeSpeakerModel, retrySpeakerModel] { button.bezelStyle = .rounded; button.controlSize = .small }
         micStatus.accessory = micButton
         serverFixButton.bezelStyle = .rounded; serverFixButton.controlSize = .small
-        serverFixButton.setAccessibilityLabel("Fix the out-of-date server")
+        serverFixButton.setAccessibilityLabel("Update or fix the server")
         serverStatus.accessory = serverFixButton
         serverDetail.isHidden = true
         accessibilityStatus.accessory = accessibilityButton
@@ -474,6 +478,7 @@ public final class SettingsForm {
                 row("Stop after", silence),
                 row(nil, keepListening, help: Self.help("Chirp keeps the microphone on through pauses and long dictations. It stops only when you press the shortcut again.")),
                 row("Microphone", microphone, help: Self.help("Follows the system default unless you pick one. Applies from the next dictation.")),
+                row(nil, pauseMedia, help: Self.help("Pauses music or a video while you dictate, so you're heard clearly, and plays it again when you stop. Chirp never starts anything that wasn't playing.")),
                 row(nil, wordWaveform, help: Self.help("Draws each word's audio above it as you speak, so you can see what was heard.")),
                 notchRow,
                 row(nil, spokenCommands, help: Self.help("Off by default. Say “new line” or “new paragraph” at the end of a dictation to insert line breaks.")),
@@ -705,6 +710,7 @@ public final class SettingsForm {
             showMode(s.activationMode, silence: s.autoStopSilence, continuous: s.continuousListening)
             autoEnter.selectItem(at: AutoEnter.allCases.firstIndex(of: s.autoEnter) ?? 0)
             sounds.state = s.soundsEnabled ? .on : .off
+            pauseMedia.state = s.pauseMedia ? .on : .off
             showPack(s.soundPack)
             setVolume(s.soundVolume)
             setCustomSounds(start: s.customStart, stop: s.customStop)
@@ -765,7 +771,7 @@ public final class SettingsForm {
         tokenHelp.stringValue = s.tokenPresent ? "Chirp uses this code to connect to \(MacServerCopy.place(local: ServerConfig.load(urlString: s.serverURL).isLoopback))."
                                                : "No pairing code yet — start Chirp on this Mac once to create it."
         serverStatus.set(symbol: "circle.fill", tone: s.serverNotice == nil ? s.serverStatusTone : .warning,
-                         text: s.serverNotice == nil ? s.serverStatus : ServerNotice.statusText)
+                         text: s.serverNotice?.statusText ?? s.serverStatus)
         serverFixButton.title = s.serverNotice?.fix?.buttonTitle ?? ServerFix.restart.buttonTitle
         serverFixButton.isHidden = s.serverNotice?.fix == nil
         serverFixButton.isEnabled = s.serverFixMessage?.hasSuffix("…") != true

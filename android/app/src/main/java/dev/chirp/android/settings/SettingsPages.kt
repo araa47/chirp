@@ -86,6 +86,7 @@ private fun DictationPage(state: SetupState, actions: SettingsActions) {
     val store = remember { SettingsStore(context) }
     var cleanup by remember { mutableStateOf(store.correction) }
     var commands by remember { mutableStateOf(store.spokenCommands) }
+    var pauseMedia by remember { mutableStateOf(store.pauseMediaWhileDictating) }
     if (state.health.cleanupAvailable()) {
         SettingsGroup(stringResource(R.string.settings_cleanup)) {
             SwitchRow(stringResource(R.string.settings_cleanup), cleanup, { cleanup = it; store.correction = it },
@@ -96,6 +97,10 @@ private fun DictationPage(state: SetupState, actions: SettingsActions) {
         }
     } else if (state.paired) SettingsGroup(stringResource(R.string.settings_cleanup)) { SettingsItem { Text(stringResource(R.string.settings_cleanup_off_computer), style = MaterialTheme.typography.bodyMedium) } }
     SettingsGroup(stringResource(R.string.settings_stopping)) { StopDictationSettings() }
+    SettingsGroup(stringResource(R.string.settings_while_dictating)) {
+        SwitchRow(stringResource(R.string.settings_pause_media), pauseMedia, { pauseMedia = it; store.pauseMediaWhileDictating = it },
+            summary = stringResource(R.string.settings_pause_media_summary))
+    }
     SettingsGroup(stringResource(R.string.settings_spoken_commands)) {
         SwitchRow(stringResource(R.string.settings_spoken_commands), commands, { commands = it; store.spokenCommands = it }, summary = stringResource(R.string.settings_off_by_default),
             infoTitle = stringResource(R.string.settings_spoken_commands), infoBody = stringResource(R.string.settings_spoken_commands_info))

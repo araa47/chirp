@@ -43,7 +43,7 @@ private final class HUDPanel: NSPanel {
 
 /// A non-activating floating panel: it shows partial text without ever taking focus from the target app.
 /// The surface is `.glassEffect()` on macOS 26 and otherwise a real `NSVisualEffectView` (HUD material, so it follows
-/// light and dark), masked to a rounded rectangle; the SwiftUI content sits on top and the panel follows the content's size with a short animation.
+/// light and dark), masked to a rounded rectangle; the SwiftUI content sits on top and the panel follows the content's measured size.
 @MainActor
 final class HUDController: OverlaySurface {
     let model: HUDModel
@@ -55,7 +55,6 @@ final class HUDController: OverlaySurface {
 
     private static let appearDuration = 0.18
     private static let disappearDuration = 0.15
-    private static let appearScale: CGFloat = 0.94
 
     private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
@@ -132,25 +131,16 @@ final class HUDController: OverlaySurface {
             p.setFrame(target, display: true)
             return
         }
-        if reduceMotion {
-            // Reduce Motion keeps a plain cross-fade and drops the scale.
-            p.setFrame(target, display: true)
-            p.alphaValue = 0
-            p.orderFrontRegardless()
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.12
-                p.animator().alphaValue = 1
-            }
-        } else {
-            p.setFrame(Self.scaled(target, by: Self.appearScale), display: true)
-            p.alphaValue = 0
-            p.orderFrontRegardless()
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = Self.appearDuration
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                p.animator().alphaValue = 1
-                p.animator().setFrame(target, display: true)
-            } completionHandler: { p.invalidateShadow() }
+        // Only opacity animates. A partial can resize the panel even in the first frame.
+        p.setFrame(target, display: true)
+        p.alphaValue = 0
+        p.orderFrontRegardless()
+        // Initial layout can report its size while the panel is still offscreen.
+        resize(to: size)
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = reduceMotion ? 0.12 : Self.appearDuration
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            p.animator().alphaValue = 1
         }
     }
 
@@ -163,7 +153,7 @@ final class HUDController: OverlaySurface {
 
     func hide() { hide(animated: true) }
 
-    /// Fades the HUD out (and shrinks it a little unless Reduce Motion is on), then orders it out and clears the model.
+    /// Fades the HUD out, then orders it out and clears the model.
     func hide(animated: Bool) {
         hideTask?.cancel()
         generation += 1
@@ -180,7 +170,6 @@ final class HUDController: OverlaySurface {
             ctx.duration = reduceMotion ? 0.1 : Self.disappearDuration
             ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
             p.animator().alphaValue = 0
-            if !reduceMotion { p.animator().setFrame(Self.scaled(p.frame, by: Self.appearScale), display: true) }
         } completionHandler: { finish() }
     }
 
@@ -202,21 +191,14 @@ final class HUDController: OverlaySurface {
         p.alphaValue = 1
     }
 
-    /// The content changed size (text grew, a badge appeared): follow it, animated unless Reduce Motion is on.
+    /// Each measurement supersedes the previous one, including during either visibility fade.
     private func resize(to s: CGSize) {
         size = s
-        guard let p = panel, p.isVisible, p.alphaValue > 0.95 else { return }
+        guard let p = panel, p.isVisible else { return }
         let target = frame(for: s)
-        if reduceMotion {
-            p.setFrame(target, display: true)
-            p.invalidateShadow()
-        } else {
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.2
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                p.animator().setFrame(target, display: true)
-            } completionHandler: { p.invalidateShadow() }
-        }
+        guard target != p.frame else { return }
+        p.setFrame(target, display: true)
+        p.invalidateShadow()
     }
 
     /// Bottom centre of the screen under the mouse, just above the Dock (visibleFrame excludes it); the HUD grows upward.
@@ -227,7 +209,4 @@ final class HUDController: OverlaySurface {
         return NSRect(x: (visible.midX - s.width / 2).rounded(), y: visible.minY + 28, width: s.width, height: s.height)
     }
 
-    private static func scaled(_ r: NSRect, by k: CGFloat) -> NSRect {
-        NSRect(x: r.midX - r.width * k / 2, y: r.minY, width: r.width * k, height: r.height * k)
-    }
 }

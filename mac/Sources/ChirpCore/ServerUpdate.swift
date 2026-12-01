@@ -53,6 +53,40 @@ public enum ServerUpdate {
         return running != bundled
     }
 
+    // MARK: an update that is available, not required
+
+    /// The app bundles a server with a known build and the running one is not that build (or reports none). Says nothing
+    /// about who runs it; see `isUpdateAvailable`.
+    public static func commitDiffers(health: Health?, bundle: BundledServer?) -> Bool {
+        guard let health, health.ok, health.engine != nil, let bundled = bundle?.commit else { return false }
+        return health.commit != bundled
+    }
+
+    /// True when the running server's code is the Application Support install: the agent's program is its venv python, or
+    /// health says it runs from that folder (`source`, with the home folder as `~`).
+    public static func runsInstalledCopy(source: String?, program: String?, home: String) -> Bool {
+        if let program, program == installedPython(home: home) { return true }
+        guard let source else { return false }
+        return source == "~/Library/Application Support/Chirp/server" || source == installedDirectory(home: home)
+    }
+
+    /// An update to offer although the server meets the app's API and capabilities: a routine app update that kept both.
+    /// Only for Chirp's own install, so a dev Mac running its checkout, another LaunchAgent, a hand-started process or a
+    /// remote server stays quiet on a commit mismatch alone.
+    public static func isUpdateAvailable(health: Health?, process: ServerProcess?, agentProgram: String?, bundle: BundledServer?, home: String) -> Bool {
+        guard commitDiffers(health: health, bundle: bundle), process?.isManaged == true else { return false }
+        return runsInstalledCopy(source: health?.source, program: agentProgram, home: home)
+    }
+
+    /// "Server update available: …", saying which builds are involved when the server reports its own.
+    public static func updateAvailableMessage(running: String?, bundled: String?) -> String {
+        switch (running, bundled) {
+        case let (running?, bundled?): "Server update available: this Mac’s Chirp server runs build \(running) and this app carries \(bundled)."
+        case let (nil, bundled?): "Server update available: this app carries a newer Chirp server (build \(bundled)) than the one running on this Mac."
+        default: "Server update available: this app carries a newer Chirp server than the one running on this Mac."
+        }
+    }
+
     // MARK: uv
 
     /// A GUI app inherits a minimal PATH, so `uv` is looked up where its installers put it.
