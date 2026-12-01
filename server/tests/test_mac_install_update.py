@@ -115,6 +115,12 @@ class Rig:
         )
         executable(self.bin / "security", "#!/bin/sh\nexit 0\n")  # no "Chirp Local Dev" identity
         executable(self.bin / "uv", "#!/bin/sh\nexit 0\n")
+        # Stub the prerequisite and keychain probes independently of the helper's PATH ordering.
+        self.bash_env = self.tmp / "bash-env"
+        self.bash_env.write_text(
+            'xcode-select() { "$TEST_TOOLS/xcode-select" "$@"; }\n'
+            'security() { "$TEST_TOOLS/security" "$@"; }\n'
+        )
         # `open`: records the app and starts its executable for a while, as LaunchServices would.
         executable(
             self.bin / "fake-open",
@@ -167,6 +173,8 @@ class Rig:
             **{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
             "HOME": str(self.home),
             "PATH": f"{self.bin}:{os.environ['PATH']}",
+            "BASH_ENV": str(self.bash_env),
+            "TEST_TOOLS": str(self.bin),
             "TRACE_DIR": str(self.trace),
             "CHIRP_UPDATE_REMOTE": self.bare.as_uri(),
             "CHIRP_UPDATE_OPEN": str(self.bin / "fake-open"),
@@ -261,6 +269,40 @@ def test_a_later_update_fetches_and_force_cleans_the_apps_own_clone(rig):
     assert not (rig.source / "mac/build/junk").exists()
     assert plist_commit(rig.app) == sha
     assert "Fetching main" in rig.log.read_text()
+
+
+def test_system_git_takes_precedence_over_git_from_inherited_path_and_uv_directory(rig):
+    inherited_bin = rig.tmp / "inherited-bin"
+    failing_git = '#!/bin/sh\necho "$0" >>"$TRACE_DIR/wrong-git"\nexit 1\n'
+    executable(inherited_bin / "git", failing_git)
+    executable(rig.bin / "git", failing_git)
+
+    sha = rig.head()
+    assert rig.run(target=sha, env=rig.env(PATH=str(inherited_bin))).returncode == 0, (
+        rig.log.read_text()
+    )
+    assert rig.traced("wrong-git") == []
+    assert git("rev-parse", "HEAD", cwd=rig.source) == sha
+    assert plist_commit(rig.app) == sha  # bundle.sh also calls Git via PATH
+
+
+def test_git_certificate_failure_explains_system_keychain_and_keeps_log(rig):
+    failing_git = rig.bin / "tls-failing-git"
+    executable(
+        failing_git,
+        '#!/bin/sh\n[ "$1" != --version ] || exec /usr/bin/git "$@"\n'
+        'echo "fatal: SSL certificate OpenSSL verify result: '
+        'unable to get local issuer certificate (20)" >&2\n'
+        "exit 128\n",
+    )
+    assert rig.run(env=rig.env(CHIRP_UPDATE_GIT=str(failing_git))).returncode == 1
+    status = rig.status()
+    assert status["phase"] == "failed"
+    assert "TLS certificate verification failed" in status["message"]
+    assert "proxy or security tool intercepts HTTPS" in status["message"]
+    assert "trusted in the System keychain" in status["message"]
+    assert status["log"] == str(rig.log)
+    assert "unable to get local issuer certificate" in rig.log.read_text()
 
 
 def test_a_clone_of_another_remote_is_replaced(rig):
