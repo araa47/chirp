@@ -474,7 +474,7 @@ The other fixes run `chirp-server setup restart` or `replace`; a `chirp-server` 
 | Same commit | "Chirp is up to date (build abc1234)." (and "This build is N commits ahead of main." when the build holds commits `main` lacks) |
 | `main` is ahead | "N updates on GitHub since this build", the latest few commit titles (the first few after the build when there are more than 100), and how to update: rerun `scripts/install-mac.sh` from an updated checkout, or `chirp-app-install` on Nix-managed Macs. Then Update Server brings the server along. **View on GitHub** opens the comparison. |
 | The build was made outside git | "This build has no commit to compare." No request is made. |
-| 404 | "GitHub doesn't know this build (abc1234)." A commit that exists only on this Mac gets this, and so does a private repository, which GitHub hides from an unauthenticated request. |
+| 404 | "GitHub doesn't know this build (abc1234)." A commit that exists only on this Mac, or one not pushed yet, gets this ("It may be a commit that exists only on this Mac, or one that is not on GitHub yet."). |
 | Offline, rate limited (60 requests an hour without a token) or any other failure | "Couldn't reach GitHub." with the reason, and **Retry**. |
 
 **The server against this app.** The window reuses the out-of-date checks above: "Server is up to date.", "Server update available: …" (Update Server), "This Mac's Chirp server is out of date …" (Update Server or Restart server, as in [An out-of-date server](#an-out-of-date-server)), a remote server named by host with nothing to click, "Couldn't reach the server at <host>." and, without a pairing token, a note that the build can't be checked. The buttons and progress ("Updating server…") work inside the window.
