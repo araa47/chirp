@@ -11,9 +11,18 @@ import Testing
     private var old: Health { Health(engine: "parakeet", ready: true) }
     private let managed = ServerProcess(pid: 7, label: "dev.chirp.server")
 
-    private func notice(_ health: Health?, process: ServerProcess? = nil, bundle: BundledServer?, failed: Bool = false, local: Bool = true) -> ServerNotice? {
-        ServerNotice.make(health: health, process: process, local: local, host: "mac.example", bundle: bundle, updateFailed: failed, home: home, uid: 501)
+    private func notice(_ health: Health?, process: ServerProcess? = nil, bundle: BundledServer?, failed: Bool = false, local: Bool = true,
+                        program: String? = nil) -> ServerNotice? {
+        ServerNotice.make(health: health, process: process, local: local, host: "mac.example", bundle: bundle, updateFailed: failed,
+                          agentProgram: program, home: home, uid: 501)
     }
+
+    /// A server that meets the app's API and capabilities, so only a different build can make it worth updating.
+    private func current(commit: String? = "aaaaaaaaaaaa", source: String? = "~/Library/Application Support/Chirp/server") -> Health {
+        Health(engine: "parakeet", ready: true, commit: commit, api: ServerRequirement.current.api,
+               capabilities: ServerRequirement.current.capabilities, source: source)
+    }
+    private var installedPython: String { ServerUpdate.installedPython(home: home) }
 
     // MARK: when to offer it
 
@@ -169,5 +178,95 @@ import Testing
         #expect(ServerUpdate.failureMessage(output: output, status: 2)
             == "Could not update the server: Downloading mlx\nerror: Failed to download `mlx`\nCaused by: connection reset")
         #expect(ServerUpdate.failureMessage(output: "\n", status: 64) == "Could not update the server (the installer exited with status 64).")
+    }
+
+    // MARK: an update that is available, not required
+
+    @Test func chirpsOwnInstallOnADifferentBuildGetsAnUpdateAvailableNotice() {
+        let n = notice(current(), process: managed, bundle: bundle, program: installedPython)
+        #expect(n?.kind == .updateAvailable)
+        #expect(n?.fix == .update)
+        #expect(n?.statusText == "Update available")
+        #expect(n?.message == "Server update available: this Mac’s Chirp server runs build aaaaaaaaaaaa and this app carries bbbbbbbbbbbb.")
+    }
+
+    @Test func theOwnerIsTheAgentsProgramOrTheFolderHealthSaysItRunsFrom() {
+        // The plist says Application Support, health reports no source.
+        #expect(notice(current(source: nil), process: managed, bundle: bundle, program: installedPython)?.kind == .updateAvailable)
+        // Health says Application Support (home as ~ or absolute), the plist could not be read.
+        #expect(notice(current(), process: managed, bundle: bundle)?.kind == .updateAvailable)
+        let absolute = current(source: "/Users/test/Library/Application Support/Chirp/server")
+        #expect(notice(absolute, process: managed, bundle: bundle)?.kind == .updateAvailable)
+    }
+
+    @Test func aServerThatReportsNoCommitIsOfferedTheUpdateButOnlyWhenTheBundleKnowsItsBuild() {
+        let unknown = notice(current(commit: nil), process: managed, bundle: bundle, program: installedPython)
+        #expect(unknown?.kind == .updateAvailable)
+        #expect(unknown?.message.hasPrefix("Server update available: this app carries a newer Chirp server (build bbbbbbbbbbbb)") == true)
+        var noCommit = bundle; noCommit.commit = nil // built outside git: nothing to compare, so never nag
+        #expect(notice(current(), process: managed, bundle: noCommit, program: installedPython) == nil)
+    }
+
+    @Test func theSameBuildIsQuiet() {
+        #expect(notice(current(commit: "bbbbbbbbbbbb"), process: managed, bundle: bundle, program: installedPython) == nil)
+    }
+
+    @Test func nothingElseIsNaggedOnACommitMismatchAlone() {
+        let checkout = "/Users/test/code/chirp/server/.venv/bin/python"
+        let dev = current(source: "~/code/chirp/server")
+        // A dev checkout run by Chirp's own agent, or by a foreign one, or by hand, or remote, or with no bundle.
+        #expect(notice(dev, process: managed, bundle: bundle, program: checkout) == nil)
+        #expect(notice(dev, process: ServerProcess(pid: 9, label: "org.example.chirp"), bundle: bundle, program: checkout) == nil)
+        #expect(notice(dev, process: ServerProcess(pid: 8, label: nil), bundle: bundle) == nil)
+        #expect(notice(current(), process: ServerProcess(pid: 8, label: nil), bundle: bundle, program: installedPython) == nil) // by hand from the install
+        #expect(notice(current(), process: nil, bundle: bundle, program: installedPython) == nil)
+        #expect(notice(current(), process: managed, bundle: bundle, local: false, program: installedPython) == nil)
+        #expect(notice(current(), process: managed, bundle: nil, program: installedPython) == nil)
+        #expect(ServerUpdate.runsInstalledCopy(source: "~/code/chirp/server", program: checkout, home: home) == false)
+        #expect(ServerUpdate.runsInstalledCopy(source: nil, program: nil, home: home) == false)
+    }
+
+    @Test func unauthenticatedHealthIsNeverUpdateAvailable() {
+        #expect(notice(Health(ok: true), process: managed, bundle: bundle, program: installedPython) == nil)
+        #expect(notice(nil, process: managed, bundle: bundle, program: installedPython) == nil)
+    }
+
+    @Test func theOutOfDatePathKeepsItsWordingAndPrecedence() {
+        // Both apply: old API and a different build. The required fix wins and says "out of date".
+        let n = notice(old, process: managed, bundle: bundle, program: installedPython)
+        #expect(n?.kind == .outdated)
+        #expect(n?.fix == .update)
+        #expect(n?.statusText == "Out of date")
+        #expect(n?.message.hasPrefix("This Mac’s Chirp server is out of date") == true)
+        // A dev checkout that is out of date still says so, whoever runs it.
+        #expect(notice(old, process: ServerProcess(pid: 8, label: nil), bundle: bundle)?.kind == .outdated)
+    }
+
+    @Test func aFailedAvailableUpdateIsOfferedAsRetry() {
+        let n = notice(current(), process: managed, bundle: bundle, failed: true, program: installedPython)
+        #expect(n?.kind == .updateAvailable && n?.fix == .retryUpdate)
+    }
+
+    @Test func updateAvailableShowsAsARowWithoutTheOutOfDateStatus() {
+        let n = notice(current(), process: managed, bundle: bundle, program: installedPython)
+        #expect(MenuContent.serverStatus(health: current(), healthError: nil, notice: n).text == "Update available")
+        var m = MenuInputs(); m.health = current(); m.serverNotice = n
+        #expect(MenuContent.statusLine(m).text != "Server out of date")
+        let row = MenuContent.entries(m).first { $0.action == .fixServer }
+        #expect(row?.title == "Update Server" && row?.value == "Update available")
+        // An out-of-date server's row carries no value.
+        m.serverNotice = notice(old, process: managed, bundle: bundle)
+        #expect(MenuContent.entries(m).first { $0.action == .fixServer }?.value == nil)
+        #expect(MenuContent.statusLine(m).text == "Server out of date")
+    }
+
+    @MainActor @Test func theNotesBannerStaysForRequiredUpdatesOnly() {
+        let model = NotesModel()
+        model.structuring = .off(.unsupported)
+        model.serverNotice = notice(current(), process: managed, bundle: bundle, program: installedPython)
+        #expect(model.serverFix == nil)
+        #expect(model.explanation?.contains("newer Chirp server") == true) // the generic hint, not "out of date"
+        model.serverNotice = notice(old, process: managed, bundle: bundle)
+        #expect(model.serverFix == .update)
     }
 }

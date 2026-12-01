@@ -362,7 +362,7 @@ public final class SettingsForm {
         for button in [micButton, accessibilityButton, removeSpeakerModel, retrySpeakerModel] { button.bezelStyle = .rounded; button.controlSize = .small }
         micStatus.accessory = micButton
         serverFixButton.bezelStyle = .rounded; serverFixButton.controlSize = .small
-        serverFixButton.setAccessibilityLabel("Fix the out-of-date server")
+        serverFixButton.setAccessibilityLabel("Update or fix the server")
         serverStatus.accessory = serverFixButton
         serverDetail.isHidden = true
         accessibilityStatus.accessory = accessibilityButton
@@ -765,7 +765,7 @@ public final class SettingsForm {
         tokenHelp.stringValue = s.tokenPresent ? "Chirp uses this code to connect to \(MacServerCopy.place(local: ServerConfig.load(urlString: s.serverURL).isLoopback))."
                                                : "No pairing code yet — start Chirp on this Mac once to create it."
         serverStatus.set(symbol: "circle.fill", tone: s.serverNotice == nil ? s.serverStatusTone : .warning,
-                         text: s.serverNotice == nil ? s.serverStatus : ServerNotice.statusText)
+                         text: s.serverNotice?.statusText ?? s.serverStatus)
         serverFixButton.title = s.serverNotice?.fix?.buttonTitle ?? ServerFix.restart.buttonTitle
         serverFixButton.isHidden = s.serverNotice?.fix == nil
         serverFixButton.isEnabled = s.serverFixMessage?.hasSuffix("…") != true

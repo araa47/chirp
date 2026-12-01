@@ -494,7 +494,7 @@ public final class NotesModel {
                 ? "Structured notes need a correction model. Choose one in Models on this Mac, and the transcript is turned into notes as you talk."
                 : "Structured notes need a correction model. Turn on clean-up on the server to get them; the transcript keeps working meanwhile."
         case .off(.unsupported):
-            serverNotice.map { [$0.message, serverFixMessage].compactMap { $0 }.joined(separator: " ") + " The transcript keeps working meanwhile." }
+            serverNotice.flatMap { $0.kind == .outdated ? $0 : nil }.map { [$0.message, serverFixMessage].compactMap { $0 }.joined(separator: " ") + " The transcript keeps working meanwhile." }
                 ?? "Structured notes need a newer Chirp server. Update chirp-server; the transcript keeps working meanwhile."
         case .off(.waiting):
             "Waiting for the server… Notes are structured once Chirp knows where the structuring model runs; the transcript keeps working meanwhile."
@@ -504,7 +504,7 @@ public final class NotesModel {
 
     /// "Manage Local Models…" is offered next to the explanation.
     /// The button that fixes an out-of-date server, next to the explanation.
-    public var serverFix: ServerFix? { structuring == .off(.unsupported) ? serverNotice?.fix : nil }
+    public var serverFix: ServerFix? { structuring == .off(.unsupported) && serverNotice?.kind == .outdated ? serverNotice?.fix : nil }
 
     public var offersModels: Bool { structuring == .off(.correctionOff) && canManageModels }
 
