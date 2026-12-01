@@ -95,7 +95,7 @@ import Testing
 
     @Test func readyMenuHasTheTargetStructure() {
         #expect(groups(inputs()) == [["Start Dictation", "New Note"], ["Recent Dictations", "Dictation History…"], ["Recent Notes", "Notes Library…"], ["Private session", "Clean-up", "Microphone"],
-                                      ["Settings…"], ["Quit Chirp"]])
+                                      ["Check for Updates…", "Settings…"], ["Quit Chirp"]])
         #expect(MenuContent.header(inputs()).title == "Chirp")
     }
 
@@ -119,7 +119,7 @@ import Testing
     @Test func useRawIsItsOwnGroupUnderTheStartRows() {
         let m = inputs { $0.rawOfferOpen = true; $0.rawOfferKey = "⌃⌥Z" }
         #expect(groups(m) == [["Start Dictation", "New Note"], ["Recent Dictations", "Dictation History…"], ["Recent Notes", "Notes Library…"], ["Use Raw for Last Dictation"],
-                              ["Private session", "Clean-up", "Microphone"], ["Settings…"], ["Quit Chirp"]])
+                              ["Private session", "Clean-up", "Microphone"], ["Check for Updates…", "Settings…"], ["Quit Chirp"]])
     }
 
     // MARK: header and status
@@ -319,7 +319,7 @@ import Testing
 
     @Test func setUpChirpSitsBetweenTheSeparatorAndSettings() {
         let m = inputs { $0.micGranted = false }
-        #expect(groups(m)[4] == ["Set Up Chirp…", "Settings…"])
+        #expect(groups(m)[4] == ["Set Up Chirp…", "Check for Updates…", "Settings…"])
     }
 
     @Test func footerHasSettingsAndQuitWithTheirKeys() {
