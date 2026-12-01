@@ -6,7 +6,7 @@ The host was shared with active build/test workers. Recorded 1-minute load avera
 
 ## Selected behavior
 
-Keep Parakeet MLX v2 fp32, rolling eight-second previews with upstream timestamped token merging, and full-quality final re-decode. Stop drops queued partial inference and feeds undecoded audio directly to finalization. Startup runs a real silent model decode on the same dedicated thread, bypassing the runtime silence guard.
+Keep Parakeet MLX v2 (fp16 since December 2026, see [fp16 default](#fp16-default-empty-30-s-windows-and-mlx-memory-2026-12-01); fp32 before), rolling eight-second previews with upstream timestamped token merging, and full-quality final re-decode. Stop drops queued partial inference and feeds undecoded audio directly to finalization. Startup runs a real silent model decode on the same dedicated thread, bypassing the runtime silence guard.
 
 The final real uvicorn/root-path/WebSocket simulator check on the 5.85 s fixture measured 196 ms first partial, **96 ms stop-to-final**, and 0.54 s model load plus actual decode warmup (a previous smoke measured 187/107 ms and 1.05 s). These short checks are observations, not a latency SLA. The full test path passed 62 protocol/privacy tests and 2 real-model tests. No service or Tailscale publication was installed.
 
@@ -74,7 +74,7 @@ Same synthetic sentence generator and continuous WAV set (5.85, 15.46, 60.45 s).
 | ONNX v2 int8 CPU | 15.46 | 13.3 | 0.00 | 1376 |
 | ONNX v2 int8 CPU | 60.45 | 9.1 | 12.94 | 1376 |
 
-Reduced precision did not establish a reproducible accuracy/latency improvement, so fp32 stays default. In parakeet-mlx 0.5.3, feeding fp16/bf16 directly into `get_logmel` reinterprets complex64 FFT values using the wrong element width (514 vs 257 bins); preprocessing therefore stays fp32 before casting model features.
+Reduced precision did not establish a reproducible accuracy/latency improvement here, so fp32 stayed default until the December 2026 measurements [below](#fp16-default-empty-30-s-windows-and-mlx-memory-2026-12-01). In parakeet-mlx 0.5.3, feeding fp16/bf16 directly into `get_logmel` reinterprets complex64 FFT values using the wrong element width (514 vs 257 bins); preprocessing therefore stays fp32 before casting model features.
 
 The low-lookahead native tuning `(128,16)` was a usage/quality failure, not evidence that the upstream streaming API is generally inaccurate. A sanity check reproducing [upstream’s streaming example](https://github.com/senstella/parakeet-mlx#streaming-transcription) on the same short clip with one-second chunks and `(256,256)` context gave 0% WER (0 finalized / 43 draft tokens); `(128,16)` gave 52.94% WER. At 200 ms chunks, tuned context-only finals had 91–100% WER. Production’s optional native mode now buffers one-second chunks with upstream context; it never uses the rejected context-only final. Rolling stays default because it gives responsive, complete live text without needing the upstream 20.48 s right-context window.
 
@@ -1482,3 +1482,57 @@ can change `uv python find 3.13` on Apple Silicon even with an arm64 PATH symlin
 `--no-bin` alone does not isolate managed discovery. The isolated install above
 avoids changing other environments. The test host's original arm64 discovery and
 PATH link were restored after this was observed during validation.
+
+## fp16 default, empty 30 s windows and MLX memory (2026-12-01)
+
+Apple M5 Pro, 64 GB, macOS 27.2, parakeet-mlx 0.5.3, mlx 0.32.4. The host was shared with other workers (load average 5–69), so configurations were interleaved and the absolute times are conservative. Audio: LibriSpeech test-other chapter 6070-86744 (30 utterances, 329 s), converted to 16 kHz WAV in a temporary directory and deleted afterwards. No recordings or transcripts are committed.
+
+**Harness.** The `ParakeetMLX` engine was driven as the server drives it: 200 ms feeds with 8 s rolling previews, then the final. One round is a 16 s dictation, a 2 min dictation (1 s feeds) and three more 16 s dictations. Each configuration ran in its own process for 4 rounds. Footprint is the process's `phys_footprint`.
+
+**Cache policy (fp16 unless noted, 2 interleaved reps):**
+
+| Config | 16 s final (ms) | 2 min final (s) | Footprint after 4 rounds |
+|---|---:|---:|---:|
+| fp32, no trim (previous default) | 116 / 133 | 1.02 / 1.00 | 6.2 GB |
+| no trim | 81 / 114 | 0.72 / 0.88 | 4.6 GB |
+| `mx.set_cache_limit(0)` | 97 / 126 | 0.97 / 1.06 | 1.8 GB |
+| cache limit 512 MB | 106 / 111 | 0.89 / 0.84 | 2.3 GB |
+| cache limit 1 GB | 82 / 113 | 0.76 / 0.87 | 2.8 GB |
+| **`mx.clear_cache()` after each final (chosen)** | **85 / 80** | **0.71 / 0.70** | **1.9 GB** |
+
+A cache limit makes previews reallocate on every decode. Clearing once per final keeps buffer reuse inside a dictation and returns the memory between dictations. The engine also clears after load (this drops the fp32 weights that `set_dtype` replaced) and after warm-up.
+
+**Previous default vs new (3 interleaved reps):**
+
+| | fp32, no trim | fp16 + clear |
+|---|---:|---:|
+| Footprint after load and warm-up | 2.28 GB | 1.44 GB |
+| Footprint after 4 rounds | 6.21 GB | 1.87 GB |
+| 16 s final (ms) | 117 / 117 / 117 | 117 / 114 / 110 |
+| 2 min final (s) | 0.99 / 1.02 / 1.00 | 0.73 / 0.72 / 0.73 |
+| Peak MLX active memory | 2.54 GB | 1.77 GB |
+
+**Throwaway server.** `python -m chirp_server --port 7841`, with its own HOME, received paced WebSocket dictations from `tests/client_sim.py` (16 s, 16 s, 2 min, 16 s):
+
+| | Previous | New |
+|---|---:|---:|
+| Footprint after startup | 2241 MB | 1384 MB |
+| Footprint after the dictations | 6198 MB | 1768 MB |
+| of which IOAccelerator (Metal) | 5644 MB | 1222 MB |
+| 2 min stop → final | 1070 ms | 788 ms |
+| 16 s stop → final | 145 ms | 119 ms |
+
+For comparison, the live server's footprint had reached 7.1 GB (6.8 GB IOAccelerator).
+
+**Empty 30 s windows.** Greedy TDT decoding advances by the predicted duration even on a blank (up to 4 frames, 320 ms). Before its first token the prediction network is in its start state, and from there the joint emits only at the frame where speech begins. Skipping that frame made every later frame decode as blank: utterance 6070-86744-0018 returned nothing for windows of 30.0 s and 31.6 s, at fp32 and fp16, on GPU and CPU. Beam search with beam size 2 did not recover it. `tdt_tokens` finds the possible onset frames with one batched joint call and starts the library's decode there. Of 47 windows (all 30 utterances, 8 s and 30 s windows over the chapter, and the failing window), the two that had come back empty were recovered (73 and 63 words). The other 45 had identical text and token ids. In 8 of those, the first word's start moved one frame (80 ms) earlier, because the stock decoder had skipped that onset too and only recovered on the next frame.
+
+**Long-clip WER.** Two clips of whole utterances (122.4 s each, 614 reference words), lowercase with punctuation stripped:
+
+| Engine | Clip 1 | Clip 2 | Total |
+|---|---:|---:|---:|
+| MLX fp32, before | 19.93% | 2.24% | 10.91% |
+| MLX fp16 + onset fix | 2.33% | 1.92% | 2.12% |
+| ONNX int8, text stitching (before) | 11.96% | 3.19% | 7.49% |
+| ONNX int8, timestamp join | 2.33% | 3.19% | 2.77% |
+
+Clip 1's MLX loss is an empty 30 s window. ONNX finals above 30 s now join windows at the widest word gap inside the 5 s overlap, using onnx-asr's timestamps, instead of by matching text. onnx-asr's greedy loop has the same blank-skip rule, so an ONNX window can still come back empty; that is not fixed.
