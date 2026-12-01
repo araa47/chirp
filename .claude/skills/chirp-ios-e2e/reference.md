@@ -23,7 +23,7 @@ xcrun xcresulttool export attachments --path R.xcresult --output-path DIR
 xcrun simctl install "$UDID" ios/DerivedData/Build/Products/Debug-iphonesimulator/Chirp.app
 xcrun simctl launch "$UDID" dev.chirp.ios --chirp-ui-test
 xcrun simctl openurl "$UDID" 'chirp://pair?url=http://127.0.0.1:7899&token=…'   # link from `chirp-server pair`
-xcrun simctl io "$UDID" screenshot /tmp/a.png
+xcrun simctl io "$UDID" screenshot /tmp/a.png   # evidence only: attach to the PR with `gh pr comment N --attach`, never commit it
 xcrun simctl privacy "$UDID" grant microphone dev.chirp.ios
 xcrun simctl ui "$UDID" appearance dark|light
 xcrun simctl ui "$UDID" content_size accessibility-extra-large

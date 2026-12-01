@@ -632,8 +632,9 @@ public enum Snapshots {
         ]
     }
 
-    /// The scenarios whose PNGs are committed under `docs/screenshots/mac`: the key HUD states, the menu in light and
-    /// dark, one per Settings tab, and the setup window. The rest only render to a temporary directory for review.
+    /// The curated scenarios (`--curated`, `scripts/snapshots.sh`): the key HUD states, the menu in light and dark, one
+    /// per Settings tab, and the setup window. Only the renders a doc, the site or a test needs are tracked under
+    /// `docs/screenshots/mac`; the rest render to `build/screenshots/mac` or a temporary directory for review.
     public static let committedNames: [String] = [
         "hud-rolling", "hud-private", "hud-duration-limit", "hud-long-dictation", "menu-private", "settings-privacy-private",
         "hud-listening", "ripple-speech", "ripple-static",

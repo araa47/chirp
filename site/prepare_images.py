@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate responsive WebP assets from committed screenshots. Requires Pillow.
+"""Regenerate responsive WebP assets from the tracked screenshots under docs/screenshots. Requires Pillow.
 
 Run: uv run --with pillow python site/prepare_images.py
 The normal site build needs only Python's standard library and never uses the network.
@@ -67,7 +67,7 @@ def main():
         if old not in expected:
             old.unlink()
     (DEST / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    print(f"Prepared {len(expected)} responsive images from {len(wanted)} committed screenshots")
+    print(f"Prepared {len(expected)} responsive images from {len(wanted)} tracked screenshots")
 
 
 if __name__ == "__main__":

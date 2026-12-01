@@ -1,5 +1,7 @@
 # Android Notes UX (#302): before/after renders
 
+> **Images removed.** The renders this write-up names are no longer committed: screenshots are PR evidence, not repo content (see [AGENTS.md](../../../AGENTS.md)). They remain in git history at `4993555e` (`git show 4993555e:docs/review/android-notes-ux/<file>`); the file names below are kept for traceability.
+
 Each image puts the baseline (`398b528d`) render beside the render from this branch. Both come from the same
 Robolectric tests and fixtures (`NotesLibraryScreenTest`, `NotesRenderTest`, `FloatingMicRenderTest`,
 `NotesCaptureUxTest`, `NotesSpeakersRenderTest`), at mdpi:

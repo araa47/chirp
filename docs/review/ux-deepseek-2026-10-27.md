@@ -1,5 +1,7 @@
 # Chirp macOS + Android UX review — 2026-10-27
 
+> **Images removed.** The screenshots this review measured and names (`notes-*.png` and others) are no longer committed except where a current doc embeds them: screenshots are PR evidence, not repo content (see [AGENTS.md](../../AGENTS.md)). They remain in git history at `4993555e` under `docs/screenshots/` and `docs/review/`.
+
 Read-only review on `398b528d` (branch `koi/chirp-ux-deepseek-a3db07`). No app sources changed.
 Evidence: committed `docs/screenshots/{mac,android}`, plus a fresh full offscreen mac render
 (`mac/scripts/snapshots.sh all`, 424 PNGs, 26 states that are not committed) and line-level

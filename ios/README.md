@@ -52,7 +52,7 @@ Verified on both simulators, against the live server where it matters:
   phase only);
 - the Full Keyboard Access → Commands path the hardware-keyboard help gives.
 
-Screenshots: [docs/screenshots/ios/](../docs/screenshots/ios/) (light on iPhone and iPad, dark on iPhone).
+Screenshots: the ones this README embeds are in [docs/screenshots/ios/](../docs/screenshots/ios/); the UI tests attach every capture to the `.xcresult` instead of committing it (see that folder's README).
 
 Not verified here:
 - The app's **⌘ shortcuts**: headless simulators drop synthesized hardware key
@@ -510,8 +510,8 @@ never switch keyboards in between.
 Two rows, top to bottom: **one top row** the height of the system's suggestion
 bar (40 pt on iPhone, 48 pt on iPad, 36 pt in landscape) and the keys. Chirp's
 state **takes over that same row** instead of adding one, so **the height never
-changes** between states. Side-by-side screenshots with Android's strip are in
-`docs/screenshots/ios/strip-*`.
+changes** between states. `ios/scripts/strip-compare.py` builds side-by-side screenshots with Android's strip
+(into `build/screenshots/ios/`; attach them to a PR, do not commit them).
 
 - **Idle** (`armed`, `finished` with nothing to act on) — word suggestions in
   the middle, a small **⋯ options** button at the leading edge and a small

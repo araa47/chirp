@@ -1,6 +1,10 @@
 #!/bin/sh
 # Render the curated light/dark screenshots offscreen, with the same AccentColor asset as the app.
-# `scripts/snapshots.sh all` renders every scenario into a temporary directory for review.
+#   scripts/snapshots.sh           renders the curated set into <repo>/build/screenshots/mac (gitignored) and prints the path
+#   scripts/snapshots.sh tracked   also overwrites the images already tracked in docs/screenshots/mac (the ones a doc,
+#                                  the site or a test needs) with the fresh render; it never adds or deletes a file there
+#   scripts/snapshots.sh all       renders every scenario into a temporary directory for review
+# Screenshots are PR evidence, not repo content: attach renders to the PR (gh pr comment <N> --attach FILE#alt) instead of committing them.
 set -eu
 cd "$(dirname "$0")/.."
 SCRATCH=${CHIRP_MAC_SCRATCH:-.build}
@@ -33,11 +37,20 @@ if [ "${1:-}" = "all" ]; then
     echo "$DIR"
     exit 0
 fi
-OUT="$(cd .. && pwd)/docs/screenshots/mac"
-mkdir -p "$OUT"
+REPO="$(cd .. && pwd)"
+OUT="$REPO/build/screenshots/mac"
 mkdir -p "$WORK/captures"
 "$APP/Contents/MacOS/ChirpMac" --render-snapshots "$WORK/captures" --curated
-# Only replace the committed set after every render succeeded.
-find "$OUT" -maxdepth 1 -name '*.png' -delete
+# Only replace the previous render after every scenario succeeded.
+rm -rf "$OUT"
+mkdir -p "$OUT"
 cp "$WORK/captures/"*.png "$OUT/"
+if [ "${1:-}" = "tracked" ]; then
+    TRACKED="$REPO/docs/screenshots/mac"
+    for f in "$TRACKED"/*.png; do
+        [ -e "$f" ] || continue
+        cp "$OUT/$(basename "$f")" "$f"
+    done
+fi
+echo "$OUT"
 du -sh "$OUT"

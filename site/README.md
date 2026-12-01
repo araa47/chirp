@@ -21,7 +21,7 @@ Page fragments in `pages/` begin with a metadata comment (`title`, `description`
 
 `pages/get.html` is the canonical availability page and the **Get Chirp** navigation target. It must stay explicit that packaged apps for macOS, Linux, Windows, Android and iOS are coming soon, that every install today is a self-serve source build, and that pointing a coding agent at the repository is the recommended path. Keep that status aligned across the homepage hero and FAQ, the guides index, each platform guide and the footer whenever packaging changes.
 
-Use a committed capture from `docs/screenshots/`:
+Use a tracked capture from `docs/screenshots/` (the folder is gitignored, because screenshots are PR evidence and not repo content: a capture the site needs is added on purpose with `git add -f` in the PR that uses it, and `scripts/check-doc-images.py` keeps the tracked set to what docs, the site and tests read):
 
 ```html
 <!--shot:mac/hud-listening|Description of the real capture|optional-class-->
@@ -29,7 +29,7 @@ Use a committed capture from `docs/screenshots/`:
 
 The builder emits responsive WebP `srcset` and `sizes`, explicit dimensions, asynchronous decoding and lazy loading. Paired dark captures follow both system appearance and the theme toggle. iOS captures use their existing `iphone-dark-…` / `ipad-dark-…` naming. The hero Notes capture is eager and high priority. Only hero assets are preloaded.
 
-Regenerate images when references or source captures change:
+Regenerate images when references or source captures change (the source PNGs under `docs/screenshots/` are tracked because `build.py` verifies each WebP's source hash):
 
 ```sh
 uv run --with pillow python site/prepare_images.py
