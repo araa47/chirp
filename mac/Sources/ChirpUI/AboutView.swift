@@ -30,9 +30,13 @@ public final class AboutView: NSView {
 
     /// "Third-Party Notices…" (the licences shipped in the app bundle).
     private var onNotices: (() -> Void)?
+    /// "Check for Updates…" (the same window as the menu's row).
+    private var onCheckUpdates: (() -> Void)?
+    public let checkUpdates = NSButton(title: "Check for Updates…", target: nil, action: nil)
 
-    public init(icon: NSImage?, info: AboutInfo, onNotices: (() -> Void)? = nil) {
+    public init(icon: NSImage?, info: AboutInfo, onNotices: (() -> Void)? = nil, onCheckUpdates: (() -> Void)? = nil) {
         self.onNotices = onNotices
+        self.onCheckUpdates = onCheckUpdates
         super.init(frame: .zero)
         let iconView = NSImageView(image: icon ?? NSImage())
         iconView.imageScaling = .scaleProportionallyUpOrDown
@@ -66,12 +70,20 @@ public final class AboutView: NSView {
         notices.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         notices.isHidden = onNotices == nil
 
-        let stack = NSStackView(views: [iconView, name, version, blurb, credits, notices])
+        checkUpdates.bezelStyle = .rounded
+        checkUpdates.controlSize = .small
+        checkUpdates.target = self
+        checkUpdates.action = #selector(openCheckUpdates)
+        checkUpdates.setAccessibilityIdentifier("about-check-for-updates")
+        checkUpdates.isHidden = onCheckUpdates == nil
+
+        let stack = NSStackView(views: [iconView, name, version, checkUpdates, blurb, credits, notices])
         stack.orientation = .vertical
         stack.alignment = .centerX
         stack.spacing = 4
         stack.setCustomSpacing(10, after: iconView)
-        stack.setCustomSpacing(14, after: version)
+        stack.setCustomSpacing(10, after: version)
+        stack.setCustomSpacing(14, after: checkUpdates)
         stack.setCustomSpacing(10, after: blurb)
         stack.setCustomSpacing(8, after: credits)
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -87,4 +99,5 @@ public final class AboutView: NSView {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError("not used") }
 
     @objc private func openNotices() { onNotices?() }
+    @objc private func openCheckUpdates() { onCheckUpdates?() }
 }

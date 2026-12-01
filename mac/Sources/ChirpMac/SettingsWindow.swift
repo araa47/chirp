@@ -27,6 +27,8 @@ final class SettingsWindowController: NSObject, NSTextFieldDelegate {
     var onOpenModels: (() -> Void)?
     var onPairPhone: (() -> Void)?
     var onOpenNotes: (() -> Void)?
+    /// About's "Check for Updates…".
+    var onCheckForUpdates: (() -> Void)?
     var onRemoveSpeakerModel: (() -> Void)?
     /// Notes › Speakers › Label speakers flipped (the Notes session downloads the model by itself when it is missing).
     var onSpeakerLabels: ((Bool) -> Void)?
@@ -336,7 +338,8 @@ final class SettingsWindowController: NSObject, NSTextFieldDelegate {
     }
 
     private func makeWindow() -> NSWindow {
-        let form = SettingsForm(state, icon: ChirpBrand.glyph(), onNotices: { Self.openNotices() })
+        let form = SettingsForm(state, icon: ChirpBrand.glyph(), onNotices: { Self.openNotices() },
+                                onCheckUpdates: { [weak self] in self?.onCheckForUpdates?() })
         form.setupButton.target = self
         form.setupButton.action = #selector(openSetup)
         form.doctorButton.target = self

@@ -438,7 +438,7 @@ public enum Snapshots {
     /// page, with the permission badge General shows. `prepare` sets up the form first (a device list, a refused shortcut).
     static func settingsWindow(_ state: SettingsState, _ tab: SettingsTab, full: Bool = true,
                                prepare: (SettingsForm) -> Void = { _ in }) -> NSView {
-        let form = SettingsForm(state, icon: appIcon, onNotices: {})
+        let form = SettingsForm(state, icon: appIcon, onNotices: {}, onCheckUpdates: {})
         prepare(form)
         let shell = SettingsShell(form: form, selected: tab, flat: true)
         // `full` stretches the window to the whole page, for review (the real window is fixed and scrolls).
@@ -551,6 +551,36 @@ public enum Snapshots {
             pairing("funnel", .funnel),
             pairing("conflict", .conflict("http://127.0.0.1:9000")),
         ]
+    }
+
+    /// Check for Updates… in each state it can end in. Reviewed with `snapshots.sh all`; not part of the committed set.
+    public static var updateCheckScenarios: [Scenario] {
+        let build = AppBuild(commit: "0123456789abcdef0123456789abcdef01234567", repository: "araa47/chirp")
+        let current = ServerUpdateStatus(kind: .upToDate, headline: "Server is up to date.", fix: nil)
+        let available = ServerUpdateStatus(kind: .updateAvailable, headline: ServerUpdate.updateAvailableMessage(running: "a1b2c3d4e5f6", bundled: "0123456789ab"), fix: .update)
+        let outdated = ServerUpdateStatus(kind: .outdated, headline: "This Mac’s Chirp server is out of date (started Oct 19 from ~/…/chirp).", fix: .restart)
+        let remote = ServerUpdateStatus(kind: .remote, headline: "The server at studio.tailnet.ts.net is up to date. It is remote, so Chirp does not update it.", fix: nil)
+        let down = ServerUpdateStatus(kind: .unreachable, headline: "Couldn’t reach the server at 127.0.0.1.", fix: nil)
+        let behind = AppUpdateState.behind(count: 7, titles: ["Pause music while dictating and play it again afterwards", "Keep live Mac transcripts readable during dictation", "Offer Update Server for Chirp’s own install", "Update Server installs the app’s bundled server"], truncated: false, alsoAhead: 0)
+        let cases: [(String, AppUpdateState, ServerUpdateStatus, String?)] = [
+            ("up-to-date", .upToDate(build: "0123456", aheadOfMain: 0), current, nil),
+            ("behind-server-update", behind, available, nil),
+            ("behind-updating", behind, available, ServerUpdate.updatingMessage),
+            ("server-out-of-date", .upToDate(build: "0123456", aheadOfMain: 0), outdated, nil),
+            ("offline", .unreachable(reason: "This Mac is offline."), down, nil),
+            ("rate-limited", .unreachable(reason: "GitHub’s limit for requests without a token is reached. Try again later."), remote, nil),
+            ("no-commit", .noCommit, current, nil),
+            ("unknown-commit", .unknownCommit(build: "0123456"), current, nil),
+            ("checking", .checking, current, nil),
+        ]
+        return cases.map { name, app, server, message in
+            Scenario(name: "update-check-" + name) {
+                let view = UpdateCheckView()
+                view.apply(UpdateReport(build: build, app: app, server: server, serverMessage: message))
+                view.frame = NSRect(x: 0, y: 0, width: UpdateCheckView.width, height: view.fittingHeight)
+                return view
+            }
+        }
     }
 
     private static let boya = AudioInput(uid: "boya", name: "BOYA CM40")
@@ -1361,7 +1391,7 @@ public enum Snapshots {
         settings.serverStatus = "parakeet-mlx:tdt-0.6b-v2"
         settings.about = AboutInfo(version: "0.1.0", build: "1")
         settings.voices = value
-        let form = SettingsForm(settings, icon: appIcon, onNotices: {})
+        let form = SettingsForm(settings, icon: appIcon, onNotices: {}, onCheckUpdates: {})
         form.voicesView.showsTitle = false
         form.voicesView.fitSettingsPage()
         form.voicesView.apply(value, locale: Locale(identifier: "en_US"), timeZone: TimeZone(secondsFromGMT: 0)!)
@@ -1398,7 +1428,7 @@ public enum Snapshots {
         if ProcessInfo.processInfo.environment["CHIRP_SNAPSHOT_REVIEW"] == "303" { return modernUXScenarios }
         if ProcessInfo.processInfo.environment["CHIRP_SNAPSHOT_REVIEW"] == "332" { return settingsSizeScenarios }
         return hudScenarios + rippleScenarios + wordWaveScenarios + settingsScenarios + onboardingScenarios + menuScenarios
-            + localModelsScenarios + notesScenarios + pairingScenarios + historyScenarios + savedVoicesScenarios + islandScenarios + v2Scenarios
+            + localModelsScenarios + notesScenarios + pairingScenarios + updateCheckScenarios + historyScenarios + savedVoicesScenarios + islandScenarios + v2Scenarios
     }
 
     // MARK: rendering

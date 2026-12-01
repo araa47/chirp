@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let pairingWindow = PairingWindowController()
     private lazy var notes = NotesController(health: { [controller] in controller.health })
     private let serverWatch = ServerWatch()
+    private let updateCheckWindow = UpdateCheckWindowController()
     private lazy var notesWindow = NotesWindowController(notes: notes)
     private let history = DictationHistory()
     private let learning = EditLearning()
@@ -146,6 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                            },
                            serverNotice: { [serverWatch] in (serverWatch.notice, serverWatch.message) },
                            fixServer: { [serverWatch] in serverWatch.fix() },
+                           checkForUpdates: { [updateCheckWindow] in updateCheckWindow.show() },
                            showHistory: { [weak self] id in self?.historyWindow.show(selecting: id) },
                            historyEnabled: { settings.historyEnabled },
                            recentDictations: { [history] in
@@ -186,6 +188,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow.health = { [controller] in controller.health }
         settingsWindow.serverNotice = { [serverWatch] in (serverWatch.notice, serverWatch.message) }
         settingsWindow.onFixServer = { [serverWatch] in serverWatch.fix() }
+        settingsWindow.onCheckForUpdates = { [updateCheckWindow] in updateCheckWindow.show() }
+        updateCheckWindow.serverState = { [controller, serverWatch] in
+            let config = settings.serverConfig()
+            return .init(health: controller.health, notice: serverWatch.notice, message: serverWatch.message, local: config.isLoopback, host: config.host)
+        }
+        updateCheckWindow.refreshServer = { [controller, serverWatch] in
+            await controller.refreshHealth()
+            await serverWatch.update(health: controller.health)
+        }
+        updateCheckWindow.fixServer = { [serverWatch] in serverWatch.fix() }
         notes.model.onFixServer = { [serverWatch] in serverWatch.fix() }
         notes.model.onServerSettings = { [settingsWindow] in settingsWindow.show(tab: .advanced) }
         serverWatch.onFixed = { [controller] in Task { await controller.refreshHealth() } }
@@ -193,6 +205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             notes.model.serverNotice = serverWatch.notice
             notes.model.serverFixMessage = serverWatch.message
+            updateCheckWindow.serverChanged()
         }
         settingsWindow.catalog = { [controller] in controller.styleCatalog }
         settingsWindow.onHotkeyChange = { [controller, notes] in controller.registerHotkey(); notes.model.dictationKey = settings.hotkey.title }
