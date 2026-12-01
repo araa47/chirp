@@ -62,6 +62,7 @@ jobs:
           chmod 600 keystore/local-debug.keystore
 
       - name: Build signed release and update manifest
+        id: release_meta
         if: github.event_name != 'pull_request'
         env:
           CHIRP_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
