@@ -23,10 +23,15 @@
 # step is logged to ~/Library/Logs/Chirp/update.log and reported in ~/Library/Application Support/Chirp/update-status.json,
 # which the app reads (and shows once after it opens again).
 #
-# Test hooks (the app never sets them): CHIRP_UPDATE_REMOTE (a git URL instead of GitHub's), CHIRP_UPDATE_OPEN (the
-# command that opens an app instead of `open`), CHIRP_UPDATE_QUIT_TIMEOUT (seconds to wait for the app to quit, 120),
+# Test hooks (the app never sets them): CHIRP_UPDATE_REMOTE (a git URL instead of GitHub's), CHIRP_UPDATE_GIT (the
+# git executable), CHIRP_UPDATE_OPEN (the command that opens an app instead of `open`),
+# CHIRP_UPDATE_QUIT_TIMEOUT (seconds to wait for the app to quit, 120),
 # CHIRP_UPDATE_LAUNCH_TIMEOUT (seconds to wait for the new app's process, 20; 0 skips the check).
 set -uo pipefail
+
+# Use Apple's Git and Swift toolchain so HTTPS clones (including SwiftPM's) trust the system keychain.
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin${PATH:+:$PATH}"
+GIT=${CHIRP_UPDATE_GIT:-/usr/bin/git}
 
 REPO= TARGET= WAIT_PID= UV= SERVER_PORT= SERVER_NOTE=
 while [ $# -gt 0 ]; do
@@ -68,8 +73,6 @@ QUIT_TIMEOUT=${CHIRP_UPDATE_QUIT_TIMEOUT:-120}
 LAUNCH_TIMEOUT=${CHIRP_UPDATE_LAUNCH_TIMEOUT:-20}
 SHORT=${TARGET:0:7}
 SERVER_RESULT=$SERVER_NOTE
-# The app hands over a minimal PATH; the system's tools come after it, uv's folder before the system's.
-export PATH="${PATH:-/usr/bin:/bin}:/usr/bin:/bin:/usr/sbin:/sbin"
 # Public repository, no account: never a credential helper, a prompt, or the user's git configuration (an insteadOf
 # rewrite to SSH, a signing hook).
 export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ADVICE=0
@@ -141,6 +144,17 @@ fail() { # message
 # The last lines of the log, for a failure message.
 tail_reason() { tail -n 40 "$LOG" | grep -v '^== ' | grep -v '^[[:space:]]*$' | tail -n 2 | tr '\n' ' ' | cut -c1-300; }
 
+fail_with_log() { # step failure (download, checkout or build)
+    if awk '
+        /^== / { tls = 0 }
+        tolower($0) ~ /ssl certificate (problem|.*verify result)|certificate (verify|verification) failed|unable to get local issuer certificate/ { tls = 1 }
+        END { exit !tls }
+    ' "$LOG"; then
+        fail "$1. TLS certificate verification failed. Chirp uses macOS’s own Git, which trusts the system keychain. If a proxy or security tool intercepts HTTPS on this Mac, check that its CA is trusted in the System keychain."
+    fi
+    fail "$1: $(tail_reason)"
+}
+
 plist_value() { # key plist
     if command -v plutil >/dev/null 2>&1; then
         plutil -extract "$1" raw -o - "$2" 2>/dev/null
@@ -154,7 +168,7 @@ write_status starting
 # 1. Prerequisites, before anything changes.
 xcode-select -p >/dev/null 2>&1 ||
     fail "Apple’s Command Line Tools are missing. Run xcode-select --install in Terminal, then try again."
-git --version >/dev/null 2>&1 ||
+"$GIT" --version >/dev/null 2>&1 ||
     fail "git is missing. Run xcode-select --install in Terminal, then try again."
 if [ -n "$UV" ]; then
     [ -x "$UV" ] || UV=
@@ -164,16 +178,17 @@ else
     done
 fi
 [ -n "$UV" ] || fail "uv is missing. Install it (https://docs.astral.sh/uv/getting-started/installation/), then try again."
-export PATH="$(dirname "$UV"):$PATH"
+# Keep the system tools first in the PATH inherited by bundle.sh, install-server.sh and setup restart.
+export PATH="$PATH:$(dirname "$UV")"
 
 # 2. Download into the app's own clone.
 write_status downloading
 [ ! -L "$SRC" ] || fail "$SRC is a symbolic link; Chirp only updates its own folder. Remove it and try again."
 reuse=0
 if [ -d "$SRC/.git" ]; then
-    top=$(git -C "$SRC" rev-parse --show-toplevel 2>/dev/null || true)
+    top=$("$GIT" -C "$SRC" rev-parse --show-toplevel 2>/dev/null || true)
     here=$(cd "$SRC" && pwd -P)
-    origin=$(git -C "$SRC" remote get-url origin 2>/dev/null || true)
+    origin=$("$GIT" -C "$SRC" remote get-url origin 2>/dev/null || true)
     [ "$top" = "$here" ] && [ "$origin" = "$URL" ] && reuse=1
 fi
 if [ "$reuse" = 1 ]; then
@@ -181,18 +196,19 @@ if [ "$reuse" = 1 ]; then
 else
     echo "Cloning $URL into $SRC"
     rm -rf "$SRC"
-    git clone --filter=blob:none --no-checkout --origin origin "$URL" "$SRC" ||
-        fail "Couldn’t download $REPO from GitHub: $(tail_reason)"
+    "$GIT" clone --filter=blob:none --no-checkout --origin origin "$URL" "$SRC" ||
+        fail_with_log "Couldn’t download $REPO from GitHub"
 fi
-git -C "$SRC" fetch --filter=blob:none --prune origin "+refs/heads/main:refs/remotes/origin/main" ||
-    fail "Couldn’t download $REPO from GitHub: $(tail_reason)"
-git -C "$SRC" cat-file -e "$TARGET^{commit}" 2>/dev/null ||
+"$GIT" -C "$SRC" fetch --filter=blob:none --prune origin "+refs/heads/main:refs/remotes/origin/main" ||
+    fail_with_log "Couldn’t download $REPO from GitHub"
+"$GIT" -C "$SRC" cat-file -e "$TARGET^{commit}" 2>/dev/null ||
     fail "$SHORT is not in $REPO any more. Check for updates again."
-git -C "$SRC" merge-base --is-ancestor "$TARGET" refs/remotes/origin/main ||
+"$GIT" -C "$SRC" merge-base --is-ancestor "$TARGET" refs/remotes/origin/main ||
     fail "$SHORT is not on main of $REPO, so Chirp will not install it."
-{ git -C "$SRC" checkout --force --detach "$TARGET" && git -C "$SRC" reset --hard "$TARGET" && git -C "$SRC" clean -fdxq; } ||
-    fail "Couldn’t check out $SHORT: $(tail_reason)"
-echo "Source at $(git -C "$SRC" rev-parse HEAD)"
+{ "$GIT" -C "$SRC" checkout --force --detach "$TARGET" &&
+    "$GIT" -C "$SRC" reset --hard "$TARGET" && "$GIT" -C "$SRC" clean -fdxq; } ||
+    fail_with_log "Couldn’t check out $SHORT"
+echo "Source at $("$GIT" -C "$SRC" rev-parse HEAD)"
 
 # 3. Build.
 write_status building
@@ -201,7 +217,7 @@ if ! security find-identity -p codesigning 2>/dev/null | grep -q '"Chirp Local D
         fail "Couldn’t create the “Chirp Local Dev” signing identity (macOS asks for your login password once)."
 fi
 mkdir -p "$SCRATCH"
-CHIRP_MAC_SCRATCH="$SCRATCH" "$SRC/mac/scripts/bundle.sh" || fail "The build failed: $(tail_reason)"
+CHIRP_MAC_SCRATCH="$SCRATCH" "$SRC/mac/scripts/bundle.sh" || fail_with_log "The build failed"
 BUILT="$SRC/mac/build/Chirp.app"
 [ -x "$BUILT/Contents/MacOS/ChirpMac" ] || fail "The build made no app at $BUILT."
 built_commit=$(plist_value ChirpBuildCommit "$BUILT/Contents/Info.plist" || true)
