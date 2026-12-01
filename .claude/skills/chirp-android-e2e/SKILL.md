@@ -57,8 +57,28 @@ trusts its certificate for `https://10.0.2.2` (any port) only in debug.
 | `build-ui-probe.sh`, `UiHierarchy.java` | Shell-only all-window UiAutomator probe; never packaged into the app |
 
 Evidence is printed at startup (`/tmp/chirp-android-e2e.*` by default); set
-`CHIRP_E2E_OUTPUT` to retain it elsewhere. Each check gets a directory with a
+`CHIRP_E2E_OUTPUT` to retain it elsewhere (a bare `emulator-check.py` or
+`emulator-smoke.py` run defaults to the gitignored `build/screenshots/android-emulator/`). Each check gets a directory with a
 `run.log` and screenshots; `results.json` is the machine-readable table.
 Do not commit run logs, tokens, generated keys, pairing links, or XML containing
-credentials. Read [reference.md](reference.md) for targeted UI checks, safe
+credentials.
+
+## Screenshots are PR evidence, not repo content
+
+Robolectric renders (`./gradlew testDebugUnitTest`) always land in the gitignored
+`android/app/build/screenshots/`, and the emulator sweep writes to its evidence folder. **Never `git add` a screenshot**
+(`docs/screenshots/` ignores new media on purpose), and never point a script at `docs/`. To show a change, pick the few
+images a reviewer needs and attach them to the PR:
+
+```bash
+scripts/pr-evidence.sh --pr 123 --title "Notes library, cover, light and dark" \
+  android/app/build/screenshots/notes-library-cover-*.png      # posts an inline PR comment
+```
+
+`gh` cannot upload images to a PR and `gh gist create` rejects binaries, so the helper pushes them to a secret gist with git
+and prints Markdown that GitHub renders inline (900 px wide by default; `--full` keeps the size). Do this after `gh pr create`
+and before the PR gate, and say in the PR body what each image shows. The repo is public: attach synthetic fixtures only,
+never a token, pairing link, host name or real text. An image belongs in the repo only when a tracked doc embeds it (or the
+site build or a test reads it): embed it from that doc in the same PR, `git add -f` just that file, then run
+`python3 scripts/check-doc-images.py`. Read [reference.md](reference.md) for targeted UI checks, safe
 evidence collection, and recovery from emulator/harness failures.

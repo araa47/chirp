@@ -1,5 +1,7 @@
 # Mac Settings window: resizing and reflow (#332)
 
+> **Images removed.** The renders this write-up names are no longer committed: screenshots are PR evidence, not repo content (see [AGENTS.md](../../../AGENTS.md)). They remain in git history at `4993555e` (`git show 4993555e:docs/review/mac-settings-resize/<file>`); the file names below are kept for traceability.
+
 #303 left one Mac question open: how the Settings window resizes and reflows. This folder holds the answer and its evidence.
 Every image comes from the app's own offscreen renderer at half the rendered resolution. Each page is filled with the
 longest values a user can bring: a long microphone name, long custom sound file names, a deep export folder, a long paired

@@ -28,7 +28,7 @@ android/scripts/build-ui-probe.sh
 adb -s "$ANDROID_SERIAL" shell CLASSPATH=/data/local/tmp/chirp-ui-probe.jar \
   app_process / dev.chirp.smoke.UiHierarchy
 adb -s "$ANDROID_SERIAL" pull /sdcard/chirp-windows.xml "$CHIRP_E2E_OUTPUT/ui.xml"
-adb -s "$ANDROID_SERIAL" exec-out screencap -p > "$CHIRP_E2E_OUTPUT/screen.png"
+adb -s "$ANDROID_SERIAL" exec-out screencap -p > "$CHIRP_E2E_OUTPUT/screen.png"   # evidence only: attach with scripts/pr-evidence.sh, never commit
 ```
 
 Capture only after pairing has closed: its screen can contain the token.

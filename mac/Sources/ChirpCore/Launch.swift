@@ -11,7 +11,7 @@ public enum LaunchMode: Equatable, Sendable {
     /// Learn from my edits end to end on a test text field: dictate, edit, learn, and the next dictation applies it (#220).
     case learnSelftest
     /// Draw the UI to PNGs in a directory and exit, without starting the app (no onboarding, no TCC prompt).
-    /// `curated` draws only the set committed under `docs/screenshots/mac`; `designV2` (`--design v2`) draws the v2
+    /// `curated` draws only the curated set (`Snapshots.committedNames`); `designV2` (`--design v2`) draws the v2
     /// design instead of Pond, whatever the stored preference says.
     case renderSnapshots(directory: String, curated: Bool = false, designV2: Bool = false)
     case usage(exitCode: Int32)

@@ -89,7 +89,18 @@ It creates its own `iPhone chirp-e2e-<pid>` / `iPad chirp-e2e-<pid>` (simulator.
 - Accessibility tree: on failure the tests attach `app.debugDescription`. For a live look, drive the Simulator window with the `peekaboo` skill.
 - App/keyboard logs: `xcrun simctl spawn "$UDID" log show --last 10m --predicate 'process == "Chirp" OR process == "ChirpKeyboard"' --style compact`. The app logs content-free phases only; **never paste transcript text** into issues, commits or reports.
 - Server log: `$WORK/server.log` printed by `simulator-e2e.sh`; it must contain no spoken words (the script greps and fails).
-- Keep screenshots in `/tmp` or the evidence dir; commit one to `docs/screenshots/ios/` only when the user wants it.
+- **Screenshots are PR evidence, not repo content.** Keep them in `/tmp` or the evidence dir and never `git add` one (`docs/screenshots/` is gitignored on purpose). To show a change, pick the few captures a reviewer needs from `$OUT/<device>-attachments/` and run `scripts/pr-evidence.sh --pr <N> FILE...`: it pushes them to a secret gist and posts them inline as a PR comment (see "Attaching screenshots to a PR" below). The repo is public, so attach synthetic fixtures only. An image goes into the repo only when a tracked doc embeds it (or the site build or a test reads it): embed it from that doc in the same PR, `git add -f` just that file, and run `python3 scripts/check-doc-images.py`.
+
+## Attaching screenshots to a PR
+
+`gh` has no drag-and-drop image upload (that is a browser-session endpoint) and `gh gist create` rejects binaries, so use the helper, which pushes the images to a new secret gist with git and prints Markdown that GitHub renders inline:
+
+```sh
+scripts/pr-evidence.sh --pr 123 --title "iPhone Notes, light and dark" "$OUT"/iPhone*-attachments/*Notes*.png   # posts a PR comment
+scripts/pr-evidence.sh FILE...                                                                                # or just print the Markdown for the PR body
+```
+
+Downscales to 900 px wide by default (`--full` keeps it). Do this after `gh pr create` and before the PR gate, and mention in the PR body what each image shows. Never attach a screenshot that shows a token, pairing link, host name or real text.
 
 ## Known pitfalls (short list; more in reference.md)
 

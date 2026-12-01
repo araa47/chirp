@@ -1,5 +1,7 @@
 # Desktop browser captures
 
+These are the captures `desktop/README.md` embeds. Screenshots are PR evidence, not repo content: attach new ones to the PR with `scripts/pr-evidence.sh` and add one here (with `git add -f`) only when a doc embeds it.
+
 W22 captures were rendered on 2026-10-27 from this change's actual `desktop/ui/`
 HTML/CSS/JavaScript. The browser was Chromium through
 ego-browser, with default text size and synthetic content from
