@@ -96,6 +96,40 @@ import Testing
         #expect(HUDText.lineBudget >= 2000)
     }
 
+    @Test func cleanupTransitionsDrawOnlyTheCurrentTranscript() async throws {
+        let model = HUDModel()
+        model.flatSurface = true
+        model.shimmerPhase = 0.4
+        model.status = HUDStatus.listening
+        model.stable = "An early partial"
+        let view = NSHostingView(rootView: HUDView(model: model))
+        view.appearance = NSAppearance(named: .aqua)
+        func pixels(_ host: NSView) throws -> Data {
+            host.setFrameSize(host.fittingSize)
+            host.layoutSubtreeIfNeeded()
+            // Sample only the transcript, excluding the independently pulsing sparkle and status.
+            let crop = NSRect(x: 16, y: host.isFlipped ? 40 : 12, width: 440, height: host.bounds.height - 52)
+            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: crop))
+            host.cacheDisplay(in: crop, to: bitmap)
+            return try #require(bitmap.representation(using: .png, properties: [:]))
+        }
+        func checkFrame() async throws {
+            try await Task.sleep(for: .milliseconds(65))
+            let expected = NSHostingView(rootView: HUDView(model: model))
+            expected.appearance = view.appearance
+            #expect(try pixels(view) == pixels(expected))
+        }
+        _ = try pixels(view)
+        let raw = "Please send the early draft on Monday"
+        let clean = "Send the reviewed draft on Friday."
+        model.beginPolishing(raw: raw, style: nil)
+        try await checkFrame()
+        model.startChangeHighlight(raw: raw, cleaned: clean)
+        try await checkFrame()
+        model.settle(on: clean)
+        try await checkFrame()
+    }
+
     @Test func hudViewportFadesOnlyWhenTheTranscriptOverflows() {
         func height(lines n: Int) -> CGFloat {
             let text = (1...n).map { _ in "line" }.joined(separator: "\n")

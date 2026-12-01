@@ -5,7 +5,7 @@ import SwiftUI
 /// The word waveform: the live transcript laid out word by word, each word with the bars of its own audio directly above
 /// it, so the mapping from sound to text is spatial and immediate. Words wrap like text; a pause between words widens
 /// the gap and draws a faint dotted rest in the ribbon. Every word's bars are tinted koi; a word being recognised is stronger and pulses; it settles to the
-/// solid colour once later partials leave it alone, a revised word crossfades in place, and dropped older words are
+/// solid colour once later partials leave it alone, a revised word changes in place, and dropped older words are
 /// marked with an ellipsis. Reduce Motion keeps the layout and drops the pulse, the springs and the shimmer sweep.
 struct WordWaveformView: View {
     let cells: [WordCell]
@@ -29,15 +29,13 @@ struct WordWaveformView: View {
     private static let pulsePeriod = 1.1
 
     var body: some View {
-        let widths = cells.map { Self.width(of: $0.text) }
+        let widths = cells.map { min(maxWidth, Self.width(of: $0.text)) }
         // The shimmer masks a second copy of the ribbon, so both get the same fixed width and wrap alike.
         let sized = ribbon(widths: widths).frame(width: naturalWidth(widths: widths), alignment: .leading)
         sized
             .overlay {
                 if polishing { ShimmerBand(animated: animated, phase: shimmerPhase).mask(sized).allowsHitTesting(false) }
             }
-            .animation(animated ? .spring(response: 0.32, dampingFraction: 0.78) : nil, value: cells)
-            .animation(animated ? .easeInOut(duration: 0.2) : nil, value: truncated)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text((truncated ? "… " : "") + cells.map(\.text).joined(separator: " ")))
             .accessibilityAddTraits(.updatesFrequently)
@@ -50,19 +48,15 @@ struct WordWaveformView: View {
                 Text("…").font(Font(Self.font)).foregroundStyle(Color.primary)
                     .frame(height: Self.textHeight)
                     .padding(.top, Self.ribbonHeight + Self.ribbonGap)
-                    .transition(.opacity)
             }
             ForEach(Array(cells.enumerated()), id: \.element.id) { i, cell in
                 if cell.gapBefore >= WordWaveform.silenceThreshold {
                     SilenceGapView(seconds: cell.gapBefore, contrast: contrast)
                         .layoutValue(key: IsGapKey.self, value: true)
-                        .transition(.opacity)
                 }
                 WordCellView(cell: cell, width: widths[i], bars: bars(for: cell, width: widths[i]),
                              current: !polishing && i == cells.indices.last, revised: revised.contains(cell.id),
                              animated: animated, contrast: contrast, pulsePhase: pulsePhase)
-                    .transition(.asymmetric(insertion: .scale(scale: 0.6, anchor: .bottom).combined(with: .opacity),
-                                            removal: .opacity))
             }
         }
     }
@@ -115,10 +109,9 @@ private struct WordCellView: View {
             Text(cell.text)
                 .font(Font(WordWaveformView.font))
                 .lineLimit(1)
-                .foregroundStyle(revised ? HUDColors.change : cell.stable ? Color.primary : Color.primary.opacity(contrast ? 0.72 : 0.55))
+                .truncationMode(.head)
+                .foregroundStyle(revised ? HUDColors.change : cell.stable ? Color.primary : HUDColors.unstable(contrast: contrast))
                 .frame(width: width, height: WordWaveformView.textHeight, alignment: .leading)
-                .id(cell.text)
-                .transition(.opacity)
         }
         .frame(width: width)
     }

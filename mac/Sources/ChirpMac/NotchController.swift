@@ -53,7 +53,8 @@ final class NotchController: OverlaySurface {
         NotchGeometry.of(screenFrame: screen.frame, safeAreaTop: screen.safeAreaInsets.top,
                          auxiliaryTopLeftWidth: screen.auxiliaryTopLeftArea?.width,
                          auxiliaryTopRightWidth: screen.auxiliaryTopRightArea?.width,
-                         menuBarHeight: max(0, screen.frame.maxY - screen.visibleFrame.maxY))
+                         menuBarHeight: screen.frame.maxY - screen.visibleFrame.maxY,
+                         statusBarThickness: NSStatusBar.system.thickness)
     }
 
     func prepare(_ geometry: NotchGeometry) { self.geometry = geometry }

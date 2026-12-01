@@ -225,6 +225,20 @@ import Testing
         #expect(Self.sixteen.notchSize == CGSize(width: 202, height: 37))
     }
 
+    @Test func autoHiddenMenuBarKeepsItsSpaceOnEachDisplay() {
+        for origin in [CGPoint.zero, CGPoint(x: -1920, y: 240), CGPoint(x: 1512, y: -320)] {
+            let screen = CGRect(origin: origin, size: CGSize(width: 1920, height: 1080))
+            for safeArea in [CGFloat.zero, 38] {
+                let geometry = NotchGeometry.of(screenFrame: screen, safeAreaTop: safeArea,
+                                                auxiliaryTopLeftWidth: nil, auxiliaryTopRightWidth: nil,
+                                                menuBarHeight: 0, statusBarThickness: 28)
+                let pill = geometry.islandFrame(size: CGSize(width: 430, height: 90))
+                #expect(pill.maxY == screen.maxY - max(28, safeArea) - NotchGeometry.floatingGap)
+                #expect(pill.midX == screen.midX && screen.contains(pill))
+            }
+        }
+    }
+
     @Test func plainScreensFloat() {
         #expect(Self.external.notch == nil && Self.external.mode == .floating)
         #expect(Self.external.notchSize == IslandMetrics.defaultNotch)
@@ -267,6 +281,23 @@ import Testing
 
 @MainActor
 @Suite struct IslandSnapshotTests {
+    @Test func overflowDrawsTheNewestLineInBothModes() throws {
+        for mode in [IslandMode.notch, .floating] {
+            func image(first: String, last: String) throws -> Data {
+                let scenario = Snapshots.island("overflow-test", mode: mode) { m in
+                    m.reduceMotion = true
+                    m.status = HUDStatus.listening
+                    m.stable = first + "\nSecond line\nThird line\nFourth line\n"
+                    m.unstable = last
+                }
+                return try #require(Snapshots.png(scenario, appearance: .darkAqua))
+            }
+            let original = try image(first: "Older A", last: "Latest A")
+            #expect(try image(first: "Older B", last: "Latest A") == original)
+            #expect(try image(first: "Older A", last: "Latest B") != original)
+        }
+    }
+
     /// `CHIRP_ISLAND_SNAPSHOTS=<dir>` keeps the PNGs there for review (the committed set never includes them).
     @Test func everyIslandScenarioRendersInLightAndDark() throws {
         let keep = ProcessInfo.processInfo.environment["CHIRP_ISLAND_SNAPSHOTS"]

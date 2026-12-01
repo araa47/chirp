@@ -23,8 +23,10 @@ public struct NotchGeometry: Equatable, Sendable {
     /// auxiliary areas are reported with a believable cutout between them (wider than 40 pt, narrower than half the screen);
     /// anything else is treated as a plain screen. `menuBarHeight` defaults to the safe-area inset on a notched screen.
     public static func of(screenFrame: CGRect, safeAreaTop: CGFloat, auxiliaryTopLeftWidth: CGFloat?,
-                          auxiliaryTopRightWidth: CGFloat?, menuBarHeight: CGFloat? = nil) -> NotchGeometry {
-        let bar = menuBarHeight ?? (safeAreaTop > 0 ? safeAreaTop : 24)
+                          auxiliaryTopRightWidth: CGFloat?, menuBarHeight: CGFloat? = nil,
+                          statusBarThickness: CGFloat = 24) -> NotchGeometry {
+        // Full-screen Spaces may reserve zero points until the menu bar slides down.
+        let bar = max(menuBarHeight ?? 0, safeAreaTop, statusBarThickness)
         guard safeAreaTop > 0, let left = auxiliaryTopLeftWidth, let right = auxiliaryTopRightWidth,
               left > 0, right > 0 else {
             return NotchGeometry(screenFrame: screenFrame, notch: nil, menuBarHeight: bar)

@@ -54,8 +54,8 @@ public enum IslandMetrics {
 
     /// The prototype's spring (stiffness 240, damping 21, mass 0.9).
     public static let spring = Animation.interpolatingSpring(mass: 0.9, stiffness: 240, damping: 21)
-    /// Reduce Motion: a short cross-fade instead of the morph.
-    public static let crossFade = Animation.easeInOut(duration: 0.2)
+    /// Two full transcript lines and a sliver of the previous one, within the 50 pt body.
+    static let transcriptHeight: CGFloat = 39
 
     /// The island's size for a state. In notch mode the header row is the notch's height and the wings are never
     /// narrower than `minimumWing`, so nothing sits under the cutout on a wider notch; idle is the notch itself.
@@ -364,24 +364,17 @@ public struct IslandView: View {
         let size = IslandMetrics.size(for: p, mode: mode, notch: notch)
         let hidden = mode == .floating && p.state == .idle && !p.debugRetention
         let key = "\(p.state.rawValue)-\(p.expanded)"
-        Group {
-            if model.reduceMotion {
-                // No morph: the old shape fades out as the new one fades in.
-                island(p, size: size).id(key).transition(.opacity)
-            } else {
-                island(p, size: size)
-            }
-        }
-        .opacity(hidden ? 0 : 1)
-        .offset(y: hidden && !model.reduceMotion ? -16 : 0)
-        .animation(model.reduceMotion ? IslandMetrics.crossFade : IslandMetrics.spring, value: key)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        // The island is always black, so its tokens resolve as they do in dark mode whatever the system appearance.
-        .environment(\.colorScheme, .dark)
-        .allowsHitTesting(false)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(p.accessibilityLabel)
-        .accessibilityAddTraits(.updatesFrequently)
+        island(p, size: size)
+            .opacity(hidden ? 0 : 1)
+            .offset(y: hidden && !model.reduceMotion ? -16 : 0)
+            .animation(model.reduceMotion || p.expanded ? nil : IslandMetrics.spring, value: key)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            // The island is always black, so its tokens resolve as they do in dark mode whatever the system appearance.
+            .environment(\.colorScheme, .dark)
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(p.accessibilityLabel)
+            .accessibilityAddTraits(.updatesFrequently)
     }
 
     private var flare: CGFloat { mode == .notch ? IslandMetrics.flare : 0 }
@@ -403,6 +396,7 @@ public struct IslandView: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, flare)
+            .transaction { $0.animation = nil }
         }
         .frame(width: size.width, height: size.height, alignment: .top)
         .clipShape(shape)
@@ -517,7 +511,12 @@ public struct IslandView: View {
 
     // MARK: body
 
-    private var dim: Double { model.increaseContrast ? 0.75 : 0.55 }
+    private func transcript<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        TranscriptViewport(maxHeight: IslandMetrics.transcriptHeight) {
+            content().frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .modifier(TranscriptFade(maxHeight: IslandMetrics.transcriptHeight, length: 4))
+    }
 
     @ViewBuilder private func bodyRow(_ p: IslandPresentation) -> some View {
         let font = Font.system(size: 13.5)
@@ -526,12 +525,14 @@ public struct IslandView: View {
             case .none:
                 EmptyView()
             case .transcript(let stable, let unstable):
-                (Text(stable) + Text(unstable).foregroundStyle(Color.white.opacity(dim)))
-                    .font(font).lineLimit(2)
+                transcript {
+                    (Text(stable) + Text(unstable).foregroundStyle(HUDColors.unstable(contrast: model.increaseContrast)))
+                        .font(font)
+                }
             case .polishing(let text):
-                IslandShimmer(text: text, animated: !model.reduceMotion, phase: model.shimmerPhase, font: font)
+                transcript { IslandShimmer(text: text, animated: !model.reduceMotion, phase: model.shimmerPhase, font: font) }
             case .diff(let segments, let fade):
-                DiffText(segments: segments, fade: fade, contrast: model.increaseContrast, font: font, lineLimit: 2)
+                transcript { DiffText(segments: segments, fade: fade, contrast: model.increaseContrast, font: font) }
             case .message(let text):
                 Text(text).font(font).lineLimit(p.chips.isEmpty ? 2 : 1)
                     .foregroundStyle(p.isError ? Color.chirp.record : Color.white)
@@ -542,7 +543,7 @@ public struct IslandView: View {
                 }
             }
         }
-        .transition(.opacity)
+        .transition(.identity)
     }
 }
 
@@ -597,7 +598,7 @@ private struct IslandShimmer: View {
         }
     }
 
-    private var label: some View { Text(text).font(font).lineLimit(2).foregroundStyle(Color.white.opacity(0.75)) }
+    private var label: some View { Text(text).font(font).foregroundStyle(Color.white) }
 
     @ViewBuilder private func sweep(at position: Double?) -> some View {
         if let position {
