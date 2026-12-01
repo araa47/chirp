@@ -12,7 +12,7 @@ from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
-from .config import Settings, load_token
+from .config import PRECISIONS, Settings, load_token
 from .devices import DeviceStore
 from .retention import Retention
 
@@ -193,7 +193,10 @@ def parser():
             help=f"Parakeet ONNX {kind}-op threads: 0=automatic; omitted=use config/default",
         )
     result.add_argument(
-        "--precision", choices=["float32", "float16", "bfloat16"], default="float32"
+        "--precision",
+        choices=PRECISIONS,
+        default=None,
+        help="MLX Parakeet weights (default float16; omitted=use config/default)",
     )
     result.add_argument("--streaming", choices=["incremental", "rolling"], default="rolling")
     result.add_argument("--finalization", choices=["full", "segments"], default="full")
@@ -330,7 +333,8 @@ def main():
             settings.model_dir = args.model_dir
         if args.sensevoice_num_threads is not None:
             settings.sensevoice_num_threads = args.sensevoice_num_threads
-        settings.precision = args.precision
+        if args.precision is not None:
+            settings.precision = args.precision
         settings.streaming = args.streaming
         settings.finalization = args.finalization
         settings.onnx = replace(

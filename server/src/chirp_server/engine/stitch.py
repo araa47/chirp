@@ -40,3 +40,37 @@ def join_at_seam(committed: str, suffix: str) -> str:
     if mark and left and not TRAILING.match(left[-1]):
         left += mark.group()
     return " ".join(part for part in (left, rest) if part)
+
+
+def timed_words(tokens, timestamps, offset=0.0):
+    """onnx-asr's timestamped pieces grouped into (start seconds, word); a piece that begins
+    with a space starts a word, as in the library's own text."""
+    words, boundary = [], True
+    for piece, start in zip(tokens, timestamps, strict=True):
+        text = piece.strip()
+        if text and (boundary or piece[0].isspace()):
+            words.append([start + offset, text])
+        elif text:
+            words[-1][1] += text
+        boundary = not text or piece[-1].isspace()
+    return [(start, word) for start, word in words]
+
+
+def merge_windows(kept, window, overlap_start, overlap_end):
+    """Join two overlapping windows' timed words at the widest gap inside the overlap.
+
+    Text stitching could not find a seam when the windows decoded the overlap differently,
+    and then repeated or dropped whole sentences. Times agree between the windows to within a
+    frame or two, so a cut at a pause (the widest gap between word starts, away from the
+    window edges, where context is thinnest) keeps each word once.
+    """
+    if not kept or not window:
+        return kept + window
+    low, high = overlap_start + 0.5, overlap_end - 0.5
+    gaps = [
+        (after[0] - before[0], (before[0] + after[0]) / 2)
+        for before, after in zip(window, window[1:], strict=False)
+        if low <= before[0] and after[0] <= high
+    ]
+    cut = max(gaps)[1] if gaps else (overlap_start + overlap_end) / 2
+    return [word for word in kept if word[0] < cut] + [word for word in window if word[0] >= cut]

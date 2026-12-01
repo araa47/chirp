@@ -8,10 +8,12 @@ from chirp_server.config import OnnxConfig
 
 from .mlx import RollingStream
 from .models import model_root
-from .stitch import stitch_transcript
+from .stitch import merge_windows, timed_words
 
 log = logging.getLogger("chirp")
 CPU = "CPUExecutionProvider"
+# Final decodes above 30 s: 30 s windows every 25 s, joined in the 5 s overlap.
+WINDOW, STEP = 30 * 16000, 25 * 16000
 ACCELERATORS = {"cuda": "CUDAExecutionProvider", "directml": "DmlExecutionProvider"}
 
 
@@ -105,13 +107,18 @@ class ParakeetONNX:
 
         if len(pcm) < 1600 or silent(pcm):
             return ""
-        text = ""
-        for start in range(0, len(pcm), 25 * 16000):
-            tail = self.model.recognize(pcm[start : start + 30 * 16000], sample_rate=16000)
-            text = (stitch_transcript(text, tail) or f"{text} {tail}").strip() if text else tail
-            if start + 30 * 16000 >= len(pcm):
+        if len(pcm) <= WINDOW:
+            return self.model.recognize(pcm, sample_rate=16000)
+        timed = self.model.with_timestamps()
+        words = []
+        for start in range(0, len(pcm), STEP):
+            result = timed.recognize(pcm[start : start + WINDOW], sample_rate=16000)
+            seconds = start / 16000
+            window = timed_words(result.tokens or [], result.timestamps or [], seconds)
+            words = merge_windows(words, window, seconds, (start - STEP + WINDOW) / 16000)
+            if start + WINDOW >= len(pcm):
                 break
-        return text
+        return " ".join(word for _, word in words)
 
     def open_stream(self):
         return RollingStream(self)
