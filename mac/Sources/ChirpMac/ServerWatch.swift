@@ -18,21 +18,37 @@ final class ServerWatch {
     private var updateFailed = false
     private var lastHealth: Health?
     private var lastProcess: ServerProcess?
+    private var lastProgram: String?
     /// The server this app was built with; nil for a build outside an app bundle.
     private let bundle = BundledServer.locate(resources: Bundle.main.resourceURL)
 
+    /// Called on every controller change, so it stays cheap unless something is worth showing: a server that is older than
+    /// the app, or Chirp's own install running a different build from the one this app carries. Nothing is probed for a
+    /// dev checkout or any other server unless it is out of date.
     func update(health: Health?) async {
         let config = settings.serverConfig()
         let old = (notice, message)
-        if !ServerRequirement.current.isOutdated(health) {
-            notice = nil
+        let home = NSHomeDirectory()
+        let outdated = ServerRequirement.current.isOutdated(health)
+        let candidate = !outdated && config.isLoopback && ServerUpdate.commitDiffers(health: health, bundle: bundle)
+        if outdated || candidate {
+            let port = config.baseURL.port ?? 7821
+            let source = health?.source
+            let loopback = config.isLoopback
+            let (process, program) = await Task.detached { () -> (ServerProcess?, String?) in
+                let program = Self.agentProgram(home: home)
+                // lsof, launchctl and ps only for a server that may be Chirp's own install.
+                guard outdated || ServerUpdate.runsInstalledCopy(source: source, program: program, home: home) else { return (nil, program) }
+                return (loopback ? Self.probe(port: port) : nil, program)
+            }.value
+            lastProcess = process
+            lastProgram = program
+        }
+        lastHealth = health
+        remakeNotice()
+        if notice == nil {
             updateFailed = false
             if !working { message = nil }
-        } else {
-            let port = config.baseURL.port ?? 7821
-            lastProcess = config.isLoopback ? await Task.detached { Self.probe(port: port) }.value : nil
-            lastHealth = health
-            remakeNotice()
         }
         if old.0 != notice || old.1 != message { onChange?() }
     }
@@ -40,7 +56,7 @@ final class ServerWatch {
     private func remakeNotice() {
         let config = settings.serverConfig()
         notice = ServerNotice.make(health: lastHealth, process: lastProcess, local: config.isLoopback, host: config.host,
-                                   bundle: bundle, updateFailed: updateFailed)
+                                   bundle: bundle, updateFailed: updateFailed, agentProgram: lastProgram)
     }
 
     /// Runs the fix behind the button: update the managed server from the app, restart it, or replace the other one

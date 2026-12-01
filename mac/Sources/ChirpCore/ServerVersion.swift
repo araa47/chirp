@@ -89,8 +89,15 @@ public enum ServerFix: Equatable, Sendable {
 
 /// One message for every place the server's age shows up: the menu, Settings → Server and the Notes banner.
 public struct ServerNotice: Equatable, Sendable {
+    /// `outdated`: the server lacks an API level or capability the app needs. `updateAvailable`: it works with this app, but
+    /// the app carries a different build of Chirp's own install, which a click can update.
+    public enum Kind: Equatable, Sendable { case outdated, updateAvailable }
+
     public var message: String
     public var fix: ServerFix?
+    public var kind: Kind = .outdated
+
+    public var statusText: String { kind == .outdated ? Self.statusText : Self.updateAvailableStatusText }
 
     /// "Oct 19", "~/…/chirp": where it came from, for the sentence.
     public static func origin(startedAt: Date?, source: String?, timeZone: TimeZone = .current) -> String? {
@@ -121,11 +128,18 @@ public struct ServerNotice: Equatable, Sendable {
     ///   - bundle: the server this app carries; with Chirp's own LaunchAgent it replaces Restart by Update Server, because
     ///     a restart would only reload the same old code.
     ///   - updateFailed: the last Update Server failed, so the button says Retry.
+    ///   - agentProgram: `ProgramArguments[0]` of the `dev.chirp.server` plist; with the process it tells Chirp's own
+    ///     install, the only one that is offered an update on a build mismatch alone.
     public static func make(health: Health?, process: ServerProcess?, local: Bool, host: String,
                             requirement: ServerRequirement = .current, bundle: BundledServer? = nil, updateFailed: Bool = false,
-                            now: Date = Date(), home: String = NSHomeDirectory(),
+                            agentProgram: String? = nil, now: Date = Date(), home: String = NSHomeDirectory(),
                             uid: UInt32 = getuid(), timeZone: TimeZone = .current) -> ServerNotice? {
-        guard let health, requirement.isOutdated(health) else { return nil }
+        guard let health, requirement.isOutdated(health) else {
+            guard local, ServerUpdate.isUpdateAvailable(health: health, process: process, agentProgram: agentProgram, bundle: bundle, home: home),
+                  let bundled = bundle?.commit else { return nil }
+            return ServerNotice(message: ServerUpdate.updateAvailableMessage(running: health?.commit, bundled: bundled),
+                                fix: updateFailed ? .retryUpdate : .update, kind: .updateAvailable)
+        }
         guard local else {
             return ServerNotice(message: "The Chirp server at \(host) is out of date. Update and restart chirp-server there.", fix: nil)
         }
@@ -145,4 +159,6 @@ public struct ServerNotice: Equatable, Sendable {
 
     /// The server's state for the menu and the Settings status row.
     public static let statusText = "Out of date"
+    /// The same for a server that works but can be updated from the app.
+    public static let updateAvailableStatusText = "Update available"
 }

@@ -232,7 +232,7 @@ public enum MenuContent {
             return m.healthError == nil ? ("Checking server…", .warning) : ("Server unreachable", .error)
         }
         if h.ready == false { return ("Loading model…", .warning) }
-        if m.serverNotice != nil { return ("Server out of date", .warning) }
+        if m.serverNotice?.kind == .outdated { return ("Server out of date", .warning) }
         if m.debugRetention { return (debugRetention, .error) }
         if !m.hotkeyRegistered {
             // A tap-matched shortcut (⌥ on its own) fails only without Accessibility; a Carbon one, when another app owns it.
@@ -463,13 +463,14 @@ public enum MenuContent {
             let line = message.split(separator: "\n").first.map(String.init) ?? message
             rows.append(MenuEntry(title: line.count > 70 ? String(line.prefix(69)) + "…" : line, tone: .error))
         }
-        rows.append(MenuEntry(title: fix.buttonTitle, action: .fixServer))
+        rows.append(MenuEntry(title: fix.buttonTitle, value: m.serverNotice?.kind == .updateAvailable ? ServerNotice.updateAvailableStatusText : nil,
+                              action: .fixServer))
         return rows
     }
 
     /// The server's state in words and tone, for the Settings window.
     public static func serverStatus(health: Health?, healthError: String?, notice: ServerNotice? = nil) -> (text: String, tone: MenuEntry.Tone) {
-        if notice != nil { return (ServerNotice.statusText, .warning) }
+        if let notice { return (notice.statusText, .warning) }
         switch health {
         case nil: return healthError == nil ? ("Checking…", .warning) : ("Unreachable", .error)
         case let h? where h.ready == false: return ("Loading model…", .warning)
