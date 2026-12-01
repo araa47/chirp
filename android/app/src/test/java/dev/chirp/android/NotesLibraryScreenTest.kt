@@ -374,6 +374,8 @@ class NotesLibraryScreenTest {
     @Test fun `connection and Dictate actions and the dismissible setup card are reachable`() {
         setup.mic = false
         show()
+        // Connection sits in the More overflow, keeping the header bar to the title.
+        compose.onNodeWithContentDescription("Library options").performClick()
         compose.onNodeWithContentDescription("Connection: Computer. Open connection settings").performClick()
         assertEquals(1, connections)
         // Scratchpad sits under More, as the board's compact overflow.
@@ -385,6 +387,38 @@ class NotesLibraryScreenTest {
         compose.onNodeWithContentDescription("Dismiss setup").performClick()
         compose.onNodeWithText("Next: allow the microphone").assertDoesNotExist()
         assertTrue(SettingsStore(context).tryItDismissed)
+    }
+
+    /**
+     * The blocker the board review caught: with the cards gone the row must still paint its own opaque Home surface,
+     * or the swipe-delete layer (red and a trash glyph) shows through every idle row. Sampled per pixel in both themes.
+     */
+    @Test fun `idle rows keep their quiet opaque Home surface in light and dark`() {
+        note("Garden plans", "- Buy seeds\n- [ ] One thing to get", duration = 732.0, audio = true)
+        show()
+        for (night in listOf(false, true)) {
+            compose.runOnIdle { dark.value = night }
+            compose.waitUntil(5000) { compose.onAllNodes(hasText("Garden plans")).fetchSemanticsNodes().isNotEmpty() }
+            // A saved row shows title, one preview line and the time — routine facts ride in the row's accessibility text.
+            compose.onNode(hasStateDescription("12 min · ☐ 1 open · Kept audio")).assertExists()
+            val bitmap = compose.onNodeWithTag("note-library-row").captureToImage().asAndroidBitmap()
+            val surface = if (night) 0x191B1AL else 0xFDFDFBL
+            val red = if (night) 0x5C1D1DL else 0xFFDAD5L
+            var onSurface = 0
+            var samples = 0
+            for (y in 0 until bitmap.height step 2) for (x in 0 until bitmap.width step 2) {
+                val pixel = bitmap.getPixel(x, y).toLong() and 0xFFFFFF
+                val fromRed = maxOf(kotlin.math.abs((pixel shr 16 and 255) - (red shr 16 and 255)),
+                    kotlin.math.abs((pixel shr 8 and 255) - (red shr 8 and 255)), kotlin.math.abs((pixel and 255) - (red and 255)))
+                assertTrue("swipe delete red leaked into an idle ${if (night) "dark" else "light"} row at $x,$y (${pixel.toString(16)})",
+                    fromRed > 16)
+                samples++
+                val fromSurface = maxOf(kotlin.math.abs((pixel shr 16 and 255) - (surface shr 16 and 255)),
+                    kotlin.math.abs((pixel shr 8 and 255) - (surface shr 8 and 255)), kotlin.math.abs((pixel and 255) - (surface and 255)))
+                if (fromSurface <= 8) onSurface++
+            }
+            assertTrue("the ${if (night) "dark" else "light"} row is not on Home's surface", onSurface > samples / 3)
+        }
     }
 
     @Test fun `More reveals the search field focused and Back clears the query then the field`() {

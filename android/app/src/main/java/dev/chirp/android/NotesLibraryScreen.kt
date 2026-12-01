@@ -300,8 +300,6 @@ internal fun NotesLibraryScreen(
                                     else IconButton({ delete(selection) }, enabled = selection.isNotEmpty()) { Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.notes_library_delete_selected)) }
                                 } else if (!trash) {
                                     val optionsLabel = stringResource(R.string.notes_library_options)
-                                    // The connection chip leads the bar, as on iOS; the library's actions sit in More.
-                                    ConnectionChip(state, connection)
                                     Box {
                                         // The board's compact More: a quiet bordered pill at the header's trailing edge.
                                         // The accessible name keeps the library's established label for scripts and TalkBack.
@@ -313,6 +311,9 @@ internal fun NotesLibraryScreen(
                                             Text(stringResource(R.string.notes_library_more), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1)
                                         }
                                         DropdownMenu(menu, { menu = false }) {
+                                            // The connection status moves off the bar into the overflow; its accessible name
+                                            // keeps the library's established label for scripts and TalkBack.
+                                            ConnectionMenuItem(state, connection)
                                             // While a note holds the microphone, the primary action opens it; a new recording stays deliberate, behind its confirmation.
                                             if (recording) DropdownMenuItem({ Column { Text(stringResource(R.string.notes_library_record_new)); Text(stringResource(R.string.notes_library_record_new_detail),
                                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
@@ -462,18 +463,17 @@ internal fun NotesLibraryScreen(
     }
 }
 
+/** The connection status, leading the More menu as on the board: a plain row with the status dot, opening connection settings. */
 @Composable
-private fun ConnectionChip(state: SetupState?, click: () -> Unit) {
+private fun ConnectionMenuItem(state: SetupState?, click: () -> Unit) {
     val home = LocalHomePalette.current
     val status = dev.chirp.android.shell.notesConnectionStatus(state?.paired == true, state?.reachable, state?.tailscaleOff == true, SettingsStore(LocalContext.current).phoneFallback)
     val label = stringResource(status.label)
     val color = if (status.connected) LocalChirpRoles.current.lily else home.muted
     val description = stringResource(R.string.notes_library_connection, label)
-    TextButton(click, Modifier.padding(start = 4.dp).heightIn(min = 48.dp).semantics { contentDescription = description },
-        contentPadding = PaddingValues(horizontal = 8.dp), colors = ButtonDefaults.textButtonColors(contentColor = color)) {
-        Box(Modifier.size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(color))
-        Text(label, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.titleSmall)
-    }
+    DropdownMenuItem({ Text(label, style = MaterialTheme.typography.titleSmall) }, click,
+        leadingIcon = { Box(Modifier.size(10.dp).clip(androidx.compose.foundation.shape.CircleShape).background(color)) },
+        modifier = Modifier.semantics { contentDescription = description })
 }
 
 @Composable
@@ -549,8 +549,12 @@ private fun RecordingNoteCard(model: NotesModel, click: () -> Unit) {
 
 /**
  * A flat row over a subtle rule, as on the board: a semibold title, one muted ellipsized preview line when there is content,
- * a trailing localized clock time (tabular digits, moved under the title at accessibility sizes), then the quiet facts line.
- * Swipe-to-delete, long-press selection and the custom accessibility actions keep their wiring.
+ * a trailing localized clock time (tabular digits, moved under the title at accessibility sizes). The row paints its own
+ * opaque Home surface so the swipe-delete layer stays hidden until a swipe actually pulls it into view, and that affordance
+ * only speaks while it is being revealed — the row itself carries the named delete action. Routine facts (duration, open
+ * to-dos, kept audio) ride in the row's accessibility text rather than on screen; only exceptional states show: the days
+ * left in Recently Deleted, a recovered note, a retranscribe in flight. Swipe-to-delete, long-press selection and the
+ * custom accessibility actions keep their wiring.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -566,14 +570,26 @@ private fun NoteLibraryRow(entry: NotesIndexEntry, query: String, snippet: Strin
     val large = LocalDensity.current.fontScale >= 1.5f
     val rowContext = LocalContext.current
     val time = remember(entry.updatedAt) { noteClock(rowContext, entry.updatedAt) }
+    // The quiet facts the detail and accessibility carry, so the saved row stays title, preview and time.
+    val quietFacts = buildList {
+        if (!trash && entry.duration >= 1) add(notesDuration(entry.duration))
+        if (!trash && entry.openTodos > 0) add(pluralStringResource(R.plurals.notes_library_open_tasks, entry.openTodos, entry.openTodos))
+        if (!trash && entry.audioBytes > 0) add(stringResource(R.string.notes_library_kept_audio))
+    }.joinToString(" · ")
     Column(Modifier.fillMaxWidth()) {
         SwipeToDismissBox(swipe, onDismiss = { delete() }, enableDismissFromStartToEnd = false, enableDismissFromEndToStart = !trash && !selecting,
-            backgroundContent = { Box(Modifier.fillMaxSize().background(scheme.errorContainer).padding(end = 20.dp), Alignment.CenterEnd) {
-                Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.notes_library_delete_note), tint = scheme.onErrorContainer)
-            } }) {
-            Row(Modifier.fillMaxWidth().testTag("note-library-row").combinedClickable(onClick = click, onLongClick = longClick)
+            backgroundContent = {
+                val deleteNote = stringResource(R.string.notes_library_delete_note)
+                // The delete affordance speaks only while a swipe is actually pulling it into view.
+                val revealing = swipe.targetValue != SwipeToDismissBoxValue.Settled
+                Box(Modifier.fillMaxSize().background(scheme.errorContainer).padding(end = 20.dp), Alignment.CenterEnd) {
+                    Icon(painterResource(R.drawable.ic_delete), if (revealing) deleteNote else null, tint = scheme.onErrorContainer)
+                }
+            }) {
+            Row(Modifier.fillMaxWidth().background(home.surface).testTag("note-library-row").combinedClickable(onClick = click, onLongClick = longClick)
                 .semantics(mergeDescendants = true) {
                     if (selecting) { role = Role.Checkbox; stateDescription = selectedState }
+                    else if (quietFacts.isNotEmpty()) stateDescription = quietFacts
                     customActions = if (trash) listOf(CustomAccessibilityAction(restoreLabel) { restore(); true }) else listOf(CustomAccessibilityAction(deleteLabel) { delete(); true }, CustomAccessibilityAction(selectLabel) { longClick(); true })
                 }.padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -589,21 +605,14 @@ private fun NoteLibraryRow(entry: NotesIndexEntry, query: String, snippet: Strin
                         Text(time, style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"), color = home.muted, maxLines = 1)
                     }
                     if (snippet.isNotBlank()) Text(highlightedNote(snippet, query), style = MaterialTheme.typography.bodyMedium, color = home.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    // "3 min · ☐ 2 open", then Recovered and the kept-audio mark: iOS's footnote meta line.
-                    val meta = MaterialTheme.typography.bodySmall
-                    val facts = buildList {
-                        if (trash) age?.let { add(it) }
-                        if (large && !trash) add(time)
-                        if (!trash && entry.duration >= 1) add(notesDuration(entry.duration))
-                        if (!trash && entry.openTodos > 0) add(pluralStringResource(R.plurals.notes_library_open_tasks, entry.openTodos, entry.openTodos))
-                    }
+                    if (large && !trash) Text(time, style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"), color = home.muted, maxLines = 1)
+                    // Only exceptional states show on the row: days left in Recently Deleted, a recovered note, a retranscribe in flight.
                     val retranscribing = !trash && RetranscribeGate.progress?.noteId == entry.id
-                    if (facts.isNotEmpty() || entry.recovered || retranscribing || (!trash && entry.audioBytes > 0))
+                    if (trash && age != null || entry.recovered || retranscribing)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                            if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = meta, color = home.muted)
-                            if (entry.recovered) Text(stringResource(R.string.notes_library_recovered), style = meta, color = LocalChirpRoles.current.moon)
+                            if (trash) age?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = home.muted) }
+                            if (entry.recovered) Text(stringResource(R.string.notes_library_recovered), style = MaterialTheme.typography.bodySmall, color = LocalChirpRoles.current.moon)
                             if (retranscribing) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                            else if (!trash && entry.audioBytes > 0) Icon(painterResource(R.drawable.ic_waveform), stringResource(R.string.notes_library_kept_audio), Modifier.size(14.dp), tint = home.muted)
                         }
                 }
                 if (trash && !selecting) FilledTonalButton(restore, Modifier.padding(start = 12.dp),
