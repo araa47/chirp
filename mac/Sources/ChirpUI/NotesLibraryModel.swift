@@ -98,7 +98,7 @@ public enum NotesLibraryText {
             let ago = daysAgo(entry.updatedAt)
             let title: String
             switch ago {
-            case ...0: title = "Today"
+            case 0: title = "Today"
             case 1: title = "Yesterday"
             case 2...7: title = "Previous 7 Days"
             case 8...30: title = "Previous 30 Days"
@@ -474,7 +474,9 @@ public final class NotesLibraryModel {
     /// the detail shows.
     public func pendingEntry(for model: NotesModel) -> NotesLibraryEntry? {
         let d = model.document
-        guard selection == .note(d.id), entry(d.id) == nil, !(model.isBlank && isEmpty) else { return nil }
+        guard selection == .note(d.id), entry(d.id) == nil else { return nil }
+        // The editor sidebar keeps its selected blank draft. Home lists it once it contains a note.
+        if model.isBlank && (destination == .home || isEmpty) { return nil }
         return NotesLibraryEntry(id: d.id, title: model.displayTitle, snippet: d.snippet(), openTodos: d.openTodoCount(),
                                  createdAt: d.createdAt, updatedAt: d.updatedAt, duration: model.elapsed)
     }

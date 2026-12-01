@@ -96,6 +96,20 @@ import Testing
 
     // MARK: destinations
 
+    @Test func homeOmitsTheBlankRecorderDocumentButIncludesAnUnsavedDraft() {
+        let library = NotesLibraryModel()
+        let model = NotesModel()
+        library.notes = [entry(Date(), "Previously saved note")]
+        library.selection = .note(model.document.id)
+        library.show(.home)
+        #expect(library.pendingEntry(for: model) == nil)
+        library.show(.editor)
+        #expect(library.pendingEntry(for: model)?.id == model.document.id)
+        library.show(.home)
+        model.document.rename("Draft in progress")
+        #expect(library.pendingEntry(for: model)?.id == model.document.id)
+    }
+
     @Test func aRowOpensTheNoteInTheEditorAndTheWindowOpensOnTheEditorOnlyWhenAsked() {
         let library = NotesLibraryModel()
         var seen: [NotesDestination] = [], selected: [NotesSidebarItem?] = []
