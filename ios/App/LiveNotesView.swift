@@ -620,7 +620,7 @@ private struct EditedChip: View {
             Button("Undo") { notes.undoVoiceEdit() }.font(.footnote.weight(.semibold))
                 .accessibilityLabel("Undo the spoken edit")
                 .accessibilityIdentifier("chirp.notes.voiceEdit.undo")
-        }.padding(.horizontal, 12).padding(.vertical, 8).background(Color.chirp.surfaceRaised, in: Capsule())
+        }.padding(.horizontal, 12).padding(.vertical, 8).background(Color.chirp.moonFill.opacity(0.15), in: Capsule())
         .onTapGesture(perform: notes.dismissVoiceEdit)
         .accessibilityElement(children: .contain).accessibilityIdentifier("chirp.notes.voiceEdit.chip")
         .task(id: notes.voiceEdit) {

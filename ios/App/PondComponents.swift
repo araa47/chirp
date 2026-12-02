@@ -9,6 +9,17 @@ import UIKit
 
 // MARK: - Buttons and chips
 
+/// Buttons are pills (min 50 pt full-width, 44 compact, 38 with `controlSize(.small)`) that press to 0.97 with a spring
+/// (a plain fade under Reduce Motion). At most one filled ink button per card or screen.
+private struct PondPress: ViewModifier {
+    let pressed: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content.scaleEffect(pressed && !reduceMotion ? 0.97 : 1)
+            .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.5, bounce: 0.25), value: pressed)
+    }
+}
+
 /// The one ink primary action on a screen: a filled capsule (full-width by default) that wraps at large text sizes.
 /// `fill`/`ink` default to the tint and its on-colour; Stop and destructive confirmations pass `record`/`onRecord`.
 struct PondPrimaryButtonStyle: ButtonStyle {
@@ -16,43 +27,65 @@ struct PondPrimaryButtonStyle: ButtonStyle {
     var ink: Color = Color.chirp.onKoi
     var fullWidth = true
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.controlSize) private var size
     func makeBody(configuration: Configuration) -> some View {
+        let small = size == .small || size == .mini
         configuration.label
-            .font(.body.weight(.semibold)).multilineTextAlignment(.center)
+            .font((small ? Font.subheadline : .callout).weight(.semibold)).multilineTextAlignment(.center)
             .foregroundStyle(ink)
-            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: fullWidth ? 50 : 44)
+            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: small ? 38 : fullWidth ? 50 : 44)
             .padding(.horizontal, ChirpSpacing.s16).padding(.vertical, ChirpSpacing.s4)
             .background(fill.opacity(enabled ? 1 : 0.4), in: Capsule())
             .opacity(configuration.isPressed ? 0.85 : 1)
             .contentShape(Capsule())
+            .modifier(PondPress(pressed: configuration.isPressed))
     }
 }
 
-/// A tonal capsule for secondary actions that still matter (Start keyboard session, a setup fix): koiContainer
-/// in light; in dark a raised pond surface with koi text, as on Mac and Android (the dark koiContainer reads muddy).
+/// A secondary pill: an `inkWash` fill with ink text (a danger one has `record` text). Used for actions that still
+/// matter but are not the one primary (Start keyboard session, a setup fix, Connect).
 struct PondTonalButtonStyle: ButtonStyle {
+    var ink: Color = Color.chirp.ink
     @Environment(\.isEnabled) private var enabled
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.controlSize) private var size
     func makeBody(configuration: Configuration) -> some View {
+        let small = size == .small || size == .mini
         configuration.label
-            .font(.body.weight(.semibold)).multilineTextAlignment(.center)
-            .foregroundStyle(scheme == .dark ? Color.chirp.koi : Color.chirp.onKoiContainer)
-            .frame(minHeight: 44).padding(.horizontal, ChirpSpacing.s16).padding(.vertical, ChirpSpacing.s4)
-            .background(scheme == .dark ? Color.chirp.surfaceRaised : Color.chirp.koiContainer, in: Capsule())
+            .font((small ? Font.subheadline : .callout).weight(.semibold)).multilineTextAlignment(.center)
+            .foregroundStyle(ink)
+            .frame(minHeight: small ? 38 : 44).padding(.horizontal, ChirpSpacing.s16).padding(.vertical, ChirpSpacing.s4)
+            .background(Color.chirp.inkWash, in: Capsule())
             .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
             .contentShape(Capsule())
+            .modifier(PondPress(pressed: configuration.isPressed))
     }
 }
 
-/// A capsule chip (result actions, quick choices): surfaceRaised fill, at least 44 pt tall.
+/// A ghost button: ink text, no fill, with the same hit target as the pills.
+struct PondGhostButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.controlSize) private var size
+    func makeBody(configuration: Configuration) -> some View {
+        let small = size == .small || size == .mini
+        configuration.label
+            .font((small ? Font.subheadline : .callout).weight(.semibold)).multilineTextAlignment(.center)
+            .foregroundStyle(Color.chirp.ink)
+            .frame(minHeight: small ? 38 : 44).padding(.horizontal, ChirpSpacing.s12)
+            .opacity(enabled ? (configuration.isPressed ? 0.6 : 1) : 0.45)
+            .contentShape(Capsule())
+            .modifier(PondPress(pressed: configuration.isPressed))
+    }
+}
+
+/// A capsule chip (result actions, quick choices): `inkWash` fill, at least 44 pt tall.
 struct CapsuleChipStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.subheadline.weight(.medium)).labelStyle(.titleAndIcon).symbolRenderingMode(.hierarchical)
-            .foregroundStyle(Color.chirp.ink)
+            .font(.footnote.weight(.medium)).labelStyle(.titleAndIcon).symbolRenderingMode(.hierarchical)
+            .foregroundStyle(Color.chirp.body)
             .frame(minHeight: 44).padding(.horizontal, ChirpSpacing.s16)
-            .background(Color.chirp.surfaceRaised, in: Capsule())
+            .background(Color.chirp.inkWash, in: Capsule())
             .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.45)
             .contentShape(Capsule())
     }
@@ -67,7 +100,12 @@ extension ButtonStyle where Self == PondPrimaryButtonStyle {
         .init(fill: Color.chirp.record, ink: Color.chirp.onRecord, fullWidth: fullWidth)
     }
 }
-extension ButtonStyle where Self == PondTonalButtonStyle { static var pondTonal: PondTonalButtonStyle { .init() } }
+extension ButtonStyle where Self == PondTonalButtonStyle {
+    static var pondTonal: PondTonalButtonStyle { .init() }
+    /// A destructive secondary: `inkWash` with `record` text.
+    static var pondDanger: PondTonalButtonStyle { .init(ink: Color.chirp.record) }
+}
+extension ButtonStyle where Self == PondGhostButtonStyle { static var pondGhost: PondGhostButtonStyle { .init() } }
 extension ButtonStyle where Self == CapsuleChipStyle { static var capsuleChip: CapsuleChipStyle { .init() } }
 
 // MARK: - Banner
@@ -94,7 +132,7 @@ struct PondBanner: View {
         .foregroundStyle(ink)
         .padding(.horizontal, ChirpSpacing.s16).padding(.vertical, ChirpSpacing.s12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(fill, in: RoundedRectangle(cornerRadius: ChirpRadius.panel, style: .continuous))
+        .background(fill, in: RoundedRectangle(cornerRadius: ChirpRadius.tile, style: .continuous))
         .accessibilityElement(children: .contain)
     }
 
@@ -135,7 +173,7 @@ struct PondBanner: View {
     /// Fill and ink. Error uses the errorContainer pair (the record family); the rest are Pond tokens.
     private var colors: (Color, Color) {
         switch kind {
-        case .info, .success: (Color.chirp.surfaceRaised, Color.chirp.ink)
+        case .info, .success: (Color.chirp.tile, Color.chirp.ink)
         case .warning: (Color.chirp.warningContainer, Color.chirp.onWarningContainer)
         case .error: (Color.chirp.errorContainer, Color.chirp.onErrorContainer)
         }
@@ -175,7 +213,7 @@ struct LearnMore<Content: View>: View {
     @State private var open = false
     var body: some View {
         Button { open = true } label: {
-            if let label { Text(label).font(.subheadline.weight(.semibold)) }
+            if let label { Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(Color.chirp.ink) }
             else { Image(systemName: "info.circle").font(.title3).symbolRenderingMode(.hierarchical) }
         }
         .frame(minWidth: 44, minHeight: 44)
@@ -202,10 +240,11 @@ struct ConnectionChip: View {
         Button(action: open) {
             HStack(spacing: 6) {
                 Circle().fill(status.connected ? Color.chirp.lily : Color.chirp.inkMuted).frame(width: 8, height: 8)
-                Text(status.label).font(.subheadline.weight(.medium))
-                    .foregroundStyle(status.connected ? Color.chirp.lily : Color.chirp.inkMuted)
+                Text(status.label).font(.footnote.weight(.semibold)).foregroundStyle(Color.chirp.ink)
             }
-            .padding(.horizontal, 4).frame(minHeight: 44)
+            .padding(.horizontal, ChirpSpacing.s12).frame(minHeight: 32)
+            .background(Color.chirp.inkWash, in: Capsule())
+            .frame(minHeight: 44).contentShape(Capsule())
         }
         .accessibilityLabel("Connection: \(status.label). Open connection settings")
         .accessibilityIdentifier("chirp.connection.chip")
@@ -277,8 +316,8 @@ struct SetupCard: View {
                     .accessibilityLabel("Dismiss setup")
             }
             .padding(ChirpSpacing.s16)
-            .background(Color.chirp.surface, in: RoundedRectangle(cornerRadius: ChirpRadius.panel, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: ChirpRadius.panel, style: .continuous).strokeBorder(Color.chirp.surfaceRaised))
+            .background(Color.chirp.surface, in: RoundedRectangle(cornerRadius: ChirpRadius.card, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: ChirpRadius.card, style: .continuous).strokeBorder(Color.chirp.border))
             .accessibilityElement(children: .contain).accessibilityIdentifier("chirp.setup")
         }
     }
