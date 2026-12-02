@@ -59,6 +59,7 @@
   ],
   "ChirpIOSTests": [
     "Tests/CaptureSinkTests.swift",
+    "Tests/ChoiceChipsTests.swift",
     "Tests/DictationParityTests.swift",
     "Tests/KeyboardTypingTests.swift",
     "Tests/LiveNotesControllerTests.swift",

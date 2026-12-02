@@ -1,39 +1,90 @@
 import ChirpIOSCore
 import SwiftUI
 
-// The Settings rows (#194), a port of Android's `ui/ChirpComponents.kt`: rows in one rounded
-// `surface` container with 2 pt gaps (the Android 16 / Gboard settings layout), each showing one
-// line plus an optional one-line summary, with the paragraph behind an ⓘ InfoSheet. Rows are at least
-// 44 pt (56 with a summary) and grow with Dynamic Type.
+// The Settings rows (#194, restyled in #404): a grouped inset list as on Apple's own Settings. A group is an
+// eyebrow label, one `surface` card (radius 18) with hairline dividers between its rows, and an optional caption.
+// Each row shows one line plus an optional one-line summary, with the paragraph behind an ⓘ InfoSheet. Rows are at
+// least 44 pt (56 with a summary) and grow with Dynamic Type.
 
-/// A group's rows: an optional header above one rounded container with 2 pt gaps between the rows.
+private struct InSettingsGroupKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    /// True inside a `SettingsGroup`: rows and items draw no fill or corner of their own, the group's card does.
+    var inSettingsGroup: Bool {
+        get { self[InSettingsGroupKey.self] }
+        set { self[InSettingsGroupKey.self] = newValue }
+    }
+}
+
+/// The eyebrow above a group: 12 pt semibold, uppercase, tracked, muted.
+struct SettingsEyebrow: View {
+    let text: String
+    var body: some View {
+        Text(text).font(.caption.weight(.semibold)).textCase(.uppercase).kerning(0.24)
+            .foregroundStyle(Color.chirp.inkMuted)
+            .padding(.leading, 6).accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// The caption under a group or a page's lead text: footnote, muted, 6 pt in from the card's edge.
+struct SettingsCaption: View {
+    let text: String
+    var body: some View {
+        Text(text).font(.footnote).foregroundStyle(Color.chirp.inkMuted)
+            .padding(.horizontal, 6).frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// A group: an optional eyebrow, one rounded `surface` card whose rows are separated by hairlines, and an optional
+/// caption. Light cards carry the reference's two near-invisible shadows; dark cards sit on black with no shadow.
 struct SettingsGroup<Content: View>: View {
     var title: String?
+    var caption: String?
     @ViewBuilder var content: Content
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var displayScale
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: ChirpRadius.card, style: .continuous)
         VStack(alignment: .leading, spacing: ChirpSpacing.s8) {
-            if let title {
-                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.chirp.koi)
-                    .padding(.leading, ChirpSpacing.s8).accessibilityAddTraits(.isHeader)
+            if let title { SettingsEyebrow(text: title) }
+            Group(subviews: content) { rows in
+                VStack(spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        if index > 0 {
+                            Rectangle().fill(Color.chirp.border).frame(height: 1 / displayScale)
+                                .padding(.leading, ChirpSpacing.s16).accessibilityHidden(true)
+                        }
+                        row
+                    }
+                }
             }
-            VStack(spacing: 2) { content }
-                .clipShape(RoundedRectangle(cornerRadius: ChirpRadius.panel, style: .continuous))
+            .environment(\.inSettingsGroup, true)
+            .clipShape(shape)
+            .background {
+                shape.fill(Color.chirp.surface)
+                    .shadow(color: scheme == .dark ? .clear : .black.opacity(0.04), radius: 1, y: 1)
+                    .shadow(color: scheme == .dark ? .clear : .black.opacity(0.04), radius: 10, y: 6)
+            }
+            if let caption { SettingsCaption(text: caption) }
         }.fixedSize(horizontal: false, vertical: true)
     }
 }
 
 extension SettingsGroup where Content == EmptyView {
-    init(title: String? = nil) { self.init(title: title, content: { }) }
+    init(title: String? = nil, caption: String? = nil) { self.init(title: title, caption: caption, content: { }) }
 }
 
-/// Free-form content (chips, pickers, banners) on its own row container, inside a `SettingsGroup`.
+/// Free-form content (chips, pickers, banners) as one row of a `SettingsGroup`.
 struct SettingsItem<Content: View>: View {
     @ViewBuilder var content: Content
+    @Environment(\.inSettingsGroup) private var grouped
     var body: some View {
         VStack(alignment: .leading, spacing: ChirpSpacing.s8) { content }
             .padding(.horizontal, ChirpSpacing.s16).padding(.vertical, ChirpSpacing.s12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.chirp.surface, in: RoundedRectangle(cornerRadius: ChirpRadius.row, style: .continuous))
+            .background(grouped ? Color.clear : Color.chirp.surface,
+                        in: RoundedRectangle(cornerRadius: grouped ? 0 : ChirpRadius.card, style: .continuous))
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -94,17 +145,24 @@ struct RowText: View {
     }
 }
 
-/// The row container: a tile, at least 44 pt (56 with a summary), growing with Dynamic Type.
+/// The row container, at least 44 pt (56 with a summary), growing with Dynamic Type. Inside a group it is
+/// transparent (the card is the surface); alone it is its own `surface` tile. `fill` marks a selected row.
 struct RowTile<Content: View>: View {
     var hasSummary: Bool
-    var fill: Color = Color.chirp.surface
+    var fill: Color?
     @ViewBuilder var content: Content
+    @Environment(\.inSettingsGroup) private var grouped
+    init(hasSummary: Bool, fill: Color? = nil, @ViewBuilder content: () -> Content) {
+        self.hasSummary = hasSummary; self.fill = fill; self.content = content()
+    }
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: ChirpSpacing.s8) { content }
-            .padding(.horizontal, ChirpSpacing.s16).padding(.vertical, ChirpSpacing.s8)
+            .padding(.horizontal, ChirpSpacing.s16).padding(.vertical, 11)
             .frame(minHeight: hasSummary ? 56 : 44, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(fill, in: RoundedRectangle(cornerRadius: ChirpRadius.row, style: .continuous))
+            .background(fill ?? (grouped ? Color.clear : Color.chirp.surface),
+                        in: RoundedRectangle(cornerRadius: grouped ? 0 : ChirpRadius.row, style: .continuous))
+            .contentShape(Rectangle())
     }
 }
 
@@ -143,7 +201,7 @@ struct SwitchRow: View {
             }
         }
         .opacity(disabled ? 0.55 : 1)
-        .contentShape(RoundedRectangle(cornerRadius: ChirpRadius.row, style: .continuous))
+        .contentShape(Rectangle())
         .onTapGesture { if !disabled { set(!isOn) } }
     }
 
@@ -214,22 +272,79 @@ struct RowPressStyle: ButtonStyle {
 
 extension ButtonStyle where Self == RowPressStyle { static var rowPress: RowPressStyle { .init() } }
 
-/// Single-select chip row (Keep for, session length): koi container when selected, at least 44 pt tall.
-/// Writes go through `selection`'s binding, so the caller's side effect lives there.
+/// What one option of a `ChoiceChips` says to VoiceOver and tests: the same in both layouts.
+struct ChoiceChipItem<Option: Hashable> {
+    let option: Option
+    let label: String
+    let selected: Bool
+    var traits: AccessibilityTraits { selected ? [.isSelected] : [] }
+
+    /// The items for `options`, exactly one of them selected (or none when `selection` is not among the options).
+    static func items(_ options: [Option], selection: Option, label: (Option) -> String) -> [ChoiceChipItem] {
+        options.map { ChoiceChipItem(option: $0, label: label($0), selected: $0 == selection) }
+    }
+}
+
+/// Single-select choice. When every option fits on one line it is a segmented control (an `inkWash` capsule track and
+/// a `segThumb` thumb that slides with a spring); when they do not (long or localized labels, large text) it falls
+/// back to wrapping chips: the selected one inverse (`koi` fill, check mark), the rest `inkWash`. Writes go through
+/// `selection`'s binding, so the caller's side effect lives there.
 struct ChoiceChips<Option: Hashable>: View {
     let options: [Option]
     @Binding var selection: Option
     let label: (Option) -> String
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var thumb
+
+    private var items: [ChoiceChipItem<Option>] { ChoiceChipItem.items(options, selection: selection, label: label) }
+
     var body: some View {
+        if typeSize.isAccessibilitySize {
+            chips
+        } else {
+            ViewThatFits(in: .horizontal) { segmented; chips }
+        }
+    }
+
+    private func choose(_ option: Option) {
+        if reduceMotion { selection = option } else { withAnimation(.spring(duration: 0.5, bounce: 0.25)) { selection = option } }
+    }
+
+    private var segmented: some View {
+        HStack(spacing: 0) {
+            ForEach(items, id: \.option) { item in
+                Button { choose(item.option) } label: {
+                    Text(item.label).font(.footnote.weight(item.selected ? .semibold : .medium)).lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .foregroundStyle(item.selected ? Color.chirp.ink : Color.chirp.inkMuted)
+                        .padding(.horizontal, ChirpSpacing.s12).frame(maxWidth: .infinity, minHeight: 38)
+                        .background {
+                            if item.selected {
+                                Capsule().fill(Color.chirp.segThumb).matchedGeometryEffect(id: "thumb", in: thumb)
+                                    .shadow(color: .black.opacity(0.08), radius: 1, y: 1)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }.buttonStyle(.plain).accessibilityAddTraits(item.traits)
+            }
+        }
+        .padding(3).frame(minHeight: 44)
+        .background(Color.chirp.inkWash, in: Capsule())
+    }
+
+    private var chips: some View {
         FlowLayout(spacing: ChirpSpacing.s8) {
-            ForEach(options, id: \.self) { option in
-                let selected = option == selection
-                Button { selection = option } label: {
-                    Text(label(option)).font(.subheadline.weight(.medium))
-                        .foregroundStyle(selected ? Color.chirp.onKoiContainer : Color.chirp.ink)
-                        .padding(.horizontal, ChirpSpacing.s16).frame(minHeight: 44)
-                        .background(selected ? Color.chirp.koiContainer : Color.chirp.surfaceRaised, in: Capsule())
-                }.accessibilityAddTraits(selected ? [.isSelected] : [])
+            ForEach(items, id: \.option) { item in
+                Button { choose(item.option) } label: {
+                    HStack(spacing: ChirpSpacing.s4) {
+                        if item.selected { Image(systemName: "checkmark").font(.caption.weight(.bold)).accessibilityHidden(true) }
+                        Text(item.label).font(.footnote.weight(.medium))
+                    }
+                    .foregroundStyle(item.selected ? Color.chirp.onKoi : Color.chirp.body)
+                    .padding(.horizontal, ChirpSpacing.s16).frame(minHeight: 44)
+                    .background(item.selected ? Color.chirp.koi : Color.chirp.inkWash, in: Capsule())
+                }.buttonStyle(.plain).accessibilityAddTraits(item.traits)
             }
         }
     }
