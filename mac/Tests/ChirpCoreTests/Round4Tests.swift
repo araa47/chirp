@@ -176,7 +176,7 @@ import Testing
         form.recorder.start()
         form.recorder.apply(.rejected(.shiftAlone))
         #expect(form.hotkeyHelp.stringValue == HotKeyValidation.Rejection.shiftAlone.reason)
-        #expect(form.hotkeyHelp.textColor == .systemRed)
+        #expect(form.hotkeyHelp.textColor == ChirpColor.status(.error))
         form.recorder.stop()
         #expect(form.hotkeyHelp.textColor == .secondaryLabelColor)
     }

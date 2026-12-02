@@ -39,12 +39,35 @@ import Testing
             (.background, pond.background), (.surface, pond.surface), (.surfaceRaised, pond.surfaceRaised), (.ink, pond.ink),
             (.inkMuted, pond.inkMuted), (.koi, pond.koi), (.koiDecor, pond.koiDecor), (.koiContainer, pond.koiContainer),
             (.onKoiContainer, pond.onKoiContainer), (.onKoi, pond.onKoi), (.moon, pond.moon), (.moonFill, pond.moonFill),
-            (.lily, pond.lily), (.record, pond.record),
+            (.lily, pond.lily), (.record, pond.record), (.body, pond.body), (.faint, pond.faint), (.track, pond.track),
+            (.border, pond.border), (.inkWash, pond.inkWash), (.segThumb, pond.segThumb), (.focus, pond.focus),
+            (.onRecord, pond.onRecord), (.onMoonFill, pond.onMoonFill), (.errorContainer, pond.errorContainer),
+            (.onErrorContainer, pond.onErrorContainer), (.warningContainer, pond.warningContainer),
+            (.onWarningContainer, pond.onWarningContainer), (.nativeAccent, pond.nativeAccent), (.camel, pond.camel),
+            (.oxblood, pond.oxblood), (.olive, pond.olive), (.cobalt, pond.cobalt), (.blush, pond.blush), (.sage, pond.sage),
+            (.stone, pond.stone), (.saffron, pond.saffron),
         ]
         #expect(expected.count == ChirpColor.Token.allCases.count)
         for (token, pair) in expected { #expect(same(token.pair(in: .pond), pair), "\(token)") }
         #expect(same(HUDColors.actionRGB(in: .pond), (light: HUDColors.actionLight, dark: HUDColors.actionDark)))
         #expect(same(HUDColors.surfaceRGB(in: .pond), (light: HUDColors.surfaceLight, dark: HUDColors.surfaceDark)))
+        // The black-and-white design: ink is the tint, and the old roles map onto it.
+        #expect(same(pond.koi, pond.ink) && same(pond.koiDecor, pond.ink) && same(pond.onMoonFill, pond.ink))
+        #expect(pond.ink.light == ChirpColor.hex(0x000000) && pond.ink.dark == ChirpColor.hex(0xFFFFFF))
+        #expect(pond.background.light == ChirpColor.hex(0xF3F3F1) && pond.surface.dark == ChirpColor.hex(0x161616))
+        #expect(pond.accents.count == 8)
+    }
+
+    /// The tokens added for the black-and-white design carry their Pond values in Graphite (v2 never read them), except
+    /// the native accent, which keeps v2's blue so its system controls don't change.
+    @Test func newTokensInGraphiteEqualPond() {
+        let added: [ChirpColor.Token] = [.body, .faint, .track, .border, .inkWash, .segThumb, .focus, .onRecord, .onMoonFill,
+                                         .errorContainer, .onErrorContainer, .warningContainer, .onWarningContainer,
+                                         .camel, .oxblood, .olive, .cobalt, .blush, .sage, .stone, .saffron]
+        for token in added {
+            #expect(token.pair(in: .v2).light == token.pair(in: .pond).light && token.pair(in: .v2).dark == token.pair(in: .pond).dark, "\(token)")
+        }
+        #expect(ChirpColor.Token.nativeAccent.pair(in: .v2).light == ChirpColor.Graphite.koi.light)
     }
 
     /// Graphite is a real second table: the brand tokens move, the record red stays.
@@ -57,11 +80,14 @@ import Testing
     }
 
     @Test func radiiAndTypeFollowTheDesign() {
-        #expect(ChirpRadius.card(in: .pond) == 16 && ChirpRadius.panel(in: .pond) == 16)
+        #expect(ChirpRadius.card(in: .pond) == 18 && ChirpRadius.panel(in: .pond) == 18)
         #expect(ChirpRadius.card(in: .v2) == 18 && ChirpRadius.panel(in: .v2) == 24)
         #expect(ChirpRadius.control == 6 && ChirpRadius.row == 10 && ChirpRadius.sheet == 28)
-        #expect(ChirpType.noteTitleDesign(in: .pond) == .serif)
-        #expect(ChirpType.noteTitleDesign(in: .v2) == .serif)   // decision 4: keep the serif in v1
+        #expect(ChirpRadius.tile == 14 && ChirpRadius.field == 12 && ChirpRadius.dialog == 22 && ChirpRadius.toast == 16)
+        // No New York serif in Pond: titles are SF Pro bold. v2 keeps the serif (decision 4) and its semibold.
+        #expect(ChirpType.noteTitleDesign(in: .pond) == .default && ChirpType.displayWeight(in: .pond) == .bold)
+        #expect(ChirpType.noteTitleDesign(in: .v2) == .serif && ChirpType.displayWeight(in: .v2) == .semibold)
+        #expect(ChirpType.timerDesign(in: .pond) == .rounded && ChirpType.timerDesign(in: .v2) == .default)
     }
 
     @Test func theTonalTileFollowsTheDesign() {
@@ -95,7 +121,7 @@ import Testing
         }
         #expect(ChirpDesign.current == .pond)
         #expect(close(resolved(SettingsLayout.pageBackground, .aqua), ChirpColor.Pond.background.light))
-        #expect(ChirpRadius.panel == 16 && HUDViewMetrics.corner == 22)
+        #expect(ChirpRadius.panel == 18 && HUDViewMetrics.corner == 22)
     }
 }
 

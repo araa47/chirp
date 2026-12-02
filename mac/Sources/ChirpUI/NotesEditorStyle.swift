@@ -204,6 +204,13 @@ enum NotesEditorDecorations {
     static let lily = named("ChirpNotesLily", .lily)
     static let moon = named("ChirpNotesMoon", .moon)
     static let moonFill = named("ChirpNotesMoonFill", .moonFill)
+    /// The tick on a checked task's ink box: on-tint in Pond (black on the white box in dark); v2 keeps white on blue.
+    static let onTint = NSColor(name: "ChirpNotesOnTint") { appearance in
+        guard ChirpDesign.current == .pond else { return .white }
+        let c = ChirpColor.Pond.onKoi
+        return appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: c.dark.r, green: c.dark.g, blue: c.dark.b, alpha: 1) : .white
+    }
 
     /// A dynamic colour with a name of its own: text attributes compare colours, and two dynamic colours sharing a
     /// name would merge into one run (a Question label drawn in the Decision green). Follows the current design.

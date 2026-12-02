@@ -170,7 +170,7 @@ public final class DeviceActivityView: NSView, NSTableViewDataSource, NSTableVie
         field.font = MenuStyle.secondaryFont
         field.lineBreakMode = .byTruncatingTail
         // A failure reads in orange; the row's spoken label carries the same words.
-        if index == 4, event.outcome != .ok, event.outcome != .cancelled { field.textColor = .systemOrange }
+        if index == 4, event.outcome != .ok, event.outcome != .cancelled { field.textColor = ChirpColor.status(.warning) }
         field.setAccessibilityElement(false)
         return field
     }

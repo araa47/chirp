@@ -173,7 +173,7 @@ struct OrganizeReviewSheet: View {
         .padding(20)
         .frame(width: 720)
         .background(Color.chirp.background)
-        .tint(Color.chirp.koi)
+        .tint(Color.chirp.nativeAccent)
     }
 }
 

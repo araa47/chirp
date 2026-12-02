@@ -300,7 +300,7 @@ private final class FakeServer: URLProtocol, @unchecked Sendable {
         let e = editor(try live(), selecting: "notes")
         e.textView.string = String(repeating: "x", count: 350)
         e.textDidChange(Notification(name: NSText.didChangeNotification))
-        #expect(e.textView.string.count == 300 && e.count.stringValue == "300 / 300" && e.count.textColor == .systemRed)
+        #expect(e.textView.string.count == 300 && e.count.stringValue == "300 / 300" && e.count.textColor == ChirpColor.status(.error))
         e.textView.string = "short"
         e.textDidChange(Notification(name: NSText.didChangeNotification))
         #expect(e.count.stringValue == "5 / 300" && e.count.textColor == .secondaryLabelColor)

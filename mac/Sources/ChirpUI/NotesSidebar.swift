@@ -119,27 +119,29 @@ struct NotesSidebar: View {
     }
 }
 
-/// A library section header: the serif, sentence case (never all caps).
+/// A library section header: the display face, sentence case (never all caps).
 private struct SidebarHeader: View {
     let title: String
 
     var body: some View {
         Text(title)
-            .pondFont(12.5, weight: .semibold, design: .serif)
+            .pondFont(12.5, weight: .semibold, design: ChirpType.displayDesign)
             .foregroundStyle(NotesInk.secondary)
             .textCase(nil)
             .padding(.top, 4)
     }
 }
 
-/// Selected library rows use the Pond koi container in both appearances.
+/// Selected library rows use the tint wash (black 7% / white 12%) composited over the sidebar's `surfaceRaised`, so it
+/// shows on the grey and stays opaque over the native list selection; v2 keeps its own container.
 struct SelectionBackground: View {
     let selected: Bool
     var focused = false
+    static let fill = Color(nsColor: ChirpColor.wash(.koiContainer, over: .surfaceRaised))
 
     var body: some View {
         RoundedRectangle(cornerRadius: ChirpRadius.row)
-            .fill(selected ? Color.chirp.koiContainer : .clear)
+            .fill(selected ? Self.fill : .clear)
             .overlay(RoundedRectangle(cornerRadius: ChirpRadius.row)
                 .strokeBorder(selected && focused ? Color.chirp.koi : .clear, lineWidth: 2))
             .padding(.horizontal, 10)
@@ -168,7 +170,7 @@ struct RowInk {
     var mark: Color { onPill ? Color.chirp.onKoiContainer : Color.chirp.record }
 }
 
-/// A note in the list: serif title and time, a two-line snippet, and the meta line (duration, open to-dos).
+/// A note in the list: display-face title and time, a two-line snippet, and the meta line (duration, open to-dos).
 struct NoteRow: View {
     let entry: NotesLibraryEntry
     @Bindable var library: NotesLibraryModel
@@ -188,12 +190,12 @@ struct NoteRow: View {
                 if renaming {
                     TextField("Title", text: $library.renameText)
                         .textFieldStyle(.roundedBorder)
-                        .pondFont(13.5, weight: .semibold, design: .serif)
+                        .pondFont(13.5, weight: .semibold, design: ChirpType.displayDesign)
                         .onSubmit { library.commitRename() }
                         .onExitCommand { library.renaming = nil }
                 } else {
                     Text(entry.title)
-                        .pondFont(14, weight: .semibold, design: .serif)
+                        .pondFont(14, weight: .semibold, design: ChirpType.displayDesign)
                         .foregroundStyle(ink.title)
                         .lineLimit(1)
                 }
@@ -322,7 +324,7 @@ private struct RecordingRow: View {
                 let headingLayout = textScale > 1.3 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6))
                 headingLayout {
                     Text(entry.title)
-                        .pondFont(14, weight: .semibold, design: .serif)
+                        .pondFont(14, weight: .semibold, design: ChirpType.displayDesign)
                         .foregroundStyle(ink.title)
                         .lineLimit(1)
                     if textScale <= 1.3 { Spacer(minLength: 4) }
@@ -406,7 +408,7 @@ struct RecentlyDeletedView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(NotesLibraryText.recentlyDeleted).pondFont(26, weight: .semibold, design: .serif).foregroundStyle(NotesInk.primary)
+                    Text(NotesLibraryText.recentlyDeleted).pondFont(26, weight: ChirpType.displayWeight, design: ChirpType.displayDesign).foregroundStyle(NotesInk.primary)
                     Text(NotesLibraryText.trashHelp).pondFont(.meta).foregroundStyle(NotesInk.secondary)
                 }
                 Spacer()
@@ -447,7 +449,7 @@ private struct DeletedRow: View {
         let layout = textScale > 1.3 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .center, spacing: 14))
         layout {
             VStack(alignment: .leading, spacing: 3) {
-                Text(entry.title).pondFont(14, weight: .semibold, design: .serif).foregroundStyle(NotesInk.primary).lineLimit(1)
+                Text(entry.title).pondFont(14, weight: .semibold, design: ChirpType.displayDesign).foregroundStyle(NotesInk.primary).lineLimit(1)
                 Text(entry.snippet.isEmpty ? "No additional text" : NotesLibraryText.plain(entry.snippet))
                     .pondFont(12).foregroundStyle(NotesInk.secondary).lineLimit(1)
                 if let deletedAt = entry.deletedAt {

@@ -52,7 +52,7 @@ public final class ShortcutControls {
     /// Reset could not restore the default (another shortcut has it): says why until the next change.
     public func refuse(_ why: HotKeyValidation.Rejection) {
         help.stringValue = why.reason
-        help.textColor = .systemRed
+        help.textColor = ChirpColor.status(.error)
     }
 
     private func refreshHelp() {
@@ -62,7 +62,7 @@ public final class ShortcutControls {
         case .recording: help.stringValue = "Press the shortcut. Esc gives up."
         case .rejected(let why):
             help.stringValue = why.reason
-            help.textColor = .systemRed
+            help.textColor = ChirpColor.status(.error)
         }
     }
 }

@@ -542,7 +542,7 @@ struct GeneratedSounds {
         #expect(form.customStartHelp.stringValue == SoundTiming.longStartWarning)   // the rule stays visible, not alarming
         #expect(!form.removeStop.isEnabled)
         form.setCustomSounds(start: nil, stop: nil, error: "That file isn't audio Chirp can play (use aiff, wav, caf, m4a or mp3).")
-        #expect(form.customStartHelp.textColor == .systemRed && !form.removeStart.isEnabled)
+        #expect(form.customStartHelp.textColor == ChirpColor.status(.error) && !form.removeStart.isEnabled)
     }
 
     @Test func theCustomRowsOnlyShowForTheCustomPack() {

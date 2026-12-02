@@ -275,9 +275,11 @@ import Testing
             #expect(contrast(HomePalette.muted, HomePalette.chrome, dark: dark) >= 4.5)
             #expect(contrast(HomePalette.onRecord, HomePalette.record, dark: dark) >= 4.5)
         }
-        // The board's values, exactly.
+        // Home is aliases over the design tokens: the card surface, and ink as the Record button's fill.
         let light = srgb(HomePalette.surface, dark: false), night = srgb(HomePalette.surface, dark: true)
-        #expect(abs(light.0 - 0xFD / 255.0) < 0.003 && abs(night.1 - 0x1B / 255.0) < 0.003)
+        #expect(abs(light.0 - 0xFF / 255.0) < 0.003 && abs(night.1 - 0x16 / 255.0) < 0.003)
+        let record = srgb(HomePalette.record, dark: false), recordDark = srgb(HomePalette.record, dark: true)
+        #expect(record.0 < 0.003 && recordDark.0 > 0.997)
     }
 
     // MARK: layout

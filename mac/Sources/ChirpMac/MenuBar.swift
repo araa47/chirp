@@ -123,7 +123,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private func installBadge() {
         guard let button = item.button else { return }
         badge.wantsLayer = true
-        badge.layer?.backgroundColor = NSColor.systemRed.cgColor
+        badge.layer?.backgroundColor = ChirpColor.status(.error).cgColor
         badge.layer?.cornerRadius = 3.5
         badge.layer?.borderWidth = 1
         badge.layer?.borderColor = NSColor.black.withAlphaComponent(0.35).cgColor
@@ -141,7 +141,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private func installCleanedBadge() {
         guard let button = item.button else { return }
         cleanedBadge.wantsLayer = true
-        cleanedBadge.layer?.backgroundColor = NSColor.systemGreen.cgColor
+        cleanedBadge.layer?.backgroundColor = ChirpColor.status(.success).cgColor
         cleanedBadge.layer?.cornerRadius = 3
         cleanedBadge.layer?.borderWidth = 1
         cleanedBadge.layer?.borderColor = NSColor.black.withAlphaComponent(0.35).cgColor

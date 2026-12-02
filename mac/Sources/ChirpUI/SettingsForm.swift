@@ -510,7 +510,7 @@ public final class SettingsForm {
         ])
 
         let keepLoadedStack = stack([keepLoaded, keepLoadedStatus, keepLoadedHelp, keepLoadedError])
-        keepLoadedError.textColor = .systemRed
+        keepLoadedError.textColor = ChirpColor.status(.error)
         keepLoadedError.isHidden = true
         keepLoadedStatus.setAccessibilityLabel("Clean-up model status")
         build(.cleanup, [
@@ -652,7 +652,7 @@ public final class SettingsForm {
         removeStop.isEnabled = stop != nil
         if let error {
             customStartHelp.stringValue = error
-            customStartHelp.textColor = .systemRed
+            customStartHelp.textColor = ChirpColor.status(.error)
         } else if let start, SoundTiming.isTrimmed(.start, duration: start.duration) {
             customStartHelp.stringValue = "\(SoundTiming.longStartWarning) Yours is \(SoundTiming.durationText(start.duration))."
             customStartHelp.textColor = MenuStyle.textColor(.warning)
@@ -999,7 +999,7 @@ public final class SettingsForm {
         case .recording: hotkeyHelp.stringValue = "Press the shortcut, or press and release a modifier such as ⌥. Esc gives up."
         case .rejected(let why):
             hotkeyHelp.stringValue = why.reason
-            hotkeyHelp.textColor = .systemRed
+            hotkeyHelp.textColor = ChirpColor.status(.error)
         }
     }
 
@@ -1016,7 +1016,7 @@ public final class SettingsForm {
     public func setLaunchError(_ message: String?) {
         if let message {
             launchHelp.stringValue = "Couldn’t change it: \(message)"
-            launchHelp.textColor = .systemRed
+            launchHelp.textColor = ChirpColor.status(.error)
         } else {
             launchHelp.stringValue = launchUnavailable ? "Available when Chirp runs from its app bundle."
                                                        : "Opens Chirp when you log in."

@@ -140,7 +140,7 @@ public final class LocalModelsView: NSView {
             button.isEnabled = !state.starting && (!state.catalogBusy || row.busy) && row.phase != "cancelling" && row.phase != "verifying" && !(row.ready && (selected || option == nil))
             descriptions[model]?.stringValue = option.map { $0.details + ($0.license.isEmpty ? "" : " · " + $0.license) } ?? model.subtitle
             details[model]?.stringValue = selected && row.ready ? (state.restartRequired ? "Selected · Restart to apply" : "Selected · Ready for offline use") : row.detail
-            details[model]?.textColor = row.phase == "error" ? .systemRed : row.ready ? .systemGreen : .secondaryLabelColor
+            details[model]?.textColor = row.phase == "error" ? ChirpColor.status(.error) : row.ready ? ChirpColor.status(.success) : .secondaryLabelColor
             if let bar = bars[model] {
                 bar.isHidden = !row.busy; bar.isIndeterminate = row.fraction == nil || row.phase == "verifying"
                 bar.doubleValue = (row.fraction ?? 0) * 100
@@ -159,6 +159,6 @@ public final class LocalModelsView: NSView {
         start.isEnabled = speechReady && !state.starting && !state.catalogBusy && !state.models.values.contains(where: \.busy) && (state.restartRequired || !state.serverRunning)
         start.title = state.starting ? "Starting…" : state.restartRequired ? "Apply & Restart Server" : state.serverRunning ? "Server Running" : "Start Local Server"
         status.stringValue = state.message
-        status.textColor = state.errorMessage != nil ? .systemRed : state.serverRunning ? .systemGreen : .secondaryLabelColor
+        status.textColor = state.errorMessage != nil ? ChirpColor.status(.error) : state.serverRunning ? ChirpColor.status(.success) : .secondaryLabelColor
     }
 }

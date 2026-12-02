@@ -156,7 +156,7 @@ struct NameSpeakersSheet: View {
         .padding(20)
         .frame(width: 740)
         .background(Color.chirp.background)
-        .tint(Color.chirp.koi)
+        .tint(Color.chirp.nativeAccent)
         .onDisappear { if library.player.playing?.note == model.document.id { library.player.stop() } }
     }
 

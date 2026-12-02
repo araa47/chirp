@@ -266,7 +266,7 @@ struct RetranscribeSheet: View {
                         if let current = library.retranscribeOffer { library.onRetranscribeStart(current) }
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(offer.debugRetention ? Color.chirp.record : Color.chirp.koi)
+                    .tint(offer.debugRetention ? Color.chirp.record : Color.chirp.nativeAccent)
                     .keyboardShortcut(.defaultAction)
                 }
             }
@@ -275,7 +275,7 @@ struct RetranscribeSheet: View {
         .padding(20)
         .frame(width: 460)
         .background(Color.chirp.background)
-        .tint(Color.chirp.koi)
+        .tint(Color.chirp.nativeAccent)
     }
 }
 
@@ -371,7 +371,7 @@ struct TranscriptChangesSheet: View {
         .padding(20)
         .frame(width: 620)
         .background(Color.chirp.background)
-        .tint(Color.chirp.koi)
+        .tint(Color.chirp.nativeAccent)
     }
 
     static func text(_ diff: [WordDiff.Segment]) -> Text {

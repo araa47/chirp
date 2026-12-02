@@ -17,7 +17,7 @@ public enum NotesViewMetrics {
 }
 
 /// Text inks that keep their value inside vibrant sidebars, selected rows and the inspector, where a hierarchical
-/// style can turn dark. Secondary text is Pond's muted ink (at least 4.5:1 on the editor, sidebar and selected rows;
+/// style can turn dark. Secondary text is the current design's muted ink (at least 4.5:1 on the editor, sidebar and selected rows;
 /// AppKit's secondary/tertiary label colours measured 1.9–4:1 there); Increase Contrast turns it into full ink.
 enum NotesInk {
     static let primary = Color(nsColor: .labelColor)
@@ -34,13 +34,9 @@ enum NotesInk {
         return NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: 1)
     }
 
-    static func mutedInk(dark: Bool, increaseContrast: Bool) -> ChirpColor.RGB {
-        switch (dark, increaseContrast) {
-        case (false, false): ChirpColor.Pond.inkMuted.light
-        case (true, false): ChirpColor.Pond.inkMuted.dark
-        case (false, true): ChirpColor.Pond.ink.light
-        case (true, true): ChirpColor.Pond.ink.dark
-        }
+    static func mutedInk(dark: Bool, increaseContrast: Bool, in design: ChirpDesign = ChirpDesign.current) -> ChirpColor.RGB {
+        let pair = (increaseContrast ? ChirpColor.Token.ink : .inkMuted).pair(in: design)
+        return dark ? pair.dark : pair.light
     }
 }
 
@@ -136,8 +132,8 @@ public struct NotesView: View {
         } message: {
             Text(NotesLibraryText.emptyTrashMessage(library.deleted.count))
         }
-        // The app accent (koi): system controls in Notes follow it, bundled or not.
-        .tint(Color.chirp.koi)
+        // The native accent (ink; a mid grey in dark, where AppKit draws white labels on it): system controls in Notes follow it, bundled or not.
+        .tint(Color.chirp.nativeAccent)
         .environment(\.chirpTextScale, library.textSize.factor)
     }
 
@@ -222,7 +218,7 @@ struct NotesDetail: View {
     }
 }
 
-/// The title page above the notes: a large serif title field and one quiet line of facts about the note.
+/// The title page above the notes: a large display title field and one quiet line of facts about the note.
 struct NotesTitleHeader: View {
     @Bindable var model: NotesModel
     let library: NotesLibraryModel
@@ -242,7 +238,7 @@ struct NotesTitleHeader: View {
                 get: { model.titleDraft ?? (model.isBlank && model.document.userTitle == nil ? "" : model.document.title) },
                 set: { model.titleDraft = $0; model.onTitleEdit($0) }), axis: .vertical)
                 .textFieldStyle(.plain)
-                .pondFont(26, weight: .semibold, design: .serif)
+                .pondFont(26, weight: ChirpType.displayWeight, design: ChirpType.displayDesign)
                 .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(NotesInk.primary)
                 .onSubmit { model.focusRequest += 1 }
@@ -538,7 +534,7 @@ struct NotesEmptyState: View {
             .frame(height: 180)
             .accessibilityHidden(true)
             Text(NotesLibraryText.emptyTitle)
-                .pondFont(24, weight: .semibold, design: .serif)
+                .pondFont(24, weight: ChirpType.displayWeight, design: ChirpType.displayDesign)
                 .foregroundStyle(NotesInk.primary)
                 .padding(.top, 18)
             Text(NotesLibraryText.emptyBody)
@@ -859,7 +855,7 @@ private struct HearingStrip: View {
             let (i, part) = item
             var run = Text(i == 0 ? "" : " ")
             if let name = part.name {
-                run = run + Text(name + ": ").fontWeight(.semibold).foregroundColor(SpeakerPalette.color(part.color))
+                run = run + Text(name + ": ").fontWeight(.semibold).foregroundColor(NotesInk.primary)
             }
             return line + run + Text(part.text)
         }
@@ -1133,7 +1129,7 @@ struct NotesFormattedReader: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(model.displayTitle).pondFont(.title, weight: .semibold, design: .serif).accessibilityAddTraits(.isHeader)
+                    Text(model.displayTitle).pondFont(.title, weight: ChirpType.displayWeight, design: ChirpType.displayDesign).accessibilityAddTraits(.isHeader)
                     ForEach(Array(Self.lines(model.document.text).enumerated()), id: \.offset) { _, line in
                         switch line {
                         case .heading(let text):

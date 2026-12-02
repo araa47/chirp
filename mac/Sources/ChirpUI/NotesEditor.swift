@@ -165,7 +165,7 @@ final class NotesTextView: NSTextView {
                 continue
             case .task(let checked):
                 image = checked
-                    ? NotesEditorDecorations.symbol("checkmark.square.fill", size: 14 * textScale, colors: [.white, .chirpKoi], weight: .medium)
+                    ? NotesEditorDecorations.symbol("checkmark.square.fill", size: 14 * textScale, colors: [NotesEditorDecorations.onTint, .chirpKoi], weight: .medium)
                     : NotesEditorDecorations.symbol("square", size: 14 * textScale, color: .secondaryLabelColor, weight: .regular)
             case .decision:
                 image = NotesEditorDecorations.symbol("checkmark.circle.fill", size: 15 * textScale, colors: [.white, NotesEditorDecorations.lily])

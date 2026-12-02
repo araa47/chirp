@@ -61,6 +61,146 @@ import Testing
         #expect(contrast(record.dark, background.dark) >= 3)
     }
 
+    private func blend(_ a: ChirpColor.RGB, over b: ChirpColor.RGB, alpha: Double) -> ChirpColor.RGB {
+        (r: a.r * alpha + b.r * (1 - alpha), g: a.g * alpha + b.g * (1 - alpha), b: a.b * alpha + b.b * (1 - alpha))
+    }
+
+    /// The surfaces the black-and-white design puts text on (issue #404 §2.3): the page, the card, the tile, the ink
+    /// wash over the card and over the page, and the tint wash (a selected row) over the card. The washes are blended
+    /// from their real alphas, not the stored opaque stand-ins.
+    private func textSurfaces(dark: Bool) -> [(String, ChirpColor.RGB)] {
+        let p = ChirpColor.Pond.self
+        let (bg, card, tile) = dark ? (p.background.dark, p.surface.dark, p.surfaceRaised.dark)
+                                    : (p.background.light, p.surface.light, p.surfaceRaised.light)
+        let wash: ChirpColor.RGB = dark ? (1, 1, 1) : (0, 0, 0)
+        let ink = ChirpColor.Token.inkWash.washAlpha(increaseContrast: false)!, tint = ChirpColor.Token.koiContainer.washAlpha(increaseContrast: false)!
+        return [("bg", bg), ("card", card), ("tile", tile),
+                ("inkWash/card", blend(wash, over: card, alpha: dark ? ink.dark : ink.light)),
+                ("inkWash/bg", blend(wash, over: bg, alpha: dark ? ink.dark : ink.light)),
+                ("tintWash/card", blend(wash, over: card, alpha: dark ? tint.dark : tint.light))]
+    }
+
+    /// The §2.3 table: every text token, on every surface it lands on, in light and dark, with the measured minimum
+    /// pinned so a hand edit to the table shows up here.
+    @Test func pondTextMeetsTheDesignSystemContrastTable() {
+        let p = ChirpColor.Pond.self
+        let rows: [(String, ChirpColor.Pair, Double, Double)] = [
+            ("ink", p.ink, 16.56, 12.83), ("body", p.body, 11.17, 9.98), ("inkMuted", p.inkMuted, 4.68, 4.60),
+            ("inkMuted IC", p.inkMutedContrast, 7.00, 6.45), ("lily", p.lily, 4.99, 6.71), ("record", p.record, 4.78, 4.62),
+        ]
+        for (name, pair, light, dark) in rows {
+            let minLight = textSurfaces(dark: false).map { contrast(pair.light, $0.1) }.min()!
+            let minDark = textSurfaces(dark: true).map { contrast(pair.dark, $0.1) }.min()!
+            #expect(minLight >= 4.5 && minDark >= 4.5, "\(name): \(minLight) / \(minDark)")
+            #expect(abs(minLight - light) < 0.01, "\(name) light: \(minLight)")
+            #expect(abs(minDark - dark) < 0.01, "\(name) dark: \(minDark)")
+        }
+        // AI text on its surfaces, including a 15% saffron wash on the card.
+        for dark in [false, true] {
+            let saffron15 = blend(dark ? p.saffron.dark : p.saffron.light, over: dark ? p.surface.dark : p.surface.light, alpha: 0.15)
+            for (name, surface) in textSurfaces(dark: dark).prefix(4) + [("saffron15/card", saffron15)] {
+                #expect(contrast(dark ? p.moon.dark : p.moon.light, surface) >= 4.5, "moon on \(name), dark=\(dark)")
+            }
+        }
+    }
+
+    /// Text on the fills: on-tint on ink, ink on the AI fill, on-record on red, and the banner pairs.
+    @Test func pondFillsCarryTheirText() {
+        let p = ChirpColor.Pond.self
+        let pairs: [(String, ChirpColor.Pair, ChirpColor.Pair, Double)] = [
+            ("onKoi on koi", p.onKoi, p.koi, 21), ("onMoonFill on moonFill", p.onMoonFill, p.moonFill, 7.31),
+            ("onRecord on record", p.onRecord, p.record, 6.05), ("warning", p.onWarningContainer, p.warningContainer, 5.39),
+            ("error", p.onErrorContainer, p.errorContainer, 6.28), ("onKoiContainer", p.onKoiContainer, p.koiContainer, 12),
+        ]
+        for (name, text, fill, minimum) in pairs {
+            #expect(contrast(text.light, fill.light) >= minimum, "\(name) light")
+            #expect(contrast(text.dark, fill.dark) >= minimum, "\(name) dark")
+        }
+    }
+
+    /// Non-text UI needs 3:1: the green switch track, `inkMuted` as a control outline, and the record dot.
+    @Test func pondControlsStandOffTheirSurfaces() {
+        let p = ChirpColor.Pond.self
+        for dark in [false, true] {
+            let pick = { (pair: ChirpColor.Pair) in dark ? pair.dark : pair.light }
+            for surface in [p.surface, p.background].map(pick) { #expect(contrast(pick(p.lily), surface) >= 3, "lily dark=\(dark)") }
+            for surface in [p.surface, p.background, p.surfaceRaised].map(pick) {
+                #expect(contrast(pick(p.inkMuted), surface) >= 3, "outline dark=\(dark)")
+                #expect(contrast(pick(p.record), surface) >= 3, "record dark=\(dark)")
+            }
+        }
+    }
+
+    /// The Mac AccentColor asset (#000000 / #737371): AppKit draws white labels and glyphs on it (checked boxes,
+    /// switches, default buttons), so white must read on it, and in dark it must stand off the card.
+    @Test func theNativeAccentCarriesWhiteLabels() {
+        let white: ChirpColor.RGB = (1, 1, 1), accent = ChirpColor.Pond.nativeAccent
+        #expect(contrast(white, accent.light) >= 4.5)
+        #expect(contrast(white, accent.dark) >= 4.5)
+        #expect(contrast(accent.dark, ChirpColor.Pond.surface.dark) >= 3)
+        // The asset in the bundle is the same pair.
+        let asset = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Assets.xcassets/AccentColor.colorset/Contents.json")
+        if let data = try? Data(contentsOf: asset), let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let colors = json["colors"] as? [[String: Any]] {
+            let rgb = colors.map { entry -> ChirpColor.RGB in
+                let c = (entry["color"] as? [String: Any])?["components"] as? [String: String] ?? [:]
+                return (Double(c["red"] ?? "") ?? -1, Double(c["green"] ?? "") ?? -1, Double(c["blue"] ?? "") ?? -1)
+            }
+            #expect(rgb.count == 2)
+            for (got, want) in zip(rgb, [accent.light, accent.dark]) {
+                #expect(abs(got.r - want.r) < 0.003 && abs(got.g - want.g) < 0.003 && abs(got.b - want.b) < 0.003, "\(got)")
+            }
+        }
+    }
+
+    /// Increase Contrast swaps `inkMuted` and `border` for their high-contrast values in Pond, and nothing else; v2
+    /// keeps its table.
+    @Test func increaseContrastSwapsMutedInkAndBorder() {
+        typealias T = ChirpColor.Token
+        let p = ChirpColor.Pond.self
+        #expect(T.inkMuted.pair(in: .pond, increaseContrast: true).light == p.inkMutedContrast.light)
+        #expect(T.inkMuted.pair(in: .pond, increaseContrast: true).dark == p.inkMutedContrast.dark)
+        #expect(T.border.pair(in: .pond, increaseContrast: true).dark == p.borderContrast.dark)
+        for token in T.allCases where token != .inkMuted && token != .border {
+            #expect(token.pair(in: .pond, increaseContrast: true).light == token.pair(in: .pond).light, "\(token)")
+        }
+        for token in T.allCases {
+            #expect(token.pair(in: .v2, increaseContrast: true).dark == token.pair(in: .v2).dark, "\(token)")
+        }
+        #expect(T.border.washAlpha(increaseContrast: true)! == (0.40, 0.35))
+        #expect(T.border.washAlpha(increaseContrast: false)! == (0.12, 0.14))
+    }
+
+    /// The selected row on the grey sidebar: the tint wash composited over `surfaceRaised`. Its meta text still reads
+    /// on it, and it stands apart from the sidebar.
+    @Test func theSidebarSelectionWashKeepsMutedTextReadable() {
+        let p = ChirpColor.Pond.self
+        for dark in [false, true] {
+            let pill = ChirpColor.washRGB(.koiContainer, over: .surfaceRaised, dark: dark, in: .pond)
+            // Light rows keep the muted ink on the pill; dark rows dim the pill's own ink instead (`RowInk`).
+            let meta = dark ? blend(p.onKoiContainer.dark, over: pill, alpha: RowInk.snippetOnPill) : p.inkMuted.light
+            #expect(contrast(meta, pill) >= 4.5, "dark=\(dark)")
+            #expect(contrast(dark ? p.ink.dark : p.ink.light, pill) >= 7, "dark=\(dark)")
+            #expect(contrast(pill, dark ? p.surfaceRaised.dark : p.surfaceRaised.light) > 1.1, "dark=\(dark)")
+        }
+        #expect(ChirpColor.washRGB(.koiContainer, over: .surfaceRaised, dark: false, in: .v2) == ChirpColor.Graphite.koiContainer.light)
+    }
+
+    /// Accents are fills: the speaker chip's name is ink on the hue's wash, which reads on every slot.
+    @Test func speakerNamesReadOnEveryAccentWash() {
+        let card = ChirpColor.Pond.surface
+        for i in 0..<8 {
+            let light = blend(SpeakerPalette.light[i], over: card.light, alpha: SpeakerPalette.tint.light)
+            let dark = blend(SpeakerPalette.dark[i], over: card.dark, alpha: SpeakerPalette.tint.dark)
+            #expect(contrast(ChirpColor.Pond.ink.light, light) >= 12, "slot \(i + 1) light")
+            #expect(contrast(ChirpColor.Pond.ink.dark, dark) >= 12, "slot \(i + 1) dark")
+        }
+        // Slots 1–7 are the accents in palette order; slot 8 is neutral (inkMuted), never the AI saffron.
+        for i in 0..<7 { #expect(SpeakerPalette.light[i] == ChirpColor.Pond.accents[i].light) }
+        #expect(SpeakerPalette.light[7] == ChirpColor.Pond.inkMuted.light && SpeakerPalette.dark[7] == ChirpColor.Pond.inkMuted.dark)
+    }
+
     /// The numbers the ship plan's section 5 quotes for Graphite, so a hand edit to the table shows up here.
     @Test func graphiteMatchesThePlannedContrast() {
         let g = ChirpColor.Graphite.self
