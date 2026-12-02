@@ -21,7 +21,7 @@ extension NSButton: SettingsToggleControl {}
 /// It keeps `NSSwitch`'s API where callers use it (`state`, target/action, `isEnabled`), carries its row's title (the
 /// row shows it as the label; it is the accessibility label), and is a switch to VoiceOver (checkbox role, switch
 /// subrole, value 0/1). Click or Space toggles it and sends the action. The knob slides over 0.2 s, or jumps under
-/// Reduce Motion.
+/// Reduce Motion. It draws in `draw(_:)`, so offscreen captures match the screen.
 @MainActor
 public final class SettingsSwitch: NSControl, SettingsToggleControl {
     /// 51 × 31 proportions at the Mac's small control height.
@@ -34,8 +34,7 @@ public final class SettingsSwitch: NSControl, SettingsToggleControl {
         didSet {
             guard state != oldValue else { return }
             setAccessibilityValue(NSNumber(value: state == .on ? 1 : 0))
-            layoutKnob(animated: window != nil)
-            restyle()
+            slideKnob(animated: window != nil)
         }
     }
     /// A switch is never mixed; this keeps `SettingsToggleControl`'s checkbox API.
@@ -57,24 +56,21 @@ public final class SettingsSwitch: NSControl, SettingsToggleControl {
     }
     override public var isEnabled: Bool {
         get { switchEnabled }
-        set { switchEnabled = newValue; restyle() }
+        set { switchEnabled = newValue; needsDisplay = true }
     }
 
-    private let track = CALayer()
-    private let knob = CALayer()
+    /// Where the knob sits: 0 is off (left), 1 is on (right). Animatable, so the knob slides.
+    @objc dynamic var knobProgress: CGFloat = 0 {
+        didSet { needsDisplay = true }
+    }
+
+    override public class func defaultAnimation(forKey key: NSAnimatablePropertyKey) -> Any? {
+        key == "knobProgress" ? CABasicAnimation() : super.defaultAnimation(forKey: key)
+    }
 
     public init(title: String) {
         self.title = title
         super.init(frame: NSRect(origin: .zero, size: Self.size))
-        wantsLayer = true
-        track.cornerCurve = .continuous
-        knob.backgroundColor = NSColor.white.cgColor
-        knob.shadowColor = NSColor.black.cgColor
-        knob.shadowOpacity = 0.25
-        knob.shadowRadius = 1.5
-        knob.shadowOffset = CGSize(width: 0, height: -1)
-        layer?.addSublayer(track)
-        layer?.addSublayer(knob)
         focusRingType = .exterior
         setAccessibilityElement(true)
         setAccessibilityRole(.checkBox)
@@ -84,7 +80,6 @@ public final class SettingsSwitch: NSControl, SettingsToggleControl {
         setContentHuggingPriority(.required, for: .horizontal)
         setContentHuggingPriority(.required, for: .vertical)
         setContentCompressionResistancePriority(.required, for: .horizontal)
-        restyle()
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError("not used") }
@@ -92,43 +87,49 @@ public final class SettingsSwitch: NSControl, SettingsToggleControl {
     override public var intrinsicContentSize: NSSize { Self.size }
     override public var isFlipped: Bool { true }
 
-    override public func layout() {
-        super.layout()
-        layoutKnob(animated: false)
-    }
-
-    private func layoutKnob(animated: Bool) {
-        let bounds = self.bounds
-        let inset: CGFloat = 2
-        let side = bounds.height - 2 * inset
-        CATransaction.begin()
-        let animate = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        CATransaction.setDisableActions(!animate)
-        CATransaction.setAnimationDuration(0.2)
-        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1))
-        track.frame = bounds
-        track.cornerRadius = bounds.height / 2
-        knob.frame = CGRect(x: state == .on ? bounds.width - inset - side : inset, y: inset, width: side, height: side)
-        knob.cornerRadius = side / 2
-        CATransaction.commit()
-    }
-
-    private func restyle() {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            CATransaction.begin()
-            CATransaction.setDisableActions(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
-            track.backgroundColor = ChirpColor.dynamic(state == .on ? .lily : .track).cgColor
-            // The off track carries an inkMuted outline, so the control's edge stands 3:1 off the card (as Android's).
-            track.borderWidth = state == .on ? 0 : 1
-            track.borderColor = ChirpColor.dynamic(.inkMuted).withAlphaComponent(0.6).cgColor
-            layer?.opacity = switchEnabled ? 1 : 0.4
-            CATransaction.commit()
+    private func slideKnob(animated: Bool) {
+        let target: CGFloat = state == .on ? 1 : 0
+        guard animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            knobProgress = target
+            return
         }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.2
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
+            animator().knobProgress = target
+        }
+    }
+
+    override public func draw(_ dirtyRect: NSRect) {
+        let rect = NSRect(x: 0, y: (bounds.height - Self.size.height) / 2, width: Self.size.width, height: Self.size.height)
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        if !switchEnabled { NSGraphicsContext.current?.cgContext.setAlpha(0.4) }
+        let on = state == .on
+        let track = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
+        ChirpColor.dynamic(on ? .lily : .track).setFill()
+        track.fill()
+        if !on {
+            // The off track's inkMuted outline keeps the control's edge 3:1 off the card (as Android's).
+            let outline = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: (rect.height - 1) / 2, yRadius: (rect.height - 1) / 2)
+            outline.lineWidth = 1
+            ChirpColor.dynamic(.inkMuted).withAlphaComponent(0.6).setStroke()
+            outline.stroke()
+        }
+        let inset: CGFloat = 2, side = rect.height - 2 * inset
+        let x = rect.minX + inset + (rect.width - 2 * inset - side) * knobProgress
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.25)
+        shadow.shadowBlurRadius = 2
+        shadow.shadowOffset = NSSize(width: 0, height: -1)
+        shadow.set()
+        NSColor.white.setFill()
+        NSBezierPath(ovalIn: NSRect(x: x, y: rect.minY + inset, width: side, height: side)).fill()
     }
 
     override public func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        restyle()
+        needsDisplay = true
     }
 
     /// Flips the switch as a person would, and sends the action.
