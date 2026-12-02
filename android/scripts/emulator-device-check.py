@@ -95,16 +95,17 @@ def check(p, work, output):
         adb('shell', 'am', 'start', '-n', p['PACKAGE'] + '/.SetupActivity', '--es', 'section', 'try')
         wait('Record new note')
         w, h = p['size']()
-        for label in ('Record new note', 'Dictate', 'Library options'):
+        for label in ('Record new note', 'More', 'Library options'):
             node = wait(label)
             x1, y1, x2, y2 = p['bounds'](node)
             assert 0 <= x1 < x2 <= w and 0 <= y1 < y2 <= h, 'Clipped 200% font control: ' + label
         shot('font200-library')
-        click('Dictate'); p['wait_for_editor'](); shot('font200-scratchpad')
+        click('Library options'); click('Scratchpad'); p['wait_for_editor'](); shot('font200-scratchpad')
         assert p['find']('Microphone: tap to dictate') is not None, 'Scratchpad mic missing at 200%'
 
     def font200_rail():
-        """#182: on the inner screen the rail keeps Notes / History / Settings whole and separately usable at 200% font."""
+        """#182: at 200% font Home keeps its bottom bar on the inner screen, and the other destinations keep the rail
+        whole and separately usable."""
         w, h = p['size']()
         text = adb('shell', 'wm', 'density').decode()
         density = int((re.search(r'Override density: (\d+)', text) or re.search(r'Physical density: (\d+)', text)).group(1))
@@ -115,6 +116,18 @@ def check(p, work, output):
             adb('shell', 'am', 'force-stop', p['PACKAGE'])
             adb('shell', 'am', 'start', '-n', p['PACKAGE'] + '/.SetupActivity', '--es', 'section', 'try')
             wait('Record new note')
+            # Home keeps the bottom bar even on the inner screen: the three destinations run along the bottom edge.
+            bar = {}
+            for label in ('Notes', 'History', 'Settings'):
+                node = next(n for n in nodes() if n.get('text') == label and p['center'](n)[1] > h * .8)
+                bar[label] = p['bounds'](node)
+            assert all(0 <= b[0] and b[2] <= w for b in bar.values()), 'Bar item leaves the screen'
+            ordered = sorted(bar.values(), key=lambda b: b[0])
+            assert all(a[2] <= b[0] for a, b in zip(ordered, ordered[1:])), 'Bar items overlap'
+            shot('font200-bar-' + ('dark' if night else 'light'))
+            # The other destinations adapt to the rail down the start edge.
+            p['tap'](next(n for n in nodes() if n.get('text') == 'History' and p['center'](n)[1] > h * .8))
+            wait('Dictation history', seconds=90)
             items = {}
             for label in ('Notes', 'History', 'Settings'):
                 # The rail item is the selectable node carrying the label, in the left strip.
@@ -129,7 +142,7 @@ def check(p, work, output):
             shot('font200-rail-' + ('dark' if night else 'light'))
             # Each destination is usable on its own at this size.
             # At 200% the Settings page also has a Notes category: select the rail's own node.
-            for destination, expected in (('History', 'Dictation history'), ('Settings', 'How you dictate'), ('Notes', 'Record new note')):
+            for destination, expected in (('Settings', 'How you dictate'), ('Notes', 'Record new note')):
                 node = next(n for n in nodes() if n.get('text') == destination and p['center'](n)[0] < w * .2)
                 p['tap'](node); wait(expected, seconds=90)
         adb('shell', 'cmd', 'uimode', 'night', 'yes' if 'yes' in original_night else 'auto' if 'auto' in original_night else 'no')

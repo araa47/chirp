@@ -30,11 +30,9 @@
     <string name="cleanup_description_external_host">the external host</string>
     <string name="cleanup_description_computer">Polishes punctuation and filler words on your computer; text never leaves it</string>
 
-    <!-- Notes library date groups (the month names come from the device locale). -->
+    <!-- Notes library date groups (Today and Yesterday; older headings are localized dates, "22 October"). -->
     <string name="notes_library_group_today">Today</string>
     <string name="notes_library_group_yesterday">Yesterday</string>
-    <string name="notes_library_group_week">Previous 7 days</string>
-    <string name="notes_library_group_month">Previous 30 days</string>
 
     <!-- The connection row (settings/ConnectionSummary.kt). %1$s is the computer host name. -->
     <string name="connection_not_paired">Not paired</string>

@@ -89,6 +89,13 @@ def click(label):
     raise AssertionError('Missing accessible action: ' + label)
 
 
+def open_scratchpad():
+    # Scratchpad lives under the Notes header's compact More pill.
+    wait_for('Library options')
+    click('Library options')
+    click('Scratchpad')
+
+
 def wait_for(label, seconds=45):
     return wait_for_hierarchy(label, seconds)[0]
 
@@ -174,9 +181,8 @@ def fresh_editor():
     adb('shell', 'ime', 'enable', IME)
     adb('shell', 'ime', 'set', IME)
     adb('shell', 'am', 'start', '--activity-clear-top', '--activity-single-top', '-n', PACKAGE + '/.SetupActivity', '--es', 'section', 'try')
-    # Notes is the launcher destination; Dictate opens Scratchpad.
-    wait_for('Dictate', 60)
-    click('Dictate')
+    # Notes is the launcher destination; Scratchpad opens from More.
+    open_scratchpad()
     wait_for_editor()
     focus_editor()
 
@@ -294,16 +300,14 @@ def main():
         wait_for('Scan code')
         crash_check()
         adb('shell', 'am', 'start', '--activity-clear-top', '--activity-single-top', '-n', PACKAGE + '/.SetupActivity', '--es', 'section', 'try')
-        wait_for('Dictate')
-        click('Dictate')
+        open_scratchpad()
         wait_for('Dictate, then edit here')
         focus_editor()
         wait_for('Microphone: tap to dictate, hold to talk')
         mic_notice('Pair your computer in Chirp settings. Pair computer')
         wait_for('Scan code')
         adb('shell', 'am', 'start', '--activity-clear-top', '--activity-single-top', '-n', PACKAGE + '/.SetupActivity', '--es', 'section', 'try')
-        wait_for('Dictate')
-        click('Dictate')
+        open_scratchpad()
         wait_for('Dictate, then edit here')
         focus_editor()
         # The ⋯ beside the mic must expose options and stay idle (no capture before consent); a hold on the mic is push-to-talk.

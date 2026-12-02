@@ -491,6 +491,8 @@ final class NotesHarness {
 
     @MainActor final class Edges {
         var micGranted = true
+        /// AVAuthorizationStatus: 0 not determined, 1 restricted, 2 denied, 3 authorized.
+        var micStatus = 3
         /// While set, the microphone prompt waits for `answerMicrophone`.
         var holdMic = false
         private var micPrompt: CheckedContinuation<Bool, Never>?
@@ -555,6 +557,7 @@ final class NotesHarness {
         deps.sleep = { await clock.sleep($0) }
         deps.startTicker = { tick in edges.tick = tick; return { edges.tick = nil } }
         deps.requestMicrophone = { await edges.requestMicrophone() }
+        deps.microphoneStatus = { edges.micStatus }
         deps.openMicrophoneSettings = { edges.settingsOpened += 1 }
         deps.play = { edges.sounds.append($0) }
         deps.beep = { edges.beeps += 1 }

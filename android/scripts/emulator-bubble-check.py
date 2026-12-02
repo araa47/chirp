@@ -335,7 +335,9 @@ class Bubble:
         """Chirp's own Scratchpad as the backdrop for captures: a real editor, and unlike the probe not FLAG_SECURE."""
         # Not exported: reached the way a person does, from Notes' Dictate action (as the release smoke does).
         self.adb('shell', 'am', 'start', '-W', '-n', PACKAGE + '/.SetupActivity', '--es', 'section', 'try')
-        self.press('Dictate')
+        # Scratchpad is reached from the library's More pill, the way a person reaches it.
+        self.press('Library options')
+        self.press('Scratchpad')
         field = self.label('Dictate, then edit here')
         self.tap(field)
         time.sleep(1.2)

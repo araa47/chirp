@@ -182,9 +182,9 @@ def check(probe, work, output):
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
 
     # The Scratchpad: the same server and app network path, the keyboard's capture. One synthetic utterance must land.
-    tap(wait_node('Back to notes'))  # Detail pops to the preserved Notes library; Dictate is its small FAB.
-    probe['wait_for']('Dictate')
-    probe['click']('Dictate')
+    tap(wait_node('Back to notes'))  # Detail pops to the preserved Notes library; Scratchpad sits under More.
+    probe['click']('Library options')
+    probe['click']('Scratchpad')
     check_scratchpad(probe, work, output)
     if probe.get('speakers_model'):
         runpy.run_path(str(Path(__file__).with_name('emulator-speakers-check.py')))['check'](probe, work, output)

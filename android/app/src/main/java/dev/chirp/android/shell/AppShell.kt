@@ -4,11 +4,13 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRailDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.selection.selectableGroup
@@ -27,8 +29,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.chirp.android.AppColour
 import dev.chirp.android.R
+import dev.chirp.android.ui.HomePalette
+import dev.chirp.android.ui.LocalAppColour
+import dev.chirp.android.ui.homePalette
 
 internal enum class ShellTab(val label: String, @DrawableRes val icon: Int) {
     Notes("Notes", R.drawable.ic_notes_tab), History("History", R.drawable.ic_history), Settings("Settings", R.drawable.ic_settings),
@@ -47,7 +54,13 @@ internal fun AppShell(tab: ShellTab, select: (ShellTab) -> Unit, exitOnBack: Boo
     BackHandler(enabled = tab != ShellTab.Notes && !exitOnBack) { select(ShellTab.Notes) }
     val saved = rememberSaveableStateHolder()
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val rail = maxWidth >= RAIL_WIDTH
+        // Notes Home keeps the bottom bar on every display, folded or not (the operator's pick); other destinations adapt
+        // to a rail on the inner display.
+        val notesHome = tab == ShellTab.Notes
+        // Notes Home carries Option 1's chrome: its navigation takes the board's chrome, ink and selected pill in the
+        // default theme. Match wallpaper keeps the system scheme everywhere; other destinations keep the Pond bar.
+        val home = if (notesHome && LocalAppColour.current == AppColour.POND) homePalette() else null
+        val rail = maxWidth >= RAIL_WIDTH && !notesHome
         // Movable: folding or resizing across RAIL_WIDTH swaps the bar for the rail without recomposing the open screen from scratch.
         val currentTab by rememberUpdatedState(tab)
         val currentContent by rememberUpdatedState(content)
@@ -56,16 +69,27 @@ internal fun AppShell(tab: ShellTab, select: (ShellTab) -> Unit, exitOnBack: Boo
         } }
         if (rail) Row(Modifier.fillMaxSize()) {
             // Not the stock NavigationRail: that one is a fixed 80 dp wide. This is as wide as its widest label, however large the font.
-            Surface(Modifier.fillMaxHeight(), color = MaterialTheme.colorScheme.surface) {
+            Surface(Modifier.fillMaxHeight(), color = home?.chrome ?: MaterialTheme.colorScheme.surface) {
                 Column(Modifier.windowInsetsPadding(NavigationRailDefaults.windowInsets).padding(vertical = 4.dp).selectableGroup().widthIn(min = 80.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ShellTab.entries.forEach { item -> RailItem(item, item == tab) { select(item) } }
+                    ShellTab.entries.forEach { item -> RailItem(item, item == tab, home) { select(item) } }
                 }
             }
             page(Modifier.weight(1f).fillMaxHeight().consumeWindowInsets(WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Start)))
         } else Column(Modifier.fillMaxSize()) {
             page(Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(NavigationBarDefaults.windowInsets.only(WindowInsetsSides.Bottom)))
-            NavigationBar {
+            if (home != null) Surface(Modifier.fillMaxWidth(), color = home.chrome) {
+                Column {
+                    HorizontalDivider(color = home.rule)
+                    NavigationBar(containerColor = home.chrome) {
+                        ShellTab.entries.forEach { item ->
+                            NavigationBarItem(item == tab, { select(item) }, { Icon(painterResource(item.icon), null) }, label = { Text(item.label, maxLines = 1) },
+                                colors = NavigationBarItemDefaults.colors(selectedIconColor = home.ink, selectedTextColor = home.ink,
+                                    unselectedIconColor = home.muted, unselectedTextColor = home.muted, indicatorColor = home.rule))
+                        }
+                    }
+                }
+            } else NavigationBar {
                 ShellTab.entries.forEach { item ->
                     NavigationBarItem(item == tab, { select(item) }, { Icon(painterResource(item.icon), null) }, label = { Text(item.label, maxLines = 1) })
                 }
@@ -79,14 +103,14 @@ internal fun AppShell(tab: ShellTab, select: (ShellTab) -> Unit, exitOnBack: Boo
  * "Settings" to nothing at 200% font. This one is at least 80 dp and grows with its label (#182), so the rail widens instead.
  */
 @Composable
-private fun RailItem(tab: ShellTab, selected: Boolean, onClick: () -> Unit) {
+private fun RailItem(tab: ShellTab, selected: Boolean, home: HomePalette?, onClick: () -> Unit) {
     val colours = MaterialTheme.colorScheme
     Column(Modifier.widthIn(min = 80.dp).heightIn(min = 64.dp).padding(horizontal = 8.dp).selectable(selected, role = Role.Tab, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Box(Modifier.size(56.dp, 32.dp).clip(CircleShape).background(if (selected) colours.secondaryContainer else Color.Transparent), contentAlignment = Alignment.Center) {
-            Icon(painterResource(tab.icon), null, tint = if (selected) colours.onSecondaryContainer else colours.onSurfaceVariant)
+        Box(Modifier.size(56.dp, 32.dp).clip(CircleShape).background(if (selected) home?.rule ?: colours.secondaryContainer else Color.Transparent), contentAlignment = Alignment.Center) {
+            Icon(painterResource(tab.icon), null, tint = if (selected) home?.ink ?: colours.onSecondaryContainer else home?.muted ?: colours.onSurfaceVariant)
         }
-        Text(tab.label, Modifier.padding(top = 4.dp), color = if (selected) colours.onSurface else colours.onSurfaceVariant,
-            style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+        Text(tab.label, Modifier.padding(top = 4.dp), color = if (selected) home?.ink ?: colours.onSurface else home?.muted ?: colours.onSurfaceVariant,
+            style = MaterialTheme.typography.labelMedium, fontWeight = if (selected) FontWeight.SemiBold else null, maxLines = 1, softWrap = false)
     }
 }

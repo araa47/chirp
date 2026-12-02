@@ -10,6 +10,8 @@ import UniformTypeIdentifiers
 @MainActor
 final class NotesWindowController: NSObject, NSWindowDelegate {
     private let notes: NotesController
+    /// Dictation History lives in this window too (one click from the notes list); this owns its model and callbacks.
+    private let history: HistoryWindowController
     private var window: NSWindow?
     var onOpenModels: () -> Void = {}
     /// Where the window is in the Dock's eyes: on screen (or minimised), hidden while Notes records, or gone.
@@ -18,14 +20,21 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
     private var presence = Presence.closed
     static let frameName = "ChirpNotes"
 
-    init(notes: NotesController) {
+    init(notes: NotesController, history: HistoryWindowController) {
         self.notes = notes
+        self.history = history
         super.init()
         let model = notes.model
         model.onCopy = { [weak self] in self?.copy() }
         model.onSave = { [weak self] in _ = self?.save() }
         model.onNew = { [weak self] in self?.new() }
         notes.window.onFocusSearch = { [weak self] in self?.focusSearch() }
+        notes.window.onDestination = { [weak self] destination in self?.destinationChanged(destination) }
+        notes.window.onOpenSettings = { NotesWindowController.onSettings() }
+        // Coming back from System Settings: the microphone banner follows what was just granted.
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak notes] _ in
+            MainActor.assumeIsolated { notes?.refreshReadiness() }
+        }
         model.onRecoveryKeep = { [weak self] in self?.keepRecovered() }
         model.onRecoverySave = { [weak self] in self?.saveRecovered() }
         model.onRecoveryDiscard = { [weak self] in self?.notes.dropRecovered() }
@@ -38,43 +47,72 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
     }
 
     var isVisible: Bool { window?.isVisible ?? false }
-    /// Chirp is the active app and the Notes window is its key window: the dictation hotkey drives Notes.
-    var isFrontmost: Bool { NSApp.isActive && window?.isKeyWindow == true }
+    /// Chirp is the active app and the Notes window is its key window, on Home or a note: the dictation hotkey drives
+    /// Notes. Dictation History is the same window, but a dictation there is a dictation, never a new note.
+    var isFrontmost: Bool { NSApp.isActive && window?.isKeyWindow == true && notes.window.destination != .history }
 
     /// Shows the window. From the hotkey it comes forward without becoming key, so the app in use keeps focus.
-    func show(focus: Bool = true) {
+    /// `destination` is where it opens (a recording, a targeted note, History); without one a window that was closed (or
+    /// hidden during a recording) opens on Home and a window already on screen stays where it is.
+    func show(focus: Bool = true, destination: NotesDestination? = nil) {
+        let fresh = presence != .shown
+        let library = notes.window
+        if let destination {
+            library.show(destination)
+        } else if fresh {
+            library.endSearch()
+            library.homeScrollID = nil
+            library.show(.home)
+        }
         let w = window ?? makeWindow()
         window = w
         setPresence(.shown)
         notes.model.dictationKey = settings.hotkey.title
         notes.model.notesKey = settings.notesHotkey.title
+        notes.refreshReadiness()
         if focus {
             NSApp.activate()
             w.makeKeyAndOrderFront(nil)
-            notes.model.focusRequest += 1   // the editor takes the keyboard
+            if library.destination == .editor { notes.model.focusRequest += 1 }   // the editor takes the keyboard
         } else {
             w.orderFront(nil)
         }
     }
 
+    /// Dictation History (menu bar, Settings, ⌥⌘H): this window's other destination.
+    func showHistory() { show(destination: .history) }
+
+    private func destinationChanged(_ destination: NotesDestination) {
+        if destination == .history { history.historyChanged() }
+        window?.makeFirstResponder(nil)
+    }
+
     private func makeWindow() -> NSWindow {
         Self.installEditMenu()
+        let w = Self.makeNotesWindow(content: NotesWorkspaceView(model: notes.model, library: notes.window,
+                                                                 history: history.model, historyTextSize: history.textSize))
+        w.delegate = self
+        // Size and position only, never content; a first run centres it.
+        if !w.setFrameUsingName(Self.frameName) { w.center() }
+        w.setFrameAutosaveName(Self.frameName)
+        return w
+    }
+
+    /// The Notes window itself: native title bar and unified toolbar, content under it. The debug fixture builds the
+    /// very same window around synthetic models.
+    static func makeNotesWindow<Content: View>(content: Content) -> NSWindow {
         let size = NotesViewMetrics.defaultSize
         let w = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         w.title = "Chirp Notes"
         w.toolbarStyle = .unified
         // The title is the note's (`navigationTitle`), so the Window menu lists it by name.
-        w.contentViewController = NSHostingController(rootView: NotesView(model: notes.model, library: notes.window))
+        w.contentViewController = NSHostingController(rootView: content)
         w.setContentSize(size)
         w.contentMinSize = NotesViewMetrics.minimumSize
         w.isReleasedWhenClosed = false
         w.isRestorable = false
         w.tabbingMode = .disallowed
-        w.delegate = self
-        // Size and position only, never content; a first run centres it.
-        if !w.setFrameUsingName(Self.frameName) { w.center() }
-        w.setFrameAutosaveName(Self.frameName)
         return w
     }
 
@@ -95,13 +133,14 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
 
     /// New Note from the Dock menu: the window, with a blank note.
     func newNotes() {
-        show()
+        show(destination: .editor)
         new()
     }
 
-    /// Search Notes (⌥⌘F): the sidebar's search field takes the keyboard.
+    /// Search Notes (⌥⌘F): Home's field takes the keyboard by itself (`NotesLibraryModel.revealSearch`); in the editor the
+    /// sidebar's search field does.
     private func focusSearch() {
-        guard let window, let field = Self.searchField(in: window.contentView?.superview ?? NSView()) else { return }
+        guard notes.window.destination == .editor, let window, let field = Self.searchField(in: window.contentView?.superview ?? NSView()) else { return }
         window.makeFirstResponder(field)
     }
 

@@ -336,9 +336,8 @@ class ScratchpadTest {
         compose.onNodeWithText("Save as note").assertDoesNotExist()
         rig.model.field = TextFieldValue("Whole page of dictated text."); compose.waitForIdle()
         compose.onNodeWithText("Save as note").performClick()
-        compose.waitUntil(5000) { rig.notes!!.entries().isNotEmpty() }
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Saved as note").fetchSemanticsNodes().isNotEmpty() }
         assertEquals(listOf("Whole page of dictated text."), rig.notes!!.entries().map { it.title })
-        compose.onNodeWithText("Saved as note").assertExists()
         assertTrue(rig.notes!!.entries().single().title.isNotEmpty())
     }
 

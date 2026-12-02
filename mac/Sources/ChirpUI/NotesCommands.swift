@@ -10,6 +10,8 @@ public enum NotesCommand: CaseIterable, Sendable {
     case findNotes, copyMarkdown, export
     case toggleInspector, showMarkdown, biggerText, smallerText, actualSize, readFormattedNote
     case restoreOrganize
+    /// Back to the notes list and over to Dictation History (⌘1, ⌘2): the window's two destinations.
+    case showNotesList, showHistory
 
     /// Which main-menu menu the command sits in.
     public enum Menu: Sendable { case notes, view, edit }
@@ -28,9 +30,17 @@ public enum NotesCommand: CaseIterable, Sendable {
 
     public var menu: Menu {
         switch self {
-        case .toggleInspector, .showMarkdown, .biggerText, .smallerText, .actualSize, .readFormattedNote: .view
+        case .toggleInspector, .showMarkdown, .biggerText, .smallerText, .actualSize, .readFormattedNote, .showNotesList, .showHistory: .view
         case .restoreOrganize: .edit
         default: .notes
+        }
+    }
+
+    /// The commands that make sense on the notes list: starting a note, finding one and the text size.
+    var worksOnHome: Bool {
+        switch self {
+        case .newNote, .record, .pause, .findNotes, .biggerText, .smallerText, .actualSize: true
+        default: false
         }
     }
 
@@ -46,11 +56,19 @@ public enum NotesCommand: CaseIterable, Sendable {
         let shown = library?.displayed(model) ?? model
         let onRecorder = shown === model
         let selected = library?.selection?.noteID
+        // History has its own commands and shortcuts: nothing here may act on notes while it is showing. Home is the list,
+        // so only the commands that start or find a note apply there; the rest wait for the editor.
+        let destination = library?.destination ?? .editor
         return allCases.map { c in
-            let on = windowIsKey
+            let showing = windowIsKey && destination != .history
+            let on = destination == .home ? showing && c.worksOnHome : showing
             switch c {
             case .newNote:
                 return Item(command: c, title: NotesLibraryText.newNote, key: "n", modifiers: .command, enabled: on, checked: false)
+            case .record where destination == .home:
+                // On the list Record means a new note (or the recording in progress), never Continue on a note that is not shown.
+                return Item(command: c, title: library?.recordingID != nil ? NotesLibraryText.openRecording : NotesLibraryText.recordNote,
+                            key: "r", modifiers: shiftCommand, enabled: on && model.canToggle, checked: false)
             case .record:
                 let title: String
                 if onRecorder {
@@ -91,6 +109,11 @@ public enum NotesCommand: CaseIterable, Sendable {
                 return Item(command: c, title: "Read Formatted Note", key: "", modifiers: [], enabled: on && library != nil && library?.selection != .recentlyDeleted, checked: false)
             case .restoreOrganize:
                 return Item(command: c, title: "Restore Notes Before Organize…", key: "", modifiers: [], enabled: on && shown.canRestore, checked: false)
+            case .showNotesList:
+                return Item(command: c, title: "Notes", key: "1", modifiers: .command, enabled: windowIsKey && library != nil && destination != .home, checked: false)
+            case .showHistory:
+                return Item(command: c, title: NotesLibraryText.dictationHistory, key: "2", modifiers: .command,
+                            enabled: windowIsKey && library != nil && destination != .history, checked: false)
             case .retranscribe:
                 let can = library?.canRetranscribe(shown) == true
                 return Item(command: c, title: NotesRetranscribeText.menuTitle, key: "", modifiers: [], enabled: on && can,
@@ -110,12 +133,14 @@ extension NotesModel {
         let shown = library?.displayed(self) ?? self
         switch command {
         case .newNote: library?.onNew() ?? onNew()
+        case .record where library?.destination == .home:
+            library?.recordNote()
         case .record:
             if shown === self { onRecordToggle() } else { library?.onContinue(shown.document.id) }
         case .pause: onPauseToggle()
         case .renameNote: if let id = library?.selection?.noteID { library?.beginRename(id) }
         case .deleteNote: if let id = library?.selection?.noteID, library?.canTrash(id) == true { library?.onTrash(id) }
-        case .findNotes: library?.onFocusSearch()
+        case .findNotes: library?.revealSearch()
         case .copyMarkdown: shown.onCopy()
         case .export: shown.onSave()
         case .toggleInspector: library.map { $0.setInspector(!$0.showsInspector) }
@@ -125,6 +150,8 @@ extension NotesModel {
         case .actualSize: (library?.textSize ?? shown.textSize).reset()
         case .readFormattedNote: library?.readingNote = true
         case .restoreOrganize: shown.review()
+        case .showNotesList: library?.show(.home)
+        case .showHistory: library?.show(.history)
         case .retranscribe: library?.onRetranscribe(shown.document.id, nil)
         case .restoreTranscript: library?.onRestoreTranscript(shown.document.id)
         }

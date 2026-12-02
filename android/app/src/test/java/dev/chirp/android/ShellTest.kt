@@ -181,6 +181,8 @@ class AppShellTest {
 
     /** Folding or unfolding swaps the bar and the rail: the open screen must keep its state (the fold e2e lost its recording screen). */
     @Test fun `the screen keeps its state when the bar becomes a rail`() {
+        // Home keeps the bottom bar on every display, so History (rail on the inner display) carries the swap.
+        tab.value = ShellTab.History
         val width = mutableStateOf(411.dp)
         var created = 0
         compose.setContent {
@@ -199,12 +201,18 @@ class AppShellTest {
         assertEquals("the open screen was rebuilt when the layout changed", 1, created)
     }
 
-    @Config(qualifiers = "w840dp-h900dp-mdpi") @Test fun `the inner screen has a rail`() {
+    @Config(qualifiers = "w840dp-h900dp-mdpi") @Test fun `Home keeps the bottom bar on the inner screen and other destinations get a rail`() {
         show()
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        assertTrue("Home keeps the bottom bar on the inner screen", item("Notes").fetchSemanticsNode().boundsInRoot.top > root.height * .8f)
+        val content = compose.onNodeWithText("Notes content").fetchSemanticsNode().boundsInRoot
+        assertTrue("content starts at the inner screen's start edge, clear of any rail", content.left < 120f)
+        assertTrue("content ends above the bar", content.bottom < item("Notes").fetchSemanticsNode().boundsInRoot.top)
+        item("History").performClick()
         val home = item("Notes").fetchSemanticsNode().boundsInRoot
         val settings = item("Settings").fetchSemanticsNode().boundsInRoot
         assertTrue("a rail down the start edge", home.right < 120f && settings.top > home.bottom)
-        assertTrue("content beside the rail", compose.onNodeWithText("Notes content").fetchSemanticsNode().boundsInRoot.left >= home.right)
+        assertTrue("content beside the rail", compose.onNodeWithText("History content").fetchSemanticsNode().boundsInRoot.left >= home.right)
     }
 }
 
@@ -227,6 +235,7 @@ class ShellLargeFontTest {
     /** #182: at 200% font every destination's label stays on one line, whole, inside its own target, and the content keeps clear of the rail. */
     private fun assertLabelsReadable(font: Float, dark: Boolean) {
         show(font, dark)
+        compose.runOnIdle { tab.value = ShellTab.History } // Home keeps the bottom bar; the other destinations get the rail.
         val items = ShellTab.entries.map { item(it.label).fetchSemanticsNode().boundsInRoot }
         ShellTab.entries.forEach { tabEntry ->
             val label = compose.onNode(hasText(tabEntry.label) and !isSelectable(), useUnmergedTree = true).fetchSemanticsNode()
@@ -241,13 +250,21 @@ class ShellLargeFontTest {
         }
         assertTrue("separate, non-overlapping targets", items.zipWithNext().all { (a, b) -> a.bottom <= b.top + 1f })
         val rail = items.maxOf { it.right }
-        assertTrue("content beside the rail", compose.onNodeWithText("Notes content").fetchSemanticsNode().boundsInRoot.left >= rail - 1f)
+        assertTrue("content beside the rail", compose.onNodeWithText("History content").fetchSemanticsNode().boundsInRoot.left >= rail - 1f)
     }
 
     @Test fun `the rail's labels are whole at 200 percent font in light`() = assertLabelsReadable(2f, false)
     @Test fun `the rail's labels are whole at 200 percent font in dark`() = assertLabelsReadable(2f, true)
     @Test fun `the rail stays compact at the default font`() {
         show()
+        compose.runOnIdle { tab.value = ShellTab.History }
         assertTrue(item("Settings").fetchSemanticsNode().boundsInRoot.right < 120f)
+    }
+    @Test fun `Home's bottom bar stays whole and at the bottom of the inner screen at 200 percent font`() {
+        show(2f, true)
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val items = ShellTab.entries.map { item(it.label).fetchSemanticsNode().boundsInRoot }
+        assertTrue("the bar stays at the bottom on the inner screen", items.all { it.top > root.height * .8f })
+        assertTrue("content above the bar", compose.onNodeWithText("Notes content").fetchSemanticsNode().boundsInRoot.bottom <= items.minOf { it.top } + 1f)
     }
 }

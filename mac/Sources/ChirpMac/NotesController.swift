@@ -119,11 +119,7 @@ extension NotesSession {
     }
 
     /// New Note: a fresh note starts recording and its window comes forward. Never continues the note on screen.
-    func recordNewNote() {
-        guard !isActive, recorder.state != .stopping else { return }
-        if library != nil { reset() }
-        start(focus: true)
-    }
+    func recordNewNote() { recordNew() }
 
     /// Recent Notes: the note opens in the window. While a note records it opens beside the recording (the window's
     /// selection), so browsing never stops or replaces the recording.

@@ -315,6 +315,18 @@ struct NotesToolbar: ToolbarContent {
     private var shown: NotesModel { library.displayed(model) }
 
     var body: some ToolbarContent {
+        // The way back to the list-first Home, and one click to History without going through it.
+        ToolbarItem(placement: .navigation) {
+            Button {
+                library.show(.home)
+            } label: {
+                Label(NotesLibraryText.homeTitle, systemImage: "chevron.backward")
+                    .labelStyle(.titleAndIcon)
+            }
+            .keyboardShortcut("[", modifiers: .command)
+            .help("Back to your notes (⌘[)")
+            .accessibilityLabel("Back to Notes")
+        }
         ToolbarItemGroup(placement: .primaryAction) {
             let note = library.selection != .recentlyDeleted
             // Toolbar chrome stays native size; View ▸ Bigger Text enlarges the content.
@@ -332,6 +344,12 @@ struct NotesToolbar: ToolbarContent {
                 Label("Transcript", systemImage: "sidebar.right")
             }
             .help(library.showsInspector ? "Hide the transcript (⌥⌘T)" : "Show the transcript (⌥⌘T)")
+            Button {
+                library.show(.history)
+            } label: {
+                Label(NotesLibraryText.dictationHistory, systemImage: "clock.arrow.circlepath")
+            }
+            .help("Dictation History")
         }
     }
 }

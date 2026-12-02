@@ -114,7 +114,7 @@ def check(p, work, output):
                                   'Privacy & history': 'Keep dictation history on this phone'}.get(label, label)
                         wait(marker)
                     shot('settings-' + slug)
-                start(section='try'); wait('Record new note'); click('Dictate')
+                start(section='try'); wait('Record new note'); click('Library options'); click('Scratchpad')
                 wait('Dictate, then edit here'); shot('scratchpad')
                 # Revoke the microphone first to keep this visual-only pass silent.
                 adb('shell', 'pm', 'revoke', package, 'android.permission.RECORD_AUDIO')

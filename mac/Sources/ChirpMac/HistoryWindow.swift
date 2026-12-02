@@ -3,17 +3,18 @@ import ChirpCore
 import ChirpUI
 import SwiftUI
 
-/// The Dictation History window (menu bar: Dictation History… ⌥⌘H). Its own window rather than a section of the
-/// Notes library: a dictation is a short piece of text that belongs to another app, its main action (Insert Again)
-/// hands the keyboard back to that app, and history is there for people who never use Notes.
+/// Dictation History, hosted by the Notes window as its second destination (menu bar: Dictation History… ⌥⌘H; Notes |
+/// History in the title bar). This keeps the model, the text size and the callbacks the standalone window had: a dictation
+/// is a short piece of text that belongs to another app, its main action (Insert Again) hands the keyboard back to that
+/// app, and history is there for people who never use Notes.
 @MainActor
-final class HistoryWindowController: NSObject, NSWindowDelegate {
+final class HistoryWindowController: NSObject {
     let history: DictationHistory
     let model = HistoryModel()
-    /// The window's text size, opened at the remembered one.
-    private let textSize = ChirpTextSize()
-    private var window: NSWindow?
-    static let frameName = "ChirpHistory"
+    /// The view's text size, opened at the remembered one.
+    let textSize = ChirpTextSize()
+    /// Brings the Notes window forward on History.
+    var present: () -> Void = {}
     /// The last app other than Chirp that was frontmost: Insert Again goes back to it.
     private var lastOtherApp: NSRunningApplication?
     var onInsertAgain: (String) async -> Void = { _ in }
@@ -64,37 +65,15 @@ final class HistoryWindowController: NSObject, NSWindowDelegate {
         model.canTeach = settings.learningEnabled
     }
 
-    /// Shows the window, on the dictation `id` when given.
+    /// Shows History, on the dictation `id` when given.
     func show(selecting id: String? = nil) {
-        let w = window ?? makeWindow()
-        window = w
         historyChanged()
         Task { [history] in await history.maintain(retention: settings.historyRetention) }
         if let id, let uuid = UUID(uuidString: id) {
             model.query = ""
             model.selection = uuid
         }
-        NSApp.activate()
-        w.makeKeyAndOrderFront(nil)
-    }
-
-    private func makeWindow() -> NSWindow {
-        let size = HistoryViewMetrics.defaultSize
-        let w = NSWindow(contentRect: NSRect(origin: .zero, size: size),
-                         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-        w.title = HistoryText.windowTitle
-        w.toolbarStyle = .unified
-        w.contentViewController = NSHostingController(rootView: HistoryView(model: model, textSize: textSize))
-        w.setContentSize(size)
-        w.contentMinSize = HistoryViewMetrics.minimumSize
-        w.isReleasedWhenClosed = false
-        // Size and position only, never content.
-        w.isRestorable = false
-        w.tabbingMode = .disallowed
-        w.delegate = self
-        if !w.setFrameUsingName(Self.frameName) { w.center() }
-        w.setFrameAutosaveName(Self.frameName)
-        return w
+        present()
     }
 
     /// Insert Again from the window or the menu: the app you were in comes back to the front (Chirp steps aside when

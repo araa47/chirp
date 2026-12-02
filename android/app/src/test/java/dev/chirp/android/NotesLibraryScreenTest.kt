@@ -2,15 +2,19 @@ package dev.chirp.android
 
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
 import dev.chirp.android.shell.AppShell
 import dev.chirp.android.shell.ShellTab
 import java.io.File
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 import org.junit.Assert.*
 import org.junit.Rule
@@ -24,15 +28,33 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
 class NotesGroupsTest {
-    @Test fun `groups use calendar days and include older months and years`() {
+    @Test fun `groups use calendar days and localized dates for older sections`() {
         val now = Instant.parse("2026-10-24T00:10:00Z").toEpochMilli()
-        fun group(date: String) = notesGroup(now, Instant.parse(date).toEpochMilli(), ZoneOffset.UTC).resolve(RuntimeEnvironment.getApplication().resources)
+        fun group(date: String, zone: ZoneOffset = ZoneOffset.UTC) = notesGroup(now, Instant.parse(date).toEpochMilli(), zone).resolve(RuntimeEnvironment.getApplication().resources)
+        // Midnight: the day turns at local midnight, not 24 hours ago.
         assertEquals("Today", group("2026-10-24T00:01:00Z"))
         assertEquals("Yesterday", group("2026-10-23T23:59:00Z"))
-        assertEquals("Previous 7 days", group("2026-10-17T12:00:00Z"))
-        assertEquals("Previous 30 days", group("2026-09-24T12:00:00Z"))
-        assertEquals("September", group("2026-09-01T12:00:00Z"))
-        assertEquals("October 2025", group("2025-10-24T12:00:00Z"))
+        // Localized dates for older sections, the year only when it differs.
+        assertEquals("21 October", group("2026-10-21T12:00:00Z"))
+        assertEquals("24 September", group("2026-09-24T12:00:00Z"))
+        assertEquals("24 October 2025", group("2025-10-24T12:00:00Z"))
+    }
+    @Test fun `day groups follow the zone across midnight, DST and the year boundary`() {
+        val zone = ZoneId.of("America/New_York")
+        // 01:00 local after midnight is Today; 23:00 the previous local evening is Yesterday.
+        assertEquals("Today", notesGroup(Instant.parse("2026-11-02T05:00:00Z").toEpochMilli(), Instant.parse("2026-11-02T05:30:00Z").toEpochMilli(), zone)
+            .resolve(RuntimeEnvironment.getApplication().resources))
+        assertEquals("Yesterday", notesGroup(Instant.parse("2026-11-02T05:00:00Z").toEpochMilli(), Instant.parse("2026-11-01T04:00:00Z").toEpochMilli(), zone)
+            .resolve(RuntimeEnvironment.getApplication().resources))
+        // The DST fall-back hour (02:00 twice on 1 November 2026) keeps both takes on the same calendar day.
+        val dstDay = Instant.parse("2026-11-01T06:30:00Z").toEpochMilli()
+        assertEquals("Yesterday", notesGroup(Instant.parse("2026-11-02T05:00:00Z").toEpochMilli(), dstDay, zone).resolve(RuntimeEnvironment.getApplication().resources))
+        assertEquals("Same day across the repeated hour",
+            notesGroup(dstDay, Instant.parse("2026-11-01T05:30:00Z").toEpochMilli(), zone).resolve(RuntimeEnvironment.getApplication().resources),
+            notesGroup(dstDay, Instant.parse("2026-11-01T08:30:00Z").toEpochMilli(), zone).resolve(RuntimeEnvironment.getApplication().resources))
+        // The year boundary is a localized date with the year, never "31 December" of the running year.
+        assertEquals("31 December 2025", notesGroup(Instant.parse("2027-01-01T12:00:00Z").toEpochMilli(), Instant.parse("2025-12-31T12:00:00Z").toEpochMilli(), zone)
+            .resolve(RuntimeEnvironment.getApplication().resources))
     }
 }
 
@@ -82,7 +104,15 @@ class NotesLibraryScreenTest {
             }
         } } }
     }
-    private fun search(text: String) = compose.onNode(hasSetTextAction()).performTextReplacement(text)
+    /** The field only mounts once revealed: More → Search notes, the same action Ctrl+F performs. */
+    private fun revealSearch() {
+        compose.onNodeWithContentDescription("Library options").performClick()
+        compose.onNodeWithText("Search notes").performClick()
+    }
+    private fun search(text: String) {
+        if (compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty()) revealSearch()
+        compose.onNode(hasSetTextAction()).performTextReplacement(text)
+    }
     private fun back() = compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
     private fun open(title: String) = compose.onNode(hasText(title) and hasClickAction()).performClick()
     private fun trash() { compose.onNodeWithContentDescription("Library options").performClick(); compose.onNodeWithText("Recently Deleted").performClick() }
@@ -95,7 +125,8 @@ class NotesLibraryScreenTest {
     private fun newTypedNote(width: String) {
         setup.paired = false; setup.mic = false
         show()
-        compose.onNodeWithContentDescription("New note").performClick()
+        compose.onNodeWithContentDescription("Library options").performClick()
+        compose.onNodeWithText("New note").performClick()
         compose.onNodeWithContentDescription("Notes (Markdown)").assertIsFocused()
         for (night in listOf(false, true)) {
             compose.runOnIdle { dark.value = night }; compose.mainClock.advanceTimeBy(2000); compose.waitForIdle()
@@ -319,7 +350,8 @@ class NotesLibraryScreenTest {
         File(context.filesDir, "${NotesSessions.DIR}/$other.bin").delete()
         open("An earlier draft")
         compose.onNodeWithText("Back to notes").performClick()
-        compose.onNodeWithText("Search notes").assertExists()
+        // The missing notes are quarantined, so the way back lands on the mounted library, not a stranded failure screen.
+        compose.onNodeWithTag("notes-library-list").assertExists()
     }
 
     @Test fun `browsing and renaming another note preserves the live recording`() {
@@ -342,15 +374,139 @@ class NotesLibraryScreenTest {
     @Test fun `connection and Dictate actions and the dismissible setup card are reachable`() {
         setup.mic = false
         show()
+        // Connection sits in the More overflow, keeping the header bar to the title.
+        compose.onNodeWithContentDescription("Library options").performClick()
         compose.onNodeWithContentDescription("Connection: Computer. Open connection settings").performClick()
         assertEquals(1, connections)
-        compose.onNodeWithContentDescription("Dictate").performClick()
+        // Scratchpad sits under More, as the board's compact overflow.
+        compose.onNodeWithContentDescription("Library options").performClick()
+        compose.onNodeWithText("Scratchpad").performClick()
         assertEquals(1, dictations)
         compose.onNodeWithText("Finish setting up").assertIsDisplayed()
         compose.onNodeWithText("Next: allow the microphone").assertExists()
         compose.onNodeWithContentDescription("Dismiss setup").performClick()
         compose.onNodeWithText("Next: allow the microphone").assertDoesNotExist()
         assertTrue(SettingsStore(context).tryItDismissed)
+    }
+
+    /**
+     * The blocker the board review caught: with the cards gone the row must still paint its own opaque Home surface,
+     * or the swipe-delete layer (red and a trash glyph) shows through every idle row. Sampled per pixel in both themes.
+     */
+    @Test fun `idle rows keep their quiet opaque Home surface in light and dark`() {
+        note("Garden plans", "- Buy seeds\n- [ ] One thing to get", duration = 732.0, audio = true)
+        show()
+        for (night in listOf(false, true)) {
+            compose.runOnIdle { dark.value = night }
+            compose.waitUntil(5000) { compose.onAllNodes(hasText("Garden plans")).fetchSemanticsNodes().isNotEmpty() }
+            // A saved row shows title, one preview line and the time — routine facts ride in the row's accessibility text.
+            compose.onNode(hasStateDescription("12 min · ☐ 1 open · Kept audio")).assertExists()
+            val bitmap = compose.onNodeWithTag("note-library-row").captureToImage().asAndroidBitmap()
+            val surface = if (night) 0x191B1AL else 0xFDFDFBL
+            val red = if (night) 0x5C1D1DL else 0xFFDAD5L
+            var onSurface = 0
+            var samples = 0
+            for (y in 0 until bitmap.height step 2) for (x in 0 until bitmap.width step 2) {
+                val pixel = bitmap.getPixel(x, y).toLong() and 0xFFFFFF
+                val fromRed = maxOf(kotlin.math.abs((pixel shr 16 and 255) - (red shr 16 and 255)),
+                    kotlin.math.abs((pixel shr 8 and 255) - (red shr 8 and 255)), kotlin.math.abs((pixel and 255) - (red and 255)))
+                assertTrue("swipe delete red leaked into an idle ${if (night) "dark" else "light"} row at $x,$y (${pixel.toString(16)})",
+                    fromRed > 16)
+                samples++
+                val fromSurface = maxOf(kotlin.math.abs((pixel shr 16 and 255) - (surface shr 16 and 255)),
+                    kotlin.math.abs((pixel shr 8 and 255) - (surface shr 8 and 255)), kotlin.math.abs((pixel and 255) - (surface and 255)))
+                if (fromSurface <= 8) onSurface++
+            }
+            assertTrue("the ${if (night) "dark" else "light"} row is not on Home's surface", onSurface > samples / 3)
+        }
+    }
+
+    @Test fun `More reveals the search field focused and Back clears the query then the field`() {
+        note("Garden plans", "- Buy seeds")
+        show()
+        compose.onNodeWithText("Search notes").assertDoesNotExist()
+        revealSearch()
+        compose.onNode(hasSetTextAction()).assertIsFocused()
+        search("garden")
+        back()
+        // Back cleared the query (the placeholder is back, so the clear affordance is gone) but keeps the field.
+        compose.onNodeWithContentDescription("Clear search").assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).assertExists()
+        back()
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        compose.onNodeWithText("Garden plans").assertIsDisplayed()
+    }
+
+    @Test fun `rows show the localized clock time of the last edit under a Today heading`() {
+        note("Garden plans", "- Buy seeds", 1)
+        show()
+        compose.onNodeWithText(noteClock(context, now - 3_600_000L)).assertExists()
+        compose.onNodeWithText("TODAY").assertExists()
+    }
+
+    @Test @Config(qualifiers = "w840dp-h900dp-mdpi") fun `unselected home fills the inner width and a note opens beside it`() {
+        note("Garden plans", "- Buy seeds")
+        note("A second thought", "- Make time to think", 5)
+        show()
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val home = compose.onNodeWithTag("notes-library-list").fetchSemanticsNode().boundsInRoot
+        // No selection: Home reads as one single area across the inner display, not a narrow column with an empty detail.
+        assertTrue("home fills the inner width", home.width > root.width * 0.9f)
+        open("Garden plans"); loaded("Garden plans")
+        val beside = compose.onNodeWithTag("notes-library-list").fetchSemanticsNode().boundsInRoot
+        assertTrue("selection opens the editor beside the list", beside.width < home.width)
+        // The inner display keeps the bottom nav under Home, not a rail beside it.
+        compose.onNode(hasText("History") and isSelectable()).fetchSemanticsNode().boundsInRoot.let {
+            assertTrue("the bottom bar stays under the unfolded home", it.top > root.height * 0.8f)
+        }
+        // The open note survives a trip through another destination.
+        compose.onNode(hasText("History") and isSelectable()).performClick()
+        compose.onNodeWithText("Other tab").assertExists()
+        compose.onNode(hasText("Notes") and isSelectable()).performClick()
+        loaded("Garden plans")
+        assertTrue("the editor is still beside the list",
+            compose.onNodeWithTag("notes-library-list").fetchSemanticsNode().boundsInRoot.width < home.width)
+    }
+
+    /**
+     * Robolectric cannot resize the window, so the cover↔inner pane split is covered by the width-qualified tests and
+     * the AVD's real posture changes; what this can check is the width change while a query and a recording are live:
+     * the open screen keeps both. Home keeps the bottom bar at every width, so this also pins that placement.
+     * (The window stays cover-sized, so the detail stays a single pane; the shell's bar placement is layout-driven.)
+     */
+    @Test fun `folding with a query and a recording keeps the library in place`() {
+        note("Garden plans", "- Buy seeds")
+        note("A second thought", "- Make time to think", 5)
+        val width = mutableStateOf(411.dp)
+        compose.setContent { CompositionLocalProvider(LocalAppShortcuts provides shortcuts) { ChirpTheme(dark.value) {
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxHeight().requiredWidth(width.value)) {
+                AppShell(tab.value, { tab.value = it }) {
+                    if (it == ShellTab.Notes) NotesLibraryScreen(live.model, reader.model,
+                        record = { id -> if (id == null) { live.model.keepSession(); live.model.clear(); live.model.start() } else live.model.continueRecording(id, stopCurrent = true) },
+                        copy = {}, share = {}, save = {}, act = {}, state = setup, connection = { connections++ }, dictate = { dictations++ }, now = { now })
+                    else androidx.compose.material3.Text("Other tab")
+                }
+            }
+        } } }
+        revealSearch(); search("Garden")
+        compose.onNodeWithText("Garden plans").assertIsDisplayed()
+        compose.runOnIdle { live.record().final("A synthetic recording"); live.idle() }
+        compose.onNode(hasStateDescription("Recording")).assertIsDisplayed()
+        // Unfold: Home keeps the bottom bar without rebuilding the open screen.
+        compose.runOnIdle { width.value = 840.dp }
+        compose.waitUntil(5000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasSetTextAction()).assertTextEquals("Garden")
+        compose.onNode(hasStateDescription("Recording")).assertIsDisplayed()
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        compose.onNode(hasText("History") and isSelectable()).fetchSemanticsNode().boundsInRoot.let {
+            assertTrue("the bottom bar stays under the unfolded home", it.top > root.height * 0.8f)
+        }
+        // Fold again: the query and the recording survive.
+        compose.runOnIdle { width.value = 411.dp }
+        compose.waitUntil(5000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasSetTextAction()).assertTextEquals("Garden")
+        compose.onNode(hasStateDescription("Recording")).assertIsDisplayed()
+        assertTrue(live.model.state.active)
     }
 
     @Test fun `Back restores the scrolled list and switching tabs restores the search`() {
@@ -402,6 +558,8 @@ class NotesLibraryScreenTest {
             }
         }
         shot("empty")
+        // First visit: the empty copy is brief and the one primary button stays visible under the list.
+        compose.onNodeWithContentDescription("Record new note").assertIsDisplayed()
         val first = note("Launch sync", "## A smaller, better beta\nThe first release goes to ten design partners.\n- [ ] Draft the invitation\n- [ ] Check pricing with finance", transcript = "The beta goes to ten design partners. We agreed to ship on Friday.", audio = true)
         note("A walk by the water", "A quiet morning, a notebook, and a little room to think.", 5, duration = 0.0)
         note("Ideas for the studio", "- A long table by the window\n- [ ] Find a reading lamp", 25)
@@ -421,11 +579,9 @@ class NotesLibraryScreenTest {
         compose.onNode(hasStateDescription("Paused")).assertIsDisplayed()
         shot("recording-paused")
         val primary = compose.onNodeWithContentDescription("Open the paused recording").fetchSemanticsNode().boundsInRoot
-        val dictate = compose.onNodeWithContentDescription("Dictate").fetchSemanticsNode().boundsInRoot
         val viewport = compose.onRoot().fetchSemanticsNode().boundsInRoot
         assertTrue("paused primary stays inside screen", primary.left >= 0 && primary.right <= viewport.right)
-        assertTrue("primary and Dictate do not overlap", primary.left >= dictate.right || primary.top >= dictate.bottom || dictate.top >= primary.bottom)
-        assertTrue("measured list clears paused controls", compose.onNodeWithTag("notes-library-list").fetchSemanticsNode().boundsInRoot.bottom <= minOf(primary.top, dictate.top))
+        assertTrue("measured list clears paused controls", compose.onNodeWithTag("notes-library-list").fetchSemanticsNode().boundsInRoot.bottom <= primary.top)
         compose.runOnIdle { live.model.togglePause(); live.idle() }
         search("design")
         // At 200% font the sticky recording card and the first rows share one viewport: the row is past the fold

@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -79,6 +80,35 @@ internal val LocalChirpRoles = staticCompositionLocalOf { ChirpRoles.Light }
 /** The fixed brand roles outside Compose (the floating mic panel and the keyboard strip fallback). */
 internal fun chirpRoles(night: Boolean): ChirpRoles = if (night) ChirpRoles.Dark else ChirpRoles.Light
 
+/**
+ * Option 1's Home palette (the board's app tokens), scoped to the Notes library, its chrome and the shell's navigation
+ * in the default theme, so the editor, HUD, recording overlays and the keyboard keep the Pond scheme: light
+ * surface/chrome/rule are `#fdfdfb`/`#f1f1ee`/`#dedfd9`, dark `#191b1a`/`#222522`/`#3b403b`; ink/muted `#252724`/`#60645e`
+ * light and `#eeefe8`/`#b3b8ac` dark; Record is `#ab440f` on `#fff9f3` light and `#ffb180` on `#382014` dark.
+ */
+internal data class HomePalette(
+    val surface: Color, val chrome: Color, val rule: Color, val ink: Color, val muted: Color,
+    val record: Color, val onRecord: Color,
+) {
+    companion object {
+        val Light = HomePalette(
+            surface = Color(0xFFFDFDFB), chrome = Color(0xFFF1F1EE), rule = Color(0xFFDEDFD9),
+            ink = Color(0xFF252724), muted = Color(0xFF60645E), record = Color(0xFFAB440F), onRecord = Color(0xFFFFF9F3))
+        val Dark = HomePalette(
+            surface = Color(0xFF191B1A), chrome = Color(0xFF222522), rule = Color(0xFF3B403B),
+            ink = Color(0xFFEEEFE8), muted = Color(0xFFB3B8AC), record = Color(0xFFFFB180), onRecord = Color(0xFF382014))
+    }
+}
+
+/** The Home palette for the mounted theme, whatever colour scheme (Pond or wallpaper) the rest of the app carries. */
+internal val LocalHomePalette = staticCompositionLocalOf { HomePalette.Light }
+
+@Composable
+internal fun homePalette(): HomePalette = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) HomePalette.Dark else HomePalette.Light
+
+/** The live "App colours" choice (Pond or Match wallpaper); "Match wallpaper" keeps the system scheme everywhere. */
+internal val LocalAppColour = staticCompositionLocalOf { AppColour.POND }
+
 /** Shape and type tokens shared by every Chirp screen. */
 internal object ChirpTokens {
     val shapes = Shapes(extraSmall = RoundedCornerShape(4.dp), small = RoundedCornerShape(8.dp),
@@ -111,7 +141,8 @@ internal fun ChirpTheme(dark: Boolean = isSystemInDarkTheme(), colour: AppColour
     val context = LocalContext.current
     val colors = remember(context, dark, colour) { chirpColorScheme(context, dark, colour) }
     // MotionScheme.expressive() and MaterialExpressiveTheme are not public in material3 1.4.0 (BOM 2026.09.00); standard motion until they are.
-    CompositionLocalProvider(LocalChirpRoles provides if (dark) ChirpRoles.Dark else ChirpRoles.Light) {
+    CompositionLocalProvider(LocalChirpRoles provides if (dark) ChirpRoles.Dark else ChirpRoles.Light,
+        LocalAppColour provides colour) {
         MaterialTheme(colorScheme = colors, shapes = ChirpTokens.shapes, typography = ChirpTokens.typography, content = content)
     }
 }
