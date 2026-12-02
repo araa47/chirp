@@ -18,6 +18,12 @@ dependencies = [
 cleanup = ["llama-cpp-python>=0.3.16"]
 sensevoice = ["sherpa-onnx==1.13.8", "sherpa-onnx-core==1.13.8"]
 onnx = ["onnx-asr>=0.12.0"]
+granite = [
+  "transcribe-cpp==0.4.2; sys_platform == 'darwin' and platform_machine == 'arm64'",
+  "transcribe-cpp-native==0.4.2; sys_platform == 'darwin' and platform_machine == 'arm64'",
+  "sherpa-onnx==1.13.8; sys_platform == 'darwin' and platform_machine == 'arm64'",
+  "sherpa-onnx-core==1.13.8; sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
 
 [dependency-groups]
 dev = ["pytest>=9.1.1", "pytest-asyncio>=1.4.0", "ruff>=0.17.1", "websockets>=17.2", "jiwer>=4.0.0"]
@@ -47,3 +53,5 @@ select = ["E", "F", "I", "UP", "B", "ASYNC"]
 [tool.uv]
 # This milestone explicitly measures the latest stable stack as of its implementation date.
 exclude-newer = "2026-11-01T23:59:59Z"
+# The measured Granite runtime was published on November 12.
+exclude-newer-package = { transcribe-cpp = "2026-11-12T23:59:59Z", transcribe-cpp-native = "2026-11-12T23:59:59Z" }

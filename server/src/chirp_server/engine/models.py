@@ -80,6 +80,10 @@ def fetch(engine: str | None = None) -> Path:
     from ..platforms import default_engine
 
     engine = engine or default_engine()
+    if engine == "granite":
+        from .granite_models import fetch as fetch_granite
+
+        return fetch_granite()
     if engine == "sensevoice":
         from .sensevoice_models import fetch as fetch_sensevoice
 

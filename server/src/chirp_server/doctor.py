@@ -561,6 +561,33 @@ async def check_sensevoice(model_dir, num_threads, quick):
         await worker.close()
 
 
+async def check_granite(model_dir, quick):
+    from .engine import EngineWorker
+    from .engine.granite import RUNTIME_HINT, Granite, runtime
+    from .engine.granite_models import FETCH_COMMAND, discover, require_platform
+
+    try:
+        require_platform()
+    except ValueError as exc:
+        return Check("granite", FAIL, str(exc))
+    hint = f"{RUNTIME_HINT}. Then run {FETCH_COMMAND}"
+    if quick:
+        try:
+            discover(model_dir)
+            runtime()
+            return Check("granite", OK, "runtime and verified local files found")
+        except (OSError, ValueError):
+            return Check("granite", FAIL, "runtime or model unavailable", hint)
+    worker = EngineWorker(Granite(model_dir))
+    try:
+        await worker.start()
+        return Check("granite", OK, "loaded verified local model and speech detector")
+    except Exception:
+        return Check("granite", FAIL, "local model load failed", hint)
+    finally:
+        await worker.close()
+
+
 def doctor(args, tailscale_status: tuple[int, str] | None = None) -> int:
     """Run every check in order; return 1 only when some check FAILs."""
     settings, config_check = load_settings(args.config)
@@ -574,6 +601,8 @@ def doctor(args, tailscale_status: tuple[int, str] | None = None) -> int:
                 check_onnx(model_dir, settings.onnx.providers, getattr(args, "quick", False))
             )
         )
+    elif engine == "granite":
+        checks.append(asyncio.run(check_granite(args.model_dir, getattr(args, "quick", False))))
     elif sensevoice:
         threads = getattr(args, "sensevoice_num_threads", None)
         checks.append(

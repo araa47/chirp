@@ -6,7 +6,7 @@
 #   install-server.sh SOURCE_DIR
 #
 # SOURCE_DIR holds pyproject.toml, uv.lock and src/chirp_server/. Needs `uv` on PATH. It copies only those, keeps the
-# existing virtual environment (and the SenseVoice runtime if the app added it), runs a locked `uv sync`, and writes the
+# existing virtual environment and optional speech runtimes, runs a locked `uv sync`, and writes the
 # identity the server reports in its health (see build-id.sh). It never downloads models and never touches the LaunchAgent or a running server.
 set -euo pipefail
 if [ $# -ne 1 ] || [ ! -f "$1/pyproject.toml" ] || [ ! -f "$1/uv.lock" ] || [ ! -d "$1/src/chirp_server" ]; then
@@ -24,7 +24,7 @@ mkdir -p "$SERVER"
 cp "$SOURCE/pyproject.toml" "$SOURCE/uv.lock" "$SERVER/"
 mkdir -p "$SERVER/src/chirp_server"
 rsync -a --exclude __pycache__ --exclude BUILD_COMMIT "$SOURCE/src/chirp_server/" "$SERVER/src/chirp_server/"
-# Keep the optional SenseVoice runtime if the app added it; a plain sync would remove it.
+# Keep installed optional speech runtimes across server updates.
 EXTRA=
 # Intel Macs use portable Parakeet; MLX wheels are installed only on arm64.
 if [ "$(uname -m)" != arm64 ]; then
@@ -34,6 +34,8 @@ if [ "$(uname -m)" != arm64 ]; then
   # Chirp downloads through Python; llama.cpp needs no HTTPS/OpenSSL dependency
   # (which can otherwise resolve to an incompatible arm64 Homebrew library).
   export CMAKE_ARGS="${CMAKE_ARGS:-} -DGGML_NATIVE=OFF -DLLAMA_OPENSSL=OFF"
+elif "$SERVER/.venv/bin/python" -c 'import importlib.util as u, sys; sys.exit(not u.find_spec("transcribe_cpp"))' 2>/dev/null; then
+  EXTRA='--extra granite'
 fi
 if "$SERVER/.venv/bin/python" -c 'import importlib.util as u, sys; sys.exit(not u.find_spec("sherpa_onnx"))' 2>/dev/null; then
   EXTRA="$EXTRA --extra sensevoice"

@@ -87,14 +87,22 @@ def fetch() -> Path:
 
     directory = model_root() / "sensevoice-small"
     snapshot_download(REPOSITORY, revision=REVISION, local_dir=directory, allow_patterns=HUB_FILES)
-    return fetch_vad(directory)
+    fetch_vad(directory)
+    return discover(directory)
 
 
-def fetch_vad(directory: Path) -> Path:
-    if (directory / "silero_vad.onnx").is_file():
-        with (directory / "silero_vad.onnx").open("rb") as existing:
-            if hashlib.file_digest(existing, "sha256").hexdigest() == VAD_SHA256:
-                return discover(directory)
+def matches_sha256(path: Path, sha256: str) -> bool:
+    try:
+        with path.open("rb") as artifact:
+            return hashlib.file_digest(artifact, "sha256").hexdigest() == sha256
+    except FileNotFoundError:
+        return False
+
+
+def fetch_vad(directory: Path) -> None:
+    target = directory / "silero_vad.onnx"
+    if matches_sha256(target, VAD_SHA256):
+        return
     # The release URL is mutable, so pin its content too. Never install a partial
     # download or an unverified replacement over an existing VAD model.
     temporary = None
@@ -110,8 +118,7 @@ def fetch_vad(directory: Path) -> Path:
                 output.write(chunk)
         if digest.hexdigest() != VAD_SHA256:
             raise ValueError("Silero VAD checksum mismatch; model was not installed")
-        os.replace(temporary, directory / "silero_vad.onnx")
+        os.replace(temporary, target)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
-    return discover(directory)

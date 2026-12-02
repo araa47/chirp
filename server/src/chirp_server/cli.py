@@ -179,11 +179,14 @@ def voices(library, args):
         )
 
 
+SPEECH_ENGINES = ("mlx", "onnx", "sensevoice", "granite")
+
+
 def parser():
     result = argparse.ArgumentParser(description="Private local streaming dictation")
     result.add_argument("--config", type=Path)
     result.add_argument("--model-dir", type=Path)
-    result.add_argument("--engine", choices=["mlx", "onnx", "sensevoice"], default=None)
+    result.add_argument("--engine", choices=SPEECH_ENGINES, default=None)
     result.add_argument("--sensevoice-num-threads", type=int, default=None)
     for kind in ("intra", "inter"):
         result.add_argument(
@@ -219,7 +222,7 @@ def parser():
     saved.add_argument("--json", action="store_true")
     model = commands.add_parser("model")
     model.add_argument("action", choices=["fetch"])
-    model.add_argument("--engine", choices=["mlx", "onnx", "sensevoice"], default=argparse.SUPPRESS)
+    model.add_argument("--engine", choices=SPEECH_ENGINES, default=argparse.SUPPRESS)
     model.add_argument("--cleanup", nargs="?", const="", default=None, metavar="ID")
     model.add_argument(
         "--speakers", action="store_true", help="the Live Notes speaker-label model (27 MB)"
@@ -326,8 +329,10 @@ def main():
                 settings.speech_model = "parakeet-v2"
                 apply_settings(settings)
             settings.engine = args.engine
-        if settings.engine == "sensevoice":
+        if settings.engine in {"sensevoice", "granite"}:
+            # Existing paths may point at a different engine's saved model.
             settings.model_dir = None
+        if settings.engine == "sensevoice":
             settings.speech_model = "sensevoice-small"
         if args.model_dir is not None:
             settings.model_dir = args.model_dir
