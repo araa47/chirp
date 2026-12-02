@@ -24,8 +24,8 @@ enum KeyboardPalette {
     static let surfaceRaised = color(ChirpColor.Pond.surfaceRaised)
     static let ink = color(ChirpColor.Pond.ink)
     static let inkMuted = color(ChirpColor.Pond.inkMuted)
-    /// Ink on the `moonFill` while polishing: dark in both modes, because the moon fill is gold in both.
-    static let onMoonFill = UIColor(red: 0x40 / 255, green: 0x2D / 255, blue: 0, alpha: 1)
-    /// Ink on the `record` Stop fill: white on the light red, pond ink on the dark mode's light red.
-    static let onRecord = color((light: (r: 1, g: 1, b: 1), dark: (r: 0x0D / 255.0, g: 0x15 / 255.0, b: 0x26 / 255.0)))
+    /// Ink on the `moonFill` while polishing.
+    static let onMoonFill = color(ChirpColor.Pond.onMoonFill)
+    /// Ink on the `record` Stop fill.
+    static let onRecord = color(ChirpColor.Pond.onRecord)
 }

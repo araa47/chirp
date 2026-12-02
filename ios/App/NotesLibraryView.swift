@@ -119,7 +119,7 @@ struct NotesLibraryView: View {
                                 HStack(alignment: .top, spacing: 12) {
                                     Ripple(level: 0.25).frame(width: 36, height: 36)
                                     VStack(alignment: .leading, spacing: 8) {
-                                        Text(notes.recordingTitle).font(.system(.headline, design: .serif)).foregroundStyle(Color.chirp.ink)
+                                        Text(notes.recordingTitle).font(.headline).foregroundStyle(Color.chirp.ink)
                                         Text(clock(notes.recordingElapsed)).font(ChirpType.timer()).foregroundStyle(Color.chirp.record)
                                         Text(notes.recordingPreview.isEmpty ? "Listening…" : notes.recordingPreview)
                                             .font(.subheadline).foregroundStyle(Color.chirp.inkMuted).lineLimit(2)
@@ -227,7 +227,7 @@ struct NotesLibraryView: View {
     }
 
     private func rowTitle(_ entry: NotesLibraryEntry) -> some View {
-        Text(highlight(entry.title)).font(.system(.headline, design: .serif)).foregroundStyle(Color.chirp.ink)
+        Text(highlight(entry.title)).font(.headline).foregroundStyle(Color.chirp.ink)
     }
 
     /// "Just now", "5 min ago", "Yesterday": refreshed each minute.
@@ -275,9 +275,8 @@ struct NotesLibraryView: View {
                     .accessibilityShowsLargeContentViewer()
                 Button { if notes.isActive { confirmRecording = true } else { Task { await startRecording() } } } label: {
                     Label("Record", systemImage: "record.circle").font(.headline).padding(.vertical, 8).lineLimit(1)
-                }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(Color.chirp.koi)
+                }.buttonStyle(.pondPrimaryCompact)
                     // ⌘N and ⇧⌘R are the Notes menu's (NotesCommands), so they work from every tab.
-                    .foregroundStyle(Color.chirp.onKoi)
                     .accessibilityShowsLargeContentViewer()
                     .accessibilityIdentifier("chirp.notes.record")
             }
@@ -430,7 +429,7 @@ private struct RecentlyDeletedView: View {
                 ForEach(notes.recentlyDeleted) { entry in
                     HStack(alignment: .top, spacing: 12) {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(entry.title).font(.system(.headline, design: .serif))
+                            Text(entry.title).font(.headline)
                             Text(entry.snippet).font(.subheadline).foregroundStyle(Color.chirp.inkMuted).lineLimit(2)
                             if let date = entry.deletedAt { Text(RecentlyDeletedCopy.daysLeft(since: date)).font(.footnote).foregroundStyle(Color.chirp.inkMuted) }
                         }

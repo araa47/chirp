@@ -19,22 +19,29 @@ import Testing
         (top.r * alpha + bottom.r * (1 - alpha), top.g * alpha + bottom.g * (1 - alpha), top.b * alpha + bottom.b * (1 - alpha))
     }
 
-    @Test func thePaletteMatchesTheRosterAndTheChipReadsInBothThemes() {
+    @Test func thePaletteMatchesTheRosterAndTheNameReadsOnEveryWash() {
         #expect(SpeakerPalette.light.count == SpeakerRoster.paletteSize && SpeakerPalette.dark.count == SpeakerRoster.paletteSize)
         typealias Token = (light: ChirpColor.RGB, dark: ChirpColor.RGB)
         let surfaces: [Token] = [ChirpColor.Pond.surface, ChirpColor.Pond.background, ChirpColor.Pond.surfaceRaised]
         for (i, (hue, hueDark)) in zip(SpeakerPalette.light, SpeakerPalette.dark).enumerated() {
             for surface in surfaces {
-                // The hue is the chip's dot and tint: a graphic needs 3:1 against what it sits on…
-                #expect(contrast(hue, surface.light) >= 3, "light dot \(i)")
-                #expect(contrast(hueDark, surface.dark) >= 3, "dark dot \(i)")
-                // …and the name, in Pond ink, needs 4.5:1 on the tinted capsule.
+                // The hue is a decorative dot beside the name and a wash behind it. The name, in Pond ink, needs 4.5:1 on the wash.
                 let lightChip = blend(hue, over: surface.light, SpeakerPalette.tint.light)
                 let darkChip = blend(hueDark, over: surface.dark, SpeakerPalette.tint.dark)
                 #expect(contrast(ChirpColor.Pond.ink.light, lightChip) >= 4.5, "light name \(i)")
                 #expect(contrast(ChirpColor.Pond.ink.dark, darkChip) >= 4.5, "dark name \(i)")
             }
         }
+    }
+
+    @Test func theRosterIsTheSevenAccentsThenANeutral() {
+        let accents = ChirpColor.Pond.accents.prefix(7)
+        for (i, accent) in accents.enumerated() {
+            #expect(SpeakerPalette.light[i] == accent.light && SpeakerPalette.dark[i] == accent.dark, "slot \(i + 1)")
+        }
+        // Slot 8 is not saffron (that is the AI mark): it is the muted grey.
+        #expect(SpeakerPalette.light[7] == ChirpColor.Pond.inkMuted.light && SpeakerPalette.dark[7] == ChirpColor.Pond.inkMuted.dark)
+        #expect(SpeakerPalette.light[7] != ChirpColor.Pond.saffron.light)
     }
 
     @Test func eachPersonHasADistinctHueAndTheIndexWraps() {

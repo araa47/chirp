@@ -149,7 +149,7 @@ struct SwitchRow: View {
 
     private var toggle: some View {
         Toggle("", isOn: Binding(get: { isOn }, set: set))
-            .labelsHidden().tint(Color.chirp.koi).fixedSize().disabled(disabled)
+            .labelsHidden().tint(Color.chirp.lily).fixedSize().disabled(disabled)
             .accessibilityLabel([title, summary].compactMap { $0 }.joined(separator: ", "))
             .accessibilityIdentifier(identifier ?? "")
     }

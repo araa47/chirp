@@ -10,7 +10,7 @@ struct ChirpNotesActivity: Widget {
         ActivityConfiguration(for: ChirpNotesActivityAttributes.self) { context in
             VStack(alignment: .leading, spacing: 12) {
                 Text(context.state.title ?? "Live Notes")
-                    .font(.system(.headline, design: .serif).weight(.semibold))
+                    .font(.headline.weight(.semibold))
                     .foregroundStyle(Color.chirp.ink).lineLimit(1)
                 HStack(spacing: 8) {
                     NotesStatusLine(state: context.state)
@@ -29,7 +29,7 @@ struct ChirpNotesActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.center) {
                     Text(context.state.title ?? "Live Notes")
-                        .font(.system(.headline, design: .serif).weight(.semibold)).foregroundStyle(Color.chirp.ink).lineLimit(1)
+                        .font(.headline.weight(.semibold)).foregroundStyle(Color.chirp.ink).lineLimit(1)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     NotesElapsed(state: context.state).font(ChirpType.timer(.subheadline)).foregroundStyle(Color.chirp.ink)

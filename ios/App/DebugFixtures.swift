@@ -332,4 +332,50 @@ struct SendFieldHost: UIViewRepresentable {
         func textFieldShouldReturn(_ textField: UITextField) -> Bool { sends.wrappedValue += 1; return false }
     }
 }
+
+/// `--chirp-control-matrix` (design-system screenshots): every system control the app uses that draws on the tint
+/// (switch, segmented picker, navigation buttons, tab bar, confirmation dialog, paste button), so a dark capture can
+/// prove none renders ink on ink. Synthetic labels only.
+struct ControlMatrix: View {
+    @State private var on = true
+    @State private var off = false
+    @State private var choice = 1
+    @State private var dialog = false
+    @State private var pasted = ""
+    var body: some View {
+        TabView {
+            NavigationStack {
+                Form {
+                    Section("Switch and picker") {
+                        Toggle("Remember voice", isOn: $on).tint(Color.chirp.lily)
+                        Toggle("Show raw", isOn: $off).tint(Color.chirp.lily)
+                        Picker("Style", selection: $choice) { Text("Raw").tag(0); Text("Clean").tag(1); Text("Notes").tag(2) }
+                            .pickerStyle(.segmented)
+                    }
+                    Section("Buttons") {
+                        Button("Plain action") {}
+                        Button("Delete everything", role: .destructive) { dialog = true }
+                        Button("Pond primary") {}.buttonStyle(.pondPrimary)
+                        Button("Bordered") {}.buttonStyle(.bordered)
+                        PasteButton(payloadType: String.self) { pasted = $0.first ?? "" }
+                            .labelStyle(.titleAndIcon).buttonBorderShape(.capsule).tint(Color.chirp.koi)
+                        ProgressView(value: 0.6).tint(Color.chirp.koi)
+                    }
+                }
+                .navigationTitle("Controls").navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") {} }
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") {} }
+                }
+                .confirmationDialog("Delete everything?", isPresented: $dialog, titleVisibility: .visible) {
+                    Button("Delete", role: .destructive) {}
+                    Button("Cancel", role: .cancel) {}
+                }
+            }
+            .tabItem { Label("Notes", systemImage: "note.text") }
+            Text("Second tab").tabItem { Label("Settings", systemImage: "gearshape") }
+        }
+        .tint(Color.chirp.koi)
+    }
+}
 #endif

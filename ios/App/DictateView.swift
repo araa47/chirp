@@ -359,7 +359,7 @@ struct MicButton: View {
                 }
                 .accessibilityLabel("Stop dictation").accessibilityIdentifier("chirp.dictation.stop")
             case .correcting:
-                disc(fill: Color.chirp.moonFill, size: size, ink: Color(red: 0x40 / 255, green: 0x2D / 255, blue: 0)) {
+                disc(fill: Color.chirp.moonFill, size: size, ink: Color.chirp.onMoonFill) {
                     Image(systemName: "sparkles").font(.system(size: size * 0.34, weight: .semibold))
                         .symbolEffect(.pulse, isActive: !reduceMotion)
                 }

@@ -95,4 +95,16 @@ final class ChirpScreenshotUITests: XCTestCase {
         }
         XCUIDevice.shared.orientation = .portrait
     }
+
+    /// The system controls that draw on the tint, in whatever appearance `simctl ui` set: dark must show no ink on ink.
+    @MainActor func testCaptureControlMatrix() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--chirp-ui-test", "--chirp-control-matrix"] + extra
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Remember voice"].waitForExistence(timeout: 10))
+        shot("control-matrix", app)
+        app.buttons["Delete everything"].tap()
+        XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 5))
+        shot("control-matrix-dialog", app)
+    }
 }
