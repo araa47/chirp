@@ -1,7 +1,7 @@
 import AppKit
 import QuartzCore
 
-/// An on/off control in a Settings row: an `NSSwitch` in Pond (the black-and-white design's switch row) and the
+/// An on/off control in a Settings row: Chirp's switch (`SettingsSwitch`) in Pond (the black-and-white design's switch row) and the
 /// classic checkbox in v2. Both keep the same title, state, target/action and accessibility label, so callers set and
 /// read them the same way.
 @MainActor
@@ -14,28 +14,153 @@ public protocol SettingsToggleControl: NSControl {
 
 extension NSButton: SettingsToggleControl {}
 
-/// The Pond switch: a small `NSSwitch` that carries its row's title, which the row shows as its label and which is the
-/// switch's accessibility label. AppKit has no switch tint API, so "on" is the accent colour (ink, `#737371` in dark).
+/// The Pond switch (recipe B9), drawn by Chirp so "on" is unmistakable: a green (`lily`) track with a white knob on the
+/// right, against the grey `track` with the knob on the left. `NSSwitch` can't do that: it fills with the accent colour,
+/// which in dark (`#737371`, dimmed further while the window isn't key) is barely apart from its off track.
+///
+/// It keeps `NSSwitch`'s API where callers use it (`state`, target/action, `isEnabled`), carries its row's title (the
+/// row shows it as the label; it is the accessibility label), and is a switch to VoiceOver (checkbox role, switch
+/// subrole, value 0/1). Click or Space toggles it and sends the action. The knob slides over 0.2 s, or jumps under
+/// Reduce Motion.
 @MainActor
-public final class SettingsSwitch: NSSwitch, SettingsToggleControl {
+public final class SettingsSwitch: NSControl, SettingsToggleControl {
+    /// 51 × 31 proportions at the Mac's small control height.
+    public static let size = NSSize(width: 36, height: 22)
+
     public var title: String {
         didSet { setAccessibilityLabel(title) }
+    }
+    public var state: NSControl.StateValue = .off {
+        didSet {
+            guard state != oldValue else { return }
+            setAccessibilityValue(NSNumber(value: state == .on ? 1 : 0))
+            layoutKnob(animated: window != nil)
+            restyle()
+        }
     }
     /// A switch is never mixed; this keeps `SettingsToggleControl`'s checkbox API.
     public var allowsMixedState: Bool {
         get { false }
         set {}
     }
+    // Stored here: NSControl keeps these in a cell, and this control draws without one.
+    private weak var storedTarget: AnyObject?
+    private var storedAction: Selector?
+    private var switchEnabled = true
+    override public var target: AnyObject? {
+        get { storedTarget }
+        set { storedTarget = newValue }
+    }
+    override public var action: Selector? {
+        get { storedAction }
+        set { storedAction = newValue }
+    }
+    override public var isEnabled: Bool {
+        get { switchEnabled }
+        set { switchEnabled = newValue; restyle() }
+    }
+
+    private let track = CALayer()
+    private let knob = CALayer()
 
     public init(title: String) {
         self.title = title
-        super.init(frame: .zero)
-        controlSize = .small
+        super.init(frame: NSRect(origin: .zero, size: Self.size))
+        wantsLayer = true
+        track.cornerCurve = .continuous
+        knob.backgroundColor = NSColor.white.cgColor
+        knob.shadowColor = NSColor.black.cgColor
+        knob.shadowOpacity = 0.25
+        knob.shadowRadius = 1.5
+        knob.shadowOffset = CGSize(width: 0, height: -1)
+        layer?.addSublayer(track)
+        layer?.addSublayer(knob)
+        focusRingType = .exterior
+        setAccessibilityElement(true)
+        setAccessibilityRole(.checkBox)
+        setAccessibilitySubrole(.switch)
         setAccessibilityLabel(title)
+        setAccessibilityValue(NSNumber(value: 0))
         setContentHuggingPriority(.required, for: .horizontal)
+        setContentHuggingPriority(.required, for: .vertical)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+        restyle()
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError("not used") }
+
+    override public var intrinsicContentSize: NSSize { Self.size }
+    override public var isFlipped: Bool { true }
+
+    override public func layout() {
+        super.layout()
+        layoutKnob(animated: false)
+    }
+
+    private func layoutKnob(animated: Bool) {
+        let bounds = self.bounds
+        let inset: CGFloat = 2
+        let side = bounds.height - 2 * inset
+        CATransaction.begin()
+        let animate = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        CATransaction.setDisableActions(!animate)
+        CATransaction.setAnimationDuration(0.2)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1))
+        track.frame = bounds
+        track.cornerRadius = bounds.height / 2
+        knob.frame = CGRect(x: state == .on ? bounds.width - inset - side : inset, y: inset, width: side, height: side)
+        knob.cornerRadius = side / 2
+        CATransaction.commit()
+    }
+
+    private func restyle() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            CATransaction.begin()
+            CATransaction.setDisableActions(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+            track.backgroundColor = ChirpColor.dynamic(state == .on ? .lily : .track).cgColor
+            // The off track carries an inkMuted outline, so the control's edge stands 3:1 off the card (as Android's).
+            track.borderWidth = state == .on ? 0 : 1
+            track.borderColor = ChirpColor.dynamic(.inkMuted).withAlphaComponent(0.6).cgColor
+            layer?.opacity = switchEnabled ? 1 : 0.4
+            CATransaction.commit()
+        }
+    }
+
+    override public func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        restyle()
+    }
+
+    /// Flips the switch as a person would, and sends the action.
+    private func toggle() {
+        guard switchEnabled else { return }
+        state = state == .on ? .off : .on
+        if let action { sendAction(action, to: target) }
+    }
+
+    override public func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override public func mouseDown(with event: NSEvent) {
+        guard switchEnabled, let window else { return }
+        // Toggle when the press ends inside, like a native control.
+        while let next = window.nextEvent(matching: [.leftMouseUp, .leftMouseDragged]) {
+            if next.type == .leftMouseUp {
+                if bounds.contains(convert(next.locationInWindow, from: nil)) { toggle() }
+                return
+            }
+        }
+    }
+    override public func performClick(_ sender: Any?) { toggle() }
+    override public func accessibilityPerformPress() -> Bool { toggle(); return switchEnabled }
+
+    override public var acceptsFirstResponder: Bool { switchEnabled }
+    override public var canBecomeKeyView: Bool { switchEnabled }
+    override public func keyDown(with event: NSEvent) {
+        if event.charactersIgnoringModifiers == " " { toggle() } else { super.keyDown(with: event) }
+    }
+    override public var focusRingMaskBounds: NSRect { bounds }
+    override public func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
+    }
 }
 
 public enum SettingsToggle {

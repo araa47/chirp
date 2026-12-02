@@ -196,8 +196,8 @@ import Testing
         #expect(form.launch.state == .off)
     }
 
-    /// Pond's Settings rows are switch rows: every former checkbox is a small `NSSwitch` trailing in its row, the row's
-    /// label is the old checkbox title, and the switch's accessibility label names the row. v2 keeps the checkboxes.
+    /// Pond's Settings rows are switch rows: every former checkbox is a Chirp switch trailing in its row, the row's label
+    /// is the old checkbox title, and the switch's accessibility label names the row. v2 keeps the checkboxes.
     @Test func everyFormerCheckboxIsASwitchNamedByItsRow() {
         let form = SettingsForm(SettingsState())
         let toggles: [any SettingsToggleControl] = [
@@ -208,8 +208,8 @@ import Testing
         ]
         for toggle in toggles {
             let control = toggle as NSControl
-            #expect(control is NSSwitch, "\(toggle.title) is \(type(of: control))")
-            #expect(control.controlSize == .small, "\(toggle.title)")
+            #expect(control is SettingsSwitch, "\(toggle.title) is \(type(of: control))")
+            #expect(control.intrinsicContentSize == SettingsSwitch.size, "\(toggle.title)")
             let label = control.accessibilityLabel() ?? ""
             #expect(label == toggle.title || label.hasPrefix(toggle.title), "\(toggle.title): \(label)")
             // The row it sits in shows the title as its label (Saved voices draws its own row).
@@ -219,7 +219,52 @@ import Testing
             }
         }
         let v2 = ChirpDesign.with(.v2) { SettingsForm(SettingsState()) }
-        #expect((v2.launch as NSControl) is NSButton && !((v2.launch as NSControl) is NSSwitch))
+        #expect((v2.launch as NSControl) is NSButton && !((v2.launch as NSControl) is SettingsSwitch))
+    }
+
+    /// The switch is unmistakable: its green on-track stands 3:1 off the card and the page in both themes (B9, §2.1),
+    /// and it is far from the off track. It is Chirp-drawn, so an inactive window doesn't dim it.
+    @Test func theSwitchOnTrackStandsOffTheCard() {
+        func lum(_ c: ChirpColor.RGB) -> Double {
+            func lin(_ v: Double) -> Double { v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+        }
+        func contrast(_ a: ChirpColor.RGB, _ b: ChirpColor.RGB) -> Double {
+            let (x, y) = (lum(a), lum(b)); return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+        }
+        let p = ChirpColor.Pond.self
+        for dark in [false, true] {
+            let pick = { (pair: ChirpColor.Pair) in dark ? pair.dark : pair.light }
+            #expect(contrast(pick(p.lily), pick(p.surface)) >= 3, "on vs card, dark=\(dark)")
+            #expect(contrast(pick(p.lily), pick(p.background)) >= 3, "on vs page, dark=\(dark)")
+            #expect(contrast(pick(p.lily), pick(p.track)) >= 3, "on vs off, dark=\(dark)")
+            #expect(contrast(pick(p.inkMuted), pick(p.surface)) >= 3, "off outline vs card, dark=\(dark)")
+        }
+    }
+
+    /// Same API as the checkbox it replaces: state, target/action, enabled, click and Space; VoiceOver sees a switch.
+    @Test func theSwitchTogglesSendsItsActionAndReadsAsASwitch() {
+        @MainActor final class Sink: NSObject { var hits: [NSControl.StateValue] = []
+            @objc func changed(_ sender: NSControl) { hits.append(sender.isToggleOn ? .on : .off) } }
+        let sink = Sink()
+        let toggle = SettingsSwitch(title: "Keep listening until I stop")
+        toggle.target = sink; toggle.action = #selector(Sink.changed(_:))
+        #expect(toggle.accessibilityRole() == .checkBox && toggle.accessibilitySubrole() == .switch)
+        #expect(toggle.accessibilityLabel() == "Keep listening until I stop" && (toggle.accessibilityValue() as? NSNumber) == 0)
+        toggle.performClick(nil)
+        #expect(toggle.state == .on && sink.hits == [.on] && (toggle.accessibilityValue() as? NSNumber) == 1)
+        _ = toggle.accessibilityPerformPress()
+        #expect(toggle.state == .off && sink.hits == [.on, .off])
+        let space = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                                     characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49)!
+        toggle.keyDown(with: space)
+        #expect(toggle.state == .on && sink.hits.count == 3)
+        toggle.isEnabled = false
+        toggle.performClick(nil)
+        #expect(toggle.state == .on && sink.hits.count == 3 && !toggle.acceptsFirstResponder)
+        // Setting the state in code (apply) doesn't send the action.
+        toggle.state = .off
+        #expect(sink.hits.count == 3)
     }
 
     /// Eyebrows and captions are muted ink on the page, and help lines muted ink on the card: AA in both appearances.
@@ -727,15 +772,15 @@ import Testing
         return count
     }
 
-    @Test func theBundledSettingsSwitchesUseTheInkAccentInLightMode() throws {
+    @Test func theSettingsSwitchesAreGreenWhenOn() throws {
         guard let general = try committed("settings-general-ready-light.png"),
               let voices = try committed("settings-saved-voices-ready-light.png") else { return }
-        // These bands hold the switches trailing in their rows (on: the AccentColor asset, ink in light). Nothing native
-        // is koi orange any more.
-        #expect(samples(general, x0: 1300, x1: 1370, near: (0, 0, 0), tolerance: 30) > 1)
+        // These bands hold the switches trailing in their rows: on is the green track (lily, #1B6E30 in light). Nothing
+        // native is koi orange any more.
+        #expect(samples(general, x0: 1300, x1: 1370, near: (27, 110, 48), tolerance: 14) > 1)
         #expect(samples(general, x0: 0, x1: 1440, near: (194, 90, 25)) == 0)
         // Saved voices is a detail page: its switch row sits in the detail column, past the sidebar.
-        #expect(samples(voices, x0: 1300, x1: 1370, near: (0, 0, 0), tolerance: 30) > 1)
+        #expect(samples(voices, x0: 1300, x1: 1370, near: (27, 110, 48), tolerance: 14) > 1)
         #expect(samples(voices, x0: 0, x1: 1440, near: (194, 90, 25)) == 0)
     }
 
