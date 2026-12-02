@@ -87,7 +87,7 @@ public final class SettingsShell: NSView, NSSearchFieldDelegate {
         for tab in SettingsTab.sidebar { list.addArrangedSubview(makeRow(tab)) }
 
         empty.font = MenuStyle.font
-        empty.textColor = .secondaryLabelColor
+        empty.textColor = SettingsLayout.secondary
         empty.isHidden = true
         empty.translatesAutoresizingMaskIntoConstraints = false
         sidebar.addSubview(empty)
@@ -356,11 +356,13 @@ final class SettingsSidebarRow: NSView {
         badgeWidth.constant = badge == 0 ? 0 : 16
         effectiveAppearance.performAsCurrentDrawingAppearance {
             layer?.backgroundColor = (isSelected ? SettingsLayout.selection : .clear).cgColor
-            tile.layer?.backgroundColor = (isSelected ? SettingsLayout.selectionTile : NSColor.labelColor.withAlphaComponent(0.1)).cgColor
-            icon.contentTintColor = isSelected ? SettingsLayout.onSelectionTile : .secondaryLabelColor
-            label.textColor = isSelected ? SettingsLayout.onSelection : .labelColor
+            let idleTile = SettingsLayout.isPond ? ChirpColor.translucent(.inkWash) : NSColor.labelColor.withAlphaComponent(0.1)
+            tile.layer?.backgroundColor = (isSelected ? SettingsLayout.selectionTile : idleTile).cgColor
+            icon.contentTintColor = isSelected ? SettingsLayout.onSelectionTile : SettingsLayout.secondary
+            label.textColor = isSelected ? SettingsLayout.onSelection : SettingsLayout.label
             label.font = .systemFont(ofSize: NSFont.systemFontSize, weight: isSelected ? .medium : .regular)
             badgeView.layer?.backgroundColor = MenuStyle.record.cgColor
+            badgeView.textColor = SettingsLayout.isPond ? ChirpColor.dynamic(.onRecord) : .white
         }
         setAccessibilityValue(isSelected ? 1 : 0)
         setAccessibilityLabel(badge > 0 ? "\(tab.title), \(badge) \(badge == 1 ? "permission needs" : "permissions need") attention" : tab.title)
@@ -383,7 +385,8 @@ final class SettingsDetailHost: NSView {
         backButton.imageHugsTitle = true
         backButton.isBordered = false
         backButton.font = .systemFont(ofSize: 13, weight: .medium)
-        backButton.contentTintColor = .controlAccentColor
+        // Pond's links are ink (the native accent is a mid grey in dark, for white labels on it); v2 keeps the accent.
+        backButton.contentTintColor = SettingsLayout.isPond ? SettingsLayout.label : .controlAccentColor
         backButton.target = self
         backButton.action = #selector(goBack)
         backButton.setAccessibilityLabel("Back to \(back)")

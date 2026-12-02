@@ -8,13 +8,13 @@ import ChirpCore
 public final class UpdateCheckView: NSView {
     public static let width: CGFloat = 460
 
-    public let gitHub = NSButton(title: UpdateReport.gitHubButtonTitle, target: nil, action: nil)
+    public let gitHub = LocalModelsView.button(UpdateReport.gitHubButtonTitle)
     /// "Retry" after a failed check, "Check Again" otherwise.
-    public let again = NSButton(title: UpdateReport.checkAgainButtonTitle, target: nil, action: nil)
-    public let serverFix = NSButton(title: ServerFix.update.buttonTitle, target: nil, action: nil)
-    /// Install Update, or Reinstall; only when it is offered or an update runs.
-    public let install = NSButton(title: AppInstall.installButtonTitle, target: nil, action: nil)
-    public let showLog = NSButton(title: AppInstall.showLogButtonTitle, target: nil, action: nil)
+    public let again = LocalModelsView.button(UpdateReport.checkAgainButtonTitle)
+    public let serverFix = LocalModelsView.button(ServerFix.update.buttonTitle)
+    /// Install Update, or Reinstall; only when it is offered or an update runs. The one ink button in Pond.
+    public let install = LocalModelsView.button(AppInstall.installButtonTitle, kind: .primary)
+    public let showLog = LocalModelsView.button(AppInstall.showLogButtonTitle)
 
     private let appIcon = NSImageView()
     private let appHeadline = NSTextField(wrappingLabelWithString: "")
@@ -55,7 +55,7 @@ public final class UpdateCheckView: NSView {
 
         let appRow = Self.row(icon: appIcon, spinner: appSpinner, headline: appHeadline)
         let serverRow = Self.row(icon: serverIcon, spinner: nil, headline: serverHeadline)
-        for text in [appDetails, serverDetails, installNote] { text.font = MenuStyle.secondaryFont; text.textColor = .secondaryLabelColor }
+        for text in [appDetails, serverDetails, installNote] { text.font = MenuStyle.secondaryFont; text.textColor = SettingsLayout.secondary }
         installRow = Self.row(icon: installIcon, spinner: installSpinner, headline: installNote)
         installNote.font = MenuStyle.secondaryFont
         let installLog = NSStackView(views: [showLog])
@@ -164,11 +164,13 @@ public final class UpdateCheckView: NSView {
     private static func secondary(_ string: String) -> NSTextField {
         let field = NSTextField(wrappingLabelWithString: string)
         field.font = MenuStyle.secondaryFont
-        field.textColor = .secondaryLabelColor
+        field.textColor = SettingsLayout.secondary
         return field
     }
 
     private static func section(_ name: String) -> NSTextField {
+        // Pond: the Settings eyebrow (11 semibold, muted, tracked). v2 keeps its 10 pt tertiary label.
+        if SettingsLayout.isPond { return SettingsLayout.eyebrow(name) }
         let field = NSTextField(labelWithString: name.uppercased())
         field.font = .systemFont(ofSize: 10, weight: .semibold)
         field.textColor = .tertiaryLabelColor

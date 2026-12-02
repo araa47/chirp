@@ -58,8 +58,8 @@ final class LocalModelsWindowController: NSObject {
     @objc private func speechPressed() { session.download(.speech) }
     @objc private func cleanupPressed() { session.download(.cleanup) }
     @objc private func startPressed() { session.start() }
-    @objc private func correctionPressed(_ sender: NSButton) {
-        settings.correction = sender.state == .on
+    @objc private func correctionPressed(_ sender: NSControl) {
+        settings.correction = sender.isToggleOn
         session.refresh()
     }
 

@@ -9,7 +9,7 @@ public final class DeviceActivityView: NSView, NSTableViewDataSource, NSTableVie
     public static let size = NSSize(width: 640, height: 440)
 
     public let filter = NSPopUpButton(frame: .zero, pullsDown: false)
-    public let doneButton = NSButton(title: "Done", target: nil, action: nil)
+    public let doneButton = LocalModelsView.button("Done", kind: .primary)
     public let table = NSTableView()
     private let scroll = NSScrollView()
     private let footer = SettingsForm.help("")
@@ -60,7 +60,7 @@ public final class DeviceActivityView: NSView, NSTableViewDataSource, NSTableVie
         scroll.borderType = .bezelBorder
         scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 220).isActive = true
 
-        empty.textColor = .secondaryLabelColor
+        empty.textColor = SettingsLayout.secondary
         empty.alignment = .center
         empty.isHidden = true
 

@@ -32,7 +32,7 @@ public final class AboutView: NSView {
     private var onNotices: (() -> Void)?
     /// "Check for Updates…" (the same window as the menu's row).
     private var onCheckUpdates: (() -> Void)?
-    public let checkUpdates = NSButton(title: "Check for Updates…", target: nil, action: nil)
+    public let checkUpdates = ChirpButton.settings("Check for Updates…")
 
     public init(icon: NSImage?, info: AboutInfo, onNotices: (() -> Void)? = nil, onCheckUpdates: (() -> Void)? = nil) {
         self.onNotices = onNotices
@@ -48,23 +48,26 @@ public final class AboutView: NSView {
         ])
 
         let name = NSTextField(labelWithString: "Chirp")
-        name.font = .systemFont(ofSize: 22, weight: .semibold)
+        name.font = .systemFont(ofSize: 22, weight: SettingsLayout.isPond ? .bold : .semibold)
         let version = NSTextField(labelWithString: info.line)
         version.font = MenuStyle.secondaryFont
-        version.textColor = .secondaryLabelColor
+        version.textColor = SettingsLayout.secondary
         version.setAccessibilityIdentifier("about-version")
         let blurb = NSTextField(wrappingLabelWithString: "Dictate into any app with a hotkey. Speech is recognised by your own chirp-server; audio goes nowhere else.")
         blurb.font = MenuStyle.secondaryFont
-        blurb.textColor = .secondaryLabelColor
+        blurb.textColor = SettingsLayout.secondary
         blurb.alignment = .center
         blurb.preferredMaxLayoutWidth = Self.width - 72
         let credits = NSTextField(wrappingLabelWithString: "Live Notes speaker labels run on this Mac with FluidAudio (Apache-2.0), NVIDIA Sortformer (CC-BY-4.0) and, for saved voices, pyannote WeSpeaker (CC-BY-4.0).")
         credits.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        credits.textColor = .tertiaryLabelColor
+        credits.textColor = SettingsLayout.isPond ? SettingsLayout.secondary : .tertiaryLabelColor
         credits.alignment = .center
         credits.preferredMaxLayoutWidth = Self.width - 72
 
-        let notices = NSButton(title: "Third-Party Notices…", target: self, action: #selector(openNotices))
+        // Pond: a small ghost pill (ink text); v2 keeps the inline bezel.
+        let notices: NSButton = SettingsLayout.isPond
+            ? ChirpButton(title: "Third-Party Notices…", kind: .ghost, target: self, action: #selector(openNotices))
+            : NSButton(title: "Third-Party Notices…", target: self, action: #selector(openNotices))
         notices.bezelStyle = .inline
         notices.controlSize = .small
         notices.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
