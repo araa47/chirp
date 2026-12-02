@@ -271,11 +271,17 @@ struct BubbleCard: View {
     struct State: Equatable { var tone: Tone; var clock: String? }
     let state: State
 
-    private static let record = Color(red: 0.93, green: 0.27, blue: 0.27)
+    /// The bubble is always dark, so it reads the dark tokens (no trait environment in the PiP layer).
+    private static func dark(_ token: (light: ChirpColor.RGB, dark: ChirpColor.RGB)) -> Color {
+        Color(.sRGB, red: token.dark.r, green: token.dark.g, blue: token.dark.b)
+    }
+    private static let record = dark(ChirpColor.Pond.record)
+    private static let done = dark(ChirpColor.Pond.lily)
+    private static let card = dark(ChirpColor.Pond.surface)
 
     var body: some View {
         ZStack {
-            Color(red: 0.11, green: 0.12, blue: 0.14)
+            Self.card
             switch state.tone {
             case .idle:
                 Circle().fill(Self.record).frame(width: 72, height: 72)
@@ -287,7 +293,7 @@ struct BubbleCard: View {
             case .polishing:
                 HStack(spacing: 18) { ForEach(0..<3, id: \.self) { _ in Circle().fill(Color.white.opacity(0.45)).frame(width: 18, height: 18) } }
             case .done:
-                Image(systemName: "checkmark").font(.system(size: 64, weight: .bold)).foregroundStyle(Color(red: 0.35, green: 0.78, blue: 0.55))
+                Image(systemName: "checkmark").font(.system(size: 64, weight: .bold)).foregroundStyle(Self.done)
             case .error:
                 Image(systemName: "exclamationmark").font(.system(size: 60, weight: .bold)).foregroundStyle(Color.white.opacity(0.5))
             }

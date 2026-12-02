@@ -234,7 +234,7 @@ struct NoteDetailView: View {
                 .buttonStyle(.bordered).buttonBorderShape(.capsule)
                 .accessibilityIdentifier("chirp.notes.pause")
             Button("Stop", systemImage: "stop.fill") { Task { await notes.stop() } }
-                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(Color.chirp.record).foregroundStyle(Color.chirp.onKoi)
+                .buttonStyle(.pondRecord())
                 .accessibilityIdentifier("chirp.notes.stop")
         } else if notes.state == .stopping {
             ProgressView("Finishing…").accessibilityIdentifier("chirp.notes.finishing")
@@ -245,7 +245,7 @@ struct NoteDetailView: View {
             Button(notes.document.sessions.isEmpty && notes.document.segments.isEmpty && notes.elapsed == 0 ? "Record" : "Continue recording", systemImage: "record.circle") {
                 player.stop()
                 if notes.isActive { confirmSwitch = true } else { Task { await notes.record() } }
-            }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(Color.chirp.koi).foregroundStyle(Color.chirp.onKoi)
+            }.buttonStyle(.pondPrimaryCompact)
                 .disabled(!notes.paired || notes.starting || session.armed || notes.isRetranscribing)
                 .accessibilityIdentifier("chirp.notes.record")
         }
@@ -334,7 +334,7 @@ struct NoteDetailView: View {
                 if notes.speakersAvailable {
                     Divider()
                     Toggle("Label speakers", systemImage: "person.2", isOn: Binding(get: { notes.labelSpeakers }, set: { notes.setLabelSpeakers($0) }))
-                        .accessibilityIdentifier("chirp.notes.speakers.toggle")
+                        .tint(Color.chirp.lily).accessibilityIdentifier("chirp.notes.speakers.toggle")
                 }
                 Divider()
                 Button("Notes settings", systemImage: "gearshape") { settings = true }.accessibilityIdentifier("chirp.notes.note.settings")
@@ -366,7 +366,7 @@ struct NoteDetailView: View {
                 Button("Name speakers", systemImage: "person.2") { if sizeClass == .regular { namingSpeakers = true } else { transcriptNamingSpeakers = true } }
                     .padding().disabled(notes.isRetranscribing).accessibilityIdentifier("chirp.notes.speakers.name.header")
             }
-            Toggle("Show raw", isOn: $showRaw).padding().accessibilityIdentifier("chirp.notes.raw")
+            Toggle("Show raw", isOn: $showRaw).tint(Color.chirp.lily).padding().accessibilityIdentifier("chirp.notes.raw")
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {

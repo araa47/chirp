@@ -100,7 +100,7 @@ for name, paths in memberships.items():
         links.append(add(f'link:{name}:KeyboardTyping', isa='PBXBuildFile', productRef=dep))
     phases.append(add('frameworks:' + name, isa='PBXFrameworksBuildPhase', buildActionMask=2147483647, files=links, runOnlyForDeploymentPostprocessing=0))
     resources = []
-    # The app's catalog (AppIcon, the koi AccentColor, the ChirpGlyph brand glyph, PondArt) also ships in the
+    # The app's catalog (AppIcon, the ink AccentColor, the ChirpGlyph brand glyph, PondArt) also ships in the
     # keyboard, so the keyboard shows the same verbatim glyph rather than an SF Symbol stand-in. The keyboard
     # does not set the accent name: its look is its own (#195).
     if name in ('ChirpIOS', 'ChirpKeyboard'):

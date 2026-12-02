@@ -476,7 +476,7 @@ struct RetranscribeSheet: View {
                                         .font(.footnote).foregroundStyle(Color.chirp.inkMuted)
                                 }.fixedSize(horizontal: false, vertical: true)
                             }
-                            .disabled(!offer.rebuildAvailable).accessibilityIdentifier("chirp.notes.retranscribe.rebuild")
+                            .tint(Color.chirp.lily).disabled(!offer.rebuildAvailable).accessibilityIdentifier("chirp.notes.retranscribe.rebuild")
                             if offer.withoutAudio > 0 {
                                 Text(NotesRetranscribeCopy.withoutAudio(offer.withoutAudio, of: offer.segments))
                                     .font(.subheadline.italic()).foregroundStyle(Color.chirp.inkMuted).fixedSize(horizontal: false, vertical: true)
@@ -495,8 +495,7 @@ struct RetranscribeSheet: View {
                         Button { notes.startRetranscribe(notes.retranscribeOffer ?? offer) } label: {
                             Text(offer.debugRetention ? NotesRetranscribeCopy.sendAnyway : NotesRetranscribeCopy.send).frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
-                        .tint(offer.debugRetention ? Color.chirp.record : Color.chirp.koi).foregroundStyle(Color.chirp.onKoi)
+                        .buttonStyle(offer.debugRetention ? .pondRecord(fullWidth: true) : .pondPrimary)
                         .padding(.top, 4).accessibilityIdentifier("chirp.notes.retranscribe.send")
                     }
                 }.padding(24).frame(maxWidth: 560, alignment: .leading).frame(maxWidth: .infinity)

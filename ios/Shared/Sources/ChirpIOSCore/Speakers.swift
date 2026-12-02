@@ -7,12 +7,12 @@ import UIKit
 /// Live Notes speaker labels on iOS (#201): the Pond-safe chip colours, and the words the app says about the Mac's
 /// speaker model. Names and labels are note content: nothing here logs them.
 public enum SpeakerPalette {
-    /// Eight hues, each at least 4.5:1 on the light Pond surfaces; the dark set is the same hues lifted for the night
-    /// pond. The same table as Android's `SpeakerColors` and the Mac's roster palette (`SpeakerRoster.paletteSize`).
-    public static let light: [ChirpColor.RGB] = [0xC2410C, 0x2F7A4F, 0x4F46E5, 0xA21CAF, 0x0F766E, 0x8A5A00, 0x0369A1, 0xBE123C]
-        .map(ChirpColor.hex)
-    public static let dark: [ChirpColor.RGB] = [0xFF8A4C, 0x7CCB9B, 0xA5B4FC, 0xF0ABFC, 0x5EEAD4, 0xF5C566, 0x7DD3FC, 0xFDA4AF]
-        .map(ChirpColor.hex)
+    /// Eight hues in the design system's accent order: camel, oxblood, olive, cobalt, blush, sage, stone, and a neutral
+    /// eighth (`inkMuted`), so a crowded room never shows an AI-saffron speaker. A hue is a dot and a wash, never text:
+    /// the name beside it is ink (≥4.5:1 on every wash). The same table as Android's `SpeakerColors` and the Mac's roster
+    /// palette (`SpeakerRoster.paletteSize`).
+    public static let light: [ChirpColor.RGB] = Array(ChirpColor.Pond.accents.prefix(7).map(\.light)) + [ChirpColor.Pond.inkMuted.light]
+    public static let dark: [ChirpColor.RGB] = Array(ChirpColor.Pond.accents.prefix(7).map(\.dark)) + [ChirpColor.Pond.inkMuted.dark]
 
     /// How strongly the chip's hue tints its own background (light, dark).
     public static let tint = (light: 0.12, dark: 0.18)

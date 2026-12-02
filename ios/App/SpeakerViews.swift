@@ -121,12 +121,12 @@ struct RenameSpeakerSheet: View {
                     Text("Used everywhere in this note: the transcript, the notes Chirp writes and exports.")
                 }
                 if notes.rememberVoices {
-                    Toggle("Remember voice", isOn: $remember).accessibilityIdentifier("chirp.notes.speaker.remember")
+                    Toggle("Remember voice", isOn: $remember).tint(Color.chirp.lily).accessibilityIdentifier("chirp.notes.speaker.remember")
                 }
                 if let offer {
                     Section {
                         Toggle("Also replace “\(offer.old)” with “\(offer.new)” in the notes (\(offer.count == 1 ? "1 place" : "\(offer.count) places"))",
-                               isOn: $replace).accessibilityIdentifier("chirp.notes.speaker.replace")
+                               isOn: $replace).tint(Color.chirp.lily).accessibilityIdentifier("chirp.notes.speaker.replace")
                     }
                 }
             }
@@ -235,7 +235,7 @@ struct NameSpeakersSheet: View {
                             }
                             if notes.rememberVoices {
                                 Toggle("Remember voice", isOn: Binding(get: { self.draft?.remember[id] != false }, set: { self.draft?.remember[id] = $0 }))
-                                    .accessibilityIdentifier("chirp.notes.speakers.remember.\(id)")
+                                    .tint(Color.chirp.lily).accessibilityIdentifier("chirp.notes.speakers.remember.\(id)")
                             }
                             if preview.namableSpeakers.count > 1 {
                                 Button("Same person as…") { focused = nil; mergingPerson = id }
@@ -247,7 +247,7 @@ struct NameSpeakersSheet: View {
                     if count > 0 {
                         Toggle("Also replace names in the notes (\(count == 1 ? "1 place" : "\(count) places"))",
                                isOn: Binding(get: { self.draft?.replace ?? true }, set: { self.draft?.replace = $0 }))
-                            .accessibilityIdentifier("chirp.notes.speakers.replace")
+                            .tint(Color.chirp.lily).accessibilityIdentifier("chirp.notes.speakers.replace")
                     }
                     Section {} footer: { Text("Names are used everywhere in this note: the transcript, the notes Chirp writes and exports.") }
                 }

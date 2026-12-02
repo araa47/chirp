@@ -73,7 +73,7 @@ struct ActivityCapsule: View {
     private var ink: Color {
         switch style {
         case .koi: Color.chirp.onKoi
-        case .record: Color(red: 1, green: 1, blue: 1)
+        case .record: Color.chirp.onRecord
         case .quiet: Color.chirp.ink
         case .recordOutline: Color.chirp.record
         }

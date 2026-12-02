@@ -36,6 +36,8 @@ struct ChirpScene: View {
             #if DEBUG
             if KeyboardTestMode.enabled {
                 KeyboardTestHost(model: coordinator)
+            } else if ProcessInfo.processInfo.arguments.contains("--chirp-control-matrix") {
+                ControlMatrix()
             } else {
                 root
             }

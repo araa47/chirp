@@ -9,15 +9,20 @@ import UIKit
 
 // MARK: - Buttons and chips
 
-/// The one koi primary action on a screen: a full-width filled capsule that wraps at large text sizes.
+/// The one ink primary action on a screen: a filled capsule (full-width by default) that wraps at large text sizes.
+/// `fill`/`ink` default to the tint and its on-colour; Stop and destructive confirmations pass `record`/`onRecord`.
 struct PondPrimaryButtonStyle: ButtonStyle {
+    var fill: Color = Color.chirp.koi
+    var ink: Color = Color.chirp.onKoi
+    var fullWidth = true
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.semibold)).multilineTextAlignment(.center)
-            .foregroundStyle(Color.chirp.onKoi)
-            .frame(maxWidth: .infinity, minHeight: 50).padding(.horizontal, ChirpSpacing.s16).padding(.vertical, ChirpSpacing.s4)
-            .background(Color.chirp.koi.opacity(enabled ? 1 : 0.4), in: Capsule())
+            .foregroundStyle(ink)
+            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: fullWidth ? 50 : 44)
+            .padding(.horizontal, ChirpSpacing.s16).padding(.vertical, ChirpSpacing.s4)
+            .background(fill.opacity(enabled ? 1 : 0.4), in: Capsule())
             .opacity(configuration.isPressed ? 0.85 : 1)
             .contentShape(Capsule())
     }
@@ -53,7 +58,15 @@ struct CapsuleChipStyle: ButtonStyle {
     }
 }
 
-extension ButtonStyle where Self == PondPrimaryButtonStyle { static var pondPrimary: PondPrimaryButtonStyle { .init() } }
+extension ButtonStyle where Self == PondPrimaryButtonStyle {
+    static var pondPrimary: PondPrimaryButtonStyle { .init() }
+    /// The primary capsule sized to its label, for docks and button rows.
+    static var pondPrimaryCompact: PondPrimaryButtonStyle { .init(fullWidth: false) }
+    /// Stop and other record-coloured fills (`record` with `onRecord`).
+    static func pondRecord(fullWidth: Bool = false) -> PondPrimaryButtonStyle {
+        .init(fill: Color.chirp.record, ink: Color.chirp.onRecord, fullWidth: fullWidth)
+    }
+}
 extension ButtonStyle where Self == PondTonalButtonStyle { static var pondTonal: PondTonalButtonStyle { .init() } }
 extension ButtonStyle where Self == CapsuleChipStyle { static var capsuleChip: CapsuleChipStyle { .init() } }
 
@@ -119,20 +132,14 @@ struct PondBanner: View {
         }
     }
 
-    /// Fill and ink. Error uses Android's errorContainer pair (the record family); the rest are Pond tokens.
+    /// Fill and ink. Error uses the errorContainer pair (the record family); the rest are Pond tokens.
     private var colors: (Color, Color) {
         switch kind {
         case .info, .success: (Color.chirp.surfaceRaised, Color.chirp.ink)
         case .warning: (Color.chirp.warningContainer, Color.chirp.onWarningContainer)
-        case .error: (PondBanner.errorContainer, PondBanner.onErrorContainer)
+        case .error: (Color.chirp.errorContainer, Color.chirp.onErrorContainer)
         }
     }
-    static let errorContainer = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark
-        ? UIColor(red: 0x5C / 255, green: 0x1D / 255, blue: 0x1D / 255, alpha: 1)
-        : UIColor(red: 0xFF / 255, green: 0xDA / 255, blue: 0xD5 / 255, alpha: 1) })
-    static let onErrorContainer = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark
-        ? UIColor(red: 0xFF / 255, green: 0xD9 / 255, blue: 0xD4 / 255, alpha: 1)
-        : UIColor(red: 0x5C / 255, green: 0x13 / 255, blue: 0x13 / 255, alpha: 1) })
 }
 
 // MARK: - Help behind ⓘ
