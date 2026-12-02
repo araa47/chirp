@@ -255,7 +255,7 @@ private fun <T> SegmentedChoice(options: List<T>, selected: T, labels: List<Stri
     val position by animateFloatAsState(index.toFloat(), if (animate) spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow) else snap(), label = "segment")
     BoxWithConstraints(Modifier.fillMaxWidth().testTag("choice-segmented").clip(CircleShape).background(scheme.secondaryContainer).padding(2.dp)) {
         val segment = maxWidth / options.size
-        Box(Modifier.offset(x = segment * position).width(segment).height(40.dp).background(roles.segThumb, CircleShape))
+        Box(Modifier.offset { androidx.compose.ui.unit.IntOffset((segment * position).roundToPx(), 0) }.width(segment).height(40.dp).background(roles.segThumb, CircleShape))
         Row(Modifier.fillMaxWidth()) {
             options.forEachIndexed { i, option ->
                 val chosen = i == index
