@@ -1,0 +1,65 @@
+{
+  "salt": "chirp-stt-2026-12",
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "macos": "27.2.1",
+  "macos_build": "26B131",
+  "ffmpeg": "ffmpeg version 9.1 Copyright (c) 2000-2026 the FFmpeg developers",
+  "numpy": "2.5.4",
+  "archives": {
+    "test-clean.tar.gz": {
+      "url": "https://www.openslr.org/resources/12/test-clean.tar.gz",
+      "md5": "32fa31d27d2e1cad72775fee3f4849a9",
+      "sha256": "39fde525e59672dc6d1551919b1478f724438a95aa55f874b576be21967e6c23"
+    },
+    "test-other.tar.gz": {
+      "url": "https://www.openslr.org/resources/12/test-other.tar.gz",
+      "md5": "fb5a50374b501bb3bac4815ee91d3135",
+      "sha256": "d09c181bba5cf717b3dee7d4d592af11a3ee3a09e08ae025c5506f6ebe961c29"
+    },
+    "fleurs-en_us-test.tar.gz": {
+      "url": "https://huggingface.co/datasets/google/fleurs/resolve/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data/en_us/audio/test.tar.gz",
+      "md5": "3d4d6ce80018628ab3104e0bdd75ea06",
+      "sha256": "d9c2e37b41aacd41bc283554a0a82b5476b36887049774ecb2819dcaaa55a356"
+    },
+    "fleurs-en_us-test.tsv": {
+      "url": "https://huggingface.co/datasets/google/fleurs/resolve/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data/en_us/test.tsv",
+      "md5": "3da19f0dcd45980a2bd12ee5c6d30f57",
+      "sha256": "74c046239374deeb60fa63f258f907388093a32bcaa3140965f70ef05c79f7ca"
+    }
+  },
+  "fleurs_revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+  "counts": {
+    "edge": 6,
+    "fleurs": 40,
+    "long-human": 5,
+    "long-synthetic": 2,
+    "ls-clean": 80,
+    "ls-other": 33,
+    "synthetic": 48
+  },
+  "seconds": {
+    "edge": 31.7,
+    "fleurs": 317.9,
+    "long-human": 219.2,
+    "long-synthetic": 85.8,
+    "ls-clean": 419.7,
+    "ls-other": 174.2,
+    "synthetic": 178.8
+  },
+  "manifest_sha256": "f597231d29174888558e5531357591d4d3a5fd2f45f2861f62d11523bf3cc272",
+  "say_voices": [
+    "Daniel (English (UK)) en_GB    # Hello! My name is Daniel.",
+    "Daniel (English (UK)) en_GB    # Hello! My name is Daniel.",
+    "Karen               en_AU    # Hello! My name is Karen.",
+    "Moira (English (Ireland)) en_IE    # Hello! My name is Moira.",
+    "Moira (English (Ireland)) en_IE    # Hello! My name is Moira.",
+    "Reed (English (US)) en_US    # Hello! My name is Reed.",
+    "Rishi (English (India)) en_IN    # Hello! My name is Rishi.",
+    "Rishi (English (India)) en_IN    # Hello! My name is Rishi.",
+    "Samantha (English (US)) en_US    # Hello! My name is Samantha.",
+    "Samantha (English (US)) en_US    # Hello! My name is Samantha.",
+    "Shelley (English (UK)) en_GB    # Hello! My name is Shelley.",
+    "Tessa (English (South Africa)) en_ZA    # Hello! My name is Tessa.",
+    "Tessa (English (South Africa)) en_ZA    # Hello! My name is Tessa."
+  ]
+}

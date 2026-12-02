@@ -1,0 +1,253 @@
+{
+  "_comment": "Chirp-style dictation prompts for the synthetic domain. Written by hand for this benchmark; no real people, contacts, notes or dictation history. 'text' is what the TTS voice reads and is also the reference. Numbers are written the way a dictation app should print them; the scorer's Whisper English normalizer folds spelled and digit forms together. 'voice' is the full `say -v` name; bare names like 'Reed' can resolve to a non-English variant.",
+  "voices": [
+    {
+      "voice": "Samantha (English (US))",
+      "locale": "en_US",
+      "rate": 180
+    },
+    {
+      "voice": "Reed (English (US))",
+      "locale": "en_US",
+      "rate": 175
+    },
+    {
+      "voice": "Daniel (English (UK))",
+      "locale": "en_GB",
+      "rate": 180
+    },
+    {
+      "voice": "Shelley (English (UK))",
+      "locale": "en_GB",
+      "rate": 185
+    },
+    {
+      "voice": "Karen",
+      "locale": "en_AU",
+      "rate": 180
+    },
+    {
+      "voice": "Moira (English (Ireland))",
+      "locale": "en_IE",
+      "rate": 170
+    },
+    {
+      "voice": "Rishi (English (India))",
+      "locale": "en_IN",
+      "rate": 175
+    },
+    {
+      "voice": "Tessa (English (South Africa))",
+      "locale": "en_ZA",
+      "rate": 180
+    }
+  ],
+  "short": [
+    {
+      "sub": "message",
+      "text": "Running ten minutes late, start without me."
+    },
+    {
+      "sub": "message",
+      "text": "Sounds good, see you at the station."
+    },
+    {
+      "sub": "message",
+      "text": "Can you pick up milk and bread on your way home?"
+    },
+    {
+      "sub": "message",
+      "text": "Happy birthday! Hope you have a wonderful day with the family."
+    },
+    {
+      "sub": "message",
+      "text": "I just landed. The taxi line is long, so I will call you from the hotel."
+    },
+    {
+      "sub": "message",
+      "text": "Thanks for dinner last night, the curry was amazing."
+    },
+    {
+      "sub": "message",
+      "text": "Are we still on for tennis on Saturday morning?"
+    },
+    {
+      "sub": "message",
+      "text": "The package arrived but the box was damaged. I will send photos."
+    },
+    {
+      "sub": "email",
+      "text": "Hi Maria, thanks for the quick reply. Friday works for me."
+    },
+    {
+      "sub": "email",
+      "text": "Please find the revised proposal attached. Let me know if the budget section needs more detail."
+    },
+    {
+      "sub": "email",
+      "text": "Could we move our call to next Tuesday? Something came up on Monday."
+    },
+    {
+      "sub": "email",
+      "text": "Following up on the invoice from last month. It still shows as unpaid on our side."
+    },
+    {
+      "sub": "email",
+      "text": "I have added the design team to this thread so they can answer directly."
+    },
+    {
+      "sub": "email",
+      "text": "Best regards, and have a great weekend."
+    },
+    {
+      "sub": "email",
+      "text": "Unfortunately I cannot make the workshop, but I would love to see the slides afterwards."
+    },
+    {
+      "sub": "email",
+      "text": "Welcome to the team, Priya. Your laptop should arrive on Monday."
+    },
+    {
+      "sub": "note",
+      "text": "Remember to water the plants before leaving for the airport."
+    },
+    {
+      "sub": "note",
+      "text": "Idea for the blog: compare three ways to brew coffee at home."
+    },
+    {
+      "sub": "note",
+      "text": "Groceries: eggs, spinach, two lemons, olive oil and a bag of rice."
+    },
+    {
+      "sub": "note",
+      "text": "Book the dentist appointment and renew the car insurance this week."
+    },
+    {
+      "sub": "note",
+      "text": "The meeting notes are in the shared folder under planning."
+    },
+    {
+      "sub": "note",
+      "text": "Ask the landlord about the leaking tap in the bathroom."
+    },
+    {
+      "sub": "note",
+      "text": "Draft the quarterly review, then send it to Daniel for comments."
+    },
+    {
+      "sub": "note",
+      "text": "Gift ideas for Sam: a hiking guide, warm socks or a good flashlight."
+    },
+    {
+      "sub": "tech",
+      "text": "The build fails because the cache directory is not writable."
+    },
+    {
+      "sub": "tech",
+      "text": "Restart the server, then check the logs for any timeout errors."
+    },
+    {
+      "sub": "tech",
+      "text": "Open a pull request and ask for a review before merging into main."
+    },
+    {
+      "sub": "tech",
+      "text": "The API returns a JSON object with the username and the email address."
+    },
+    {
+      "sub": "tech",
+      "text": "We should add a unit test for the empty input case."
+    },
+    {
+      "sub": "tech",
+      "text": "Python and TypeScript both run fine on the new laptop."
+    },
+    {
+      "sub": "tech",
+      "text": "The database migration took about four minutes on the staging cluster."
+    },
+    {
+      "sub": "tech",
+      "text": "Turn on dark mode in the settings and the icons will switch automatically."
+    },
+    {
+      "sub": "numbers",
+      "text": "The meeting is on March fifteenth at three thirty in the afternoon."
+    },
+    {
+      "sub": "numbers",
+      "text": "Our flight leaves at seven forty five from gate twelve."
+    },
+    {
+      "sub": "numbers",
+      "text": "The total comes to two hundred and forty dollars including tax."
+    },
+    {
+      "sub": "numbers",
+      "text": "Please order twenty four chairs and six tables for the event."
+    },
+    {
+      "sub": "numbers",
+      "text": "Sales grew by eighteen percent in the second quarter."
+    },
+    {
+      "sub": "numbers",
+      "text": "The apartment is on the fourth floor, number forty two."
+    },
+    {
+      "sub": "numbers",
+      "text": "We expect about three thousand visitors over the weekend."
+    },
+    {
+      "sub": "numbers",
+      "text": "Set the oven to one hundred and eighty degrees for thirty minutes."
+    },
+    {
+      "sub": "names",
+      "text": "Lunch with Olivia and James at the Italian place on Baker Street."
+    },
+    {
+      "sub": "names",
+      "text": "Send the contract to Hiroshi in Tokyo and copy Fatima in Dubai."
+    },
+    {
+      "sub": "names",
+      "text": "We are driving from Edinburgh to Manchester on Thursday."
+    },
+    {
+      "sub": "names",
+      "text": "Ask Chen whether the Berlin office has a spare monitor."
+    },
+    {
+      "sub": "names",
+      "text": "Nora recommended a restaurant in Lisbon near the river."
+    },
+    {
+      "sub": "names",
+      "text": "The conference moved from Toronto to Vancouver this year."
+    },
+    {
+      "sub": "names",
+      "text": "Tell Lucas that the Sydney team approved the new schedule."
+    },
+    {
+      "sub": "names",
+      "text": "Grace and Ahmed will present the results to the board in Chicago."
+    }
+  ],
+  "long": [
+    {
+      "sub": "long-note",
+      "voice": "Samantha (English (US))",
+      "rate": 180,
+      "text": "Notes from the planning session. We agreed to ship the new onboarding flow by the end of the month. The first screen will ask for a name and a language, and everything else can wait until later. Priya will write the copy, Lucas will handle the illustrations, and I will review the analytics plan. The main risk is the payment step, because the provider changed its documentation last week. If we cannot finish that in time, we will launch without it and add it in the following release. Next check in is on Thursday afternoon. Before then, everyone should test the new flow on a phone and write down anything confusing, even small things like a button label. I will collect the feedback on Wednesday evening and turn it into a short list of fixes, ordered by how often each problem came up."
+    },
+    {
+      "sub": "long-email",
+      "voice": "Daniel (English (UK))",
+      "rate": 180,
+      "text": "Hi everyone, here is a quick summary of the trip. We arrived in Lisbon on Monday evening and spent Tuesday with the local partners. They are happy with the pilot and want to expand it to two more cities next spring. The biggest request is better reporting, ideally a weekly summary that managers can read on their phones. I said we would send a proposal before the holidays. Travel costs came in a little under budget, and I will file the receipts tomorrow. One more thing: the partners asked whether we could run a short training session for their support staff in January. I think two half days would be enough, and we could record them for new hires. Let me know if anyone would like to lead it. Thanks again to Grace for organizing everything."
+    }
+  ]
+}
