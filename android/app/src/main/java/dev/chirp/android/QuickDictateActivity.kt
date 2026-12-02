@@ -171,7 +171,7 @@ internal fun QuickDictateScreen(model: QuickDictateModel, prompt: String? = null
     }
     val colors = MaterialTheme.colorScheme
     val record = LocalChirpRoles.current.record
-    val onRecord = if (androidx.core.graphics.ColorUtils.calculateContrast(android.graphics.Color.WHITE, record.toArgb()) >= 4.5) Color.White else Color(0xFF0D1526)
+    val onRecord = LocalChirpRoles.current.onRecord
     Box(Modifier.fillMaxSize().navigationBarsPadding().statusBarsPadding(), contentAlignment = Alignment.BottomCenter) {
         Surface(Modifier.widthIn(max = 560.dp).fillMaxWidth(), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), color = colors.surface) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,

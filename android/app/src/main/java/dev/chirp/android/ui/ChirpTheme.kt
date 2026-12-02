@@ -10,67 +10,106 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import android.graphics.Typeface
+import androidx.core.content.res.ResourcesCompat
 import androidx.compose.ui.res.stringResource
 import dev.chirp.android.AppColour
 import dev.chirp.android.R
 import dev.chirp.android.SettingsStore
 
-/** The Pond palette (spec §C): koi on a midnight pond, from the app icon's identity. */
+/**
+ * The Black & white palette (design-system spec §2.2): warm-grey grouped surfaces with white cards (true black and
+ * `#161616` in dark), and **ink as the single tint** (`primary`, selection, primary buttons, focus). The names stay
+ * `Pond*` because ~200 call sites read them; the values are the new table. Green, red and saffron are roles in
+ * [ChirpRoles], never `primary`.
+ */
 internal val PondDark = darkColorScheme(
-    primary = Color(0xFFFF8A4C), onPrimary = Color(0xFF0D1526),
-    primaryContainer = Color(0xFF5C2207), onPrimaryContainer = Color(0xFFFFD9C2),
-    secondary = Color(0xFFA3ADBF), onSecondary = Color(0xFF1A2333),
-    secondaryContainer = Color(0xFF1A2640), onSecondaryContainer = Color(0xFFE8ECF3),
-    tertiary = Color(0xFFF5C566), onTertiary = Color(0xFF443000),
-    tertiaryContainer = Color(0xFF4E3B00), onTertiaryContainer = Color(0xFFF5C566),
-    surface = Color(0xFF121C30), onSurface = Color(0xFFE8ECF3),
-    surfaceVariant = Color(0xFF26324B), onSurfaceVariant = Color(0xFFA3ADBF),
-    surfaceContainerLowest = Color(0xFF0D1526), surfaceContainerLow = Color(0xFF0D1526),
-    surfaceContainer = Color(0xFF1A2640), surfaceContainerHigh = Color(0xFF222F4C), surfaceContainerHighest = Color(0xFF2A3859),
-    background = Color(0xFF0D1526), onBackground = Color(0xFFE8ECF3),
-    outline = Color(0xFF8A93A8), outlineVariant = Color(0xFF3A4661),
-    error = Color(0xFFFF6B6B), onError = Color(0xFF0D1526),
-    errorContainer = Color(0xFF5C1D1D), onErrorContainer = Color(0xFFFFD9D4),
-    inverseSurface = Color(0xFFE8ECF3), inverseOnSurface = Color(0xFF121C30), inversePrimary = Color(0xFFC2410C),
+    primary = Color(0xFFFFFFFF), onPrimary = Color(0xFF000000),
+    primaryContainer = Color(0xFF323232), onPrimaryContainer = Color(0xFFFFFFFF),
+    secondary = Color(0xFF9B9B98), onSecondary = Color(0xFF000000),
+    secondaryContainer = Color(0xFF2D2D2D), onSecondaryContainer = Color(0xFFFFFFFF),
+    tertiary = Color(0xFFF0B74A), onTertiary = Color(0xFF000000),
+    tertiaryContainer = Color(0xFF3A2A10), onTertiaryContainer = Color(0xFFFFB65A),
+    surface = Color(0xFF161616), onSurface = Color(0xFFFFFFFF),
+    surfaceVariant = Color(0xFF232322), onSurfaceVariant = Color(0xFF9B9B98),
+    surfaceContainerLowest = Color(0xFF000000), surfaceContainerLow = Color(0xFF000000),
+    surfaceContainer = Color(0xFF161616), surfaceContainerHigh = Color(0xFF232322), surfaceContainerHighest = Color(0xFF2E2E2C),
+    background = Color(0xFF000000), onBackground = Color(0xFFFFFFFF),
+    outline = Color(0xFF9B9B98), outlineVariant = Color(0xFF373737),
+    error = Color(0xFFFF6B6B), onError = Color(0xFF000000),
+    errorContainer = Color(0xFF3D1416), onErrorContainer = Color(0xFFFF8A8A),
+    inverseSurface = Color(0xFFFFFFFF), inverseOnSurface = Color(0xFF000000), inversePrimary = Color(0xFF000000),
+    surfaceTint = Color.Transparent,
 )
 internal val PondLight = lightColorScheme(
-    primary = Color(0xFFC2410C), onPrimary = Color.White,
-    primaryContainer = Color(0xFFFFE4D4), onPrimaryContainer = Color(0xFF7A2A08),
-    secondary = Color(0xFF5B6577), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFECEFF5), onSecondaryContainer = Color(0xFF1A2333),
-    tertiary = Color(0xFF8A5A00), onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFF5C566), onTertiaryContainer = Color(0xFF402D00),
-    surface = Color.White, onSurface = Color(0xFF1A2333),
-    surfaceVariant = Color(0xFFECEFF5), onSurfaceVariant = Color(0xFF5B6577),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF6F7FA),
-    surfaceContainer = Color(0xFFECEFF5), surfaceContainerHigh = Color(0xFFE2E6EE), surfaceContainerHighest = Color(0xFFD8DDE8),
-    background = Color(0xFFF6F7FA), onBackground = Color(0xFF1A2333),
-    outline = Color(0xFF767F92), outlineVariant = Color(0xFFC6CCD9),
-    error = Color(0xFFD93636), onError = Color.White,
-    errorContainer = Color(0xFFFFDAD5), onErrorContainer = Color(0xFF5C1313),
-    inverseSurface = Color(0xFF2A3859), inverseOnSurface = Color(0xFFF0F2F7), inversePrimary = Color(0xFFFF8A4C),
+    primary = Color(0xFF000000), onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFEDEDED), onPrimaryContainer = Color(0xFF000000),
+    secondary = Color(0xFF646462), onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFF0F0F0), onSecondaryContainer = Color(0xFF000000),
+    tertiary = Color(0xFF7A5200), onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFFBECD8), onTertiaryContainer = Color(0xFF9A4A00),
+    surface = Color(0xFFFFFFFF), onSurface = Color(0xFF000000),
+    surfaceVariant = Color(0xFFF3F3F1), onSurfaceVariant = Color(0xFF646462),
+    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFF3F3F1),
+    surfaceContainer = Color(0xFFFFFFFF), surfaceContainerHigh = Color(0xFFF3F3F1), surfaceContainerHighest = Color(0xFFE6E6E3),
+    background = Color(0xFFF3F3F1), onBackground = Color(0xFF000000),
+    outline = Color(0xFF646462), outlineVariant = Color(0xFFE0E0E0),
+    error = Color(0xFFC4141F), onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFFBE4E2), onErrorContainer = Color(0xFFA8101A),
+    inverseSurface = Color(0xFF000000), inverseOnSurface = Color(0xFFFFFFFF), inversePrimary = Color(0xFFFFFFFF),
+    surfaceTint = Color.Transparent,
 )
 
 /**
- * Brand roles that stay fixed even under "Match wallpaper" dynamic colour, where the scheme's roles
- * follow the wallpaper: the record/stop dot and errors (`record`), AI/polish gold (`moon`), the
- * Ripple rings (`koiDecor`) and success/decisions (`lily`). The spec pairs `moon` text with the
- * `moonFill` golden fill; the scheme's tonal tertiary pair keeps its own AA-safe on-colours.
+ * Roles that stay fixed even under "Match wallpaper" dynamic colour, where the scheme's roles follow the wallpaper
+ * (spec §2.2, "Android" column). Token names are the old ones with new meanings:
+ * - `record`: the record/stop dot, errors and destructive actions (red); `onRecord` is what sits on it.
+ * - `moon`: AI/polish *text* (a darkened saffron in light); `moonFill` the opaque saffron wash behind it with
+ *   `onMoonFill` (always ink) on top.
+ * - `koiDecor`: the Ripple rings, now ink (drawn at 35% alpha or less).
+ * - `lily`: success, Connected, decisions and the switch's on-track (green).
+ * - `body` long-form text, `faint` decoration (never text), `track` meters and the switch off-track,
+ *   `inkWash` and `border` translucent washes (the scheme's `secondaryContainer`/`outlineVariant` are their opaque values),
+ *   `segThumb` the segmented control's thumb, `focus` the focus ring, `glass` the 94%-alpha bar/toast fill,
+ *   `warnBg`/`warnInk` the warning banner.
+ * - [accents] are category colours in palette order (camel, oxblood, olive, cobalt, blush, sage, stone, saffron):
+ *   fills, dots and washes, never text; [onAccents] is what reads on a disc of the same index.
  */
 internal data class ChirpRoles(
     val record: Color, val moon: Color, val moonFill: Color, val koiDecor: Color, val lily: Color,
+    val onRecord: Color, val onMoonFill: Color, val body: Color, val faint: Color, val track: Color,
+    val inkWash: Color, val border: Color, val segThumb: Color, val focus: Color, val glass: Color,
+    val warnBg: Color, val warnInk: Color, val accents: List<Color>, val onAccents: List<Color>,
 ) {
     companion object {
         val Light = ChirpRoles(
-            record = Color(0xFFD93636), moon = Color(0xFF8A5A00), moonFill = Color(0xFFF5C566),
-            koiDecor = Color(0xFFF26A1B), lily = Color(0xFF2F7A4F))
+            record = Color(0xFFC4141F), moon = Color(0xFF7A5200), moonFill = Color(0xFFEAD3A4),
+            koiDecor = Color(0xFF000000), lily = Color(0xFF1B6E30),
+            onRecord = Color(0xFFFFFFFF), onMoonFill = Color(0xFF000000), body = Color(0xFF2B2B2B),
+            faint = Color(0xFFB3B3B0), track = Color(0xFFE6E6E3),
+            inkWash = Color(0x0F000000), border = Color(0x1F000000), segThumb = Color(0xFFFFFFFF),
+            focus = Color(0x73000000), glass = Color(0xF0F3F3F1),
+            warnBg = Color(0xFFFBECD8), warnInk = Color(0xFF9A4A00),
+            accents = listOf(0xFFA46F3C, 0xFF7C1D2B, 0xFF5A6230, 0xFF2446CF, 0xFFD99A8A, 0xFF7F9B78, 0xFF8B8478, 0xFFC98A10).map(::Color),
+            onAccents = listOf(0xFF000000, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFF000000, 0xFF000000, 0xFF000000, 0xFF000000).map(::Color))
         val Dark = ChirpRoles(
-            record = Color(0xFFFF6B6B), moon = Color(0xFFF5C566), moonFill = Color(0xFFF5C566),
-            koiDecor = Color(0xFFFF8A4C), lily = Color(0xFF7CCB9B))
+            record = Color(0xFFFF6B6B), moon = Color(0xFFF0B74A), moonFill = Color(0xFF69532A),
+            koiDecor = Color(0xFFFFFFFF), lily = Color(0xFF5FD27A),
+            onRecord = Color(0xFF000000), onMoonFill = Color(0xFFFFFFFF), body = Color(0xFFE3E3E1),
+            faint = Color(0xFF4A4A48), track = Color(0xFF2E2E2C),
+            inkWash = Color(0x1AFFFFFF), border = Color(0x24FFFFFF), segThumb = Color(0xFF3C3C3A),
+            focus = Color(0x8CFFFFFF), glass = Color(0xF0000000),
+            warnBg = Color(0xFF3A2A10), warnInk = Color(0xFFFFB65A),
+            accents = listOf(0xFFD3A271, 0xFFE0697A, 0xFFB1BA74, 0xFF7D95FF, 0xFFF0BFB1, 0xFFA9C3A2, 0xFFB8B0A3, 0xFFF0B74A).map(::Color),
+            onAccents = List(8) { Color(0xFF000000) })
     }
 }
 
@@ -81,10 +120,10 @@ internal val LocalChirpRoles = staticCompositionLocalOf { ChirpRoles.Light }
 internal fun chirpRoles(night: Boolean): ChirpRoles = if (night) ChirpRoles.Dark else ChirpRoles.Light
 
 /**
- * Option 1's Home palette (the board's app tokens), scoped to the Notes library, its chrome and the shell's navigation
- * in the default theme, so the editor, HUD, recording overlays and the keyboard keep the Pond scheme: light
- * surface/chrome/rule are `#fdfdfb`/`#f1f1ee`/`#dedfd9`, dark `#191b1a`/`#222522`/`#3b403b`; ink/muted `#252724`/`#60645e`
- * light and `#eeefe8`/`#b3b8ac` dark; Record is `#ab440f` on `#fff9f3` light and `#ffb180` on `#382014` dark.
+ * The Notes Home palette, now aliases over the tokens (spec §4.3): `surface` the card, `chrome` the tile fill, `rule` the
+ * hairline (opaque on the card), `ink`, `muted`, and the Record button is the screen's one filled ink button
+ * (`record` = ink, `onRecord` = on-tint; the red dot lives in its glyph). Scoped to the Notes library, its chrome and the
+ * shell navigation in the default theme, so the editor, HUD, recording overlays and the keyboard keep the scheme.
  */
 internal data class HomePalette(
     val surface: Color, val chrome: Color, val rule: Color, val ink: Color, val muted: Color,
@@ -92,11 +131,11 @@ internal data class HomePalette(
 ) {
     companion object {
         val Light = HomePalette(
-            surface = Color(0xFFFDFDFB), chrome = Color(0xFFF1F1EE), rule = Color(0xFFDEDFD9),
-            ink = Color(0xFF252724), muted = Color(0xFF60645E), record = Color(0xFFAB440F), onRecord = Color(0xFFFFF9F3))
+            surface = PondLight.surface, chrome = PondLight.surfaceContainerHigh, rule = PondLight.outlineVariant,
+            ink = PondLight.onSurface, muted = PondLight.onSurfaceVariant, record = PondLight.primary, onRecord = PondLight.onPrimary)
         val Dark = HomePalette(
-            surface = Color(0xFF191B1A), chrome = Color(0xFF222522), rule = Color(0xFF3B403B),
-            ink = Color(0xFFEEEFE8), muted = Color(0xFFB3B8AC), record = Color(0xFFFFB180), onRecord = Color(0xFF382014))
+            surface = PondDark.surface, chrome = PondDark.surfaceContainerHigh, rule = PondDark.outlineVariant,
+            ink = PondDark.onSurface, muted = PondDark.onSurfaceVariant, record = PondDark.primary, onRecord = PondDark.onPrimary)
     }
 }
 
@@ -109,23 +148,73 @@ internal fun homePalette(): HomePalette = if (MaterialTheme.colorScheme.backgrou
 /** The live "App colours" choice (Pond or Match wallpaper); "Match wallpaper" keeps the system scheme everywhere. */
 internal val LocalAppColour = staticCompositionLocalOf { AppColour.POND }
 
-/** Shape and type tokens shared by every Chirp screen. */
+/**
+ * Inter 4.1 (SIL OFL 1.1), bundled as a resource, never downloaded. Each entry pins a weight on the variable font;
+ * the same file backs `@font/inter` for Views and the theme. Latin, Greek and Cyrillic are Inter's; other scripts
+ * fall back to the system font per glyph.
+ */
+internal val Inter = FontFamily(
+    Font(R.font.inter_variable, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.inter_variable, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.inter_variable, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+    Font(R.font.inter_variable, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+    Font(R.font.inter_variable_italic, FontWeight.Normal, FontStyle.Italic, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.inter_variable_italic, FontWeight.Medium, FontStyle.Italic, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.inter_variable_italic, FontWeight.SemiBold, FontStyle.Italic, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+    Font(R.font.inter_variable_italic, FontWeight.Bold, FontStyle.Italic, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+)
+
+/** The Inter [android.graphics.Typeface] at [weight] for View-based surfaces (the floating mic panel, the keyboard strip). */
+internal fun Context.interTypeface(weight: Int = 400): Typeface {
+    val family = ResourcesCompat.getFont(this, R.font.inter) ?: Typeface.DEFAULT
+    return Typeface.create(family, weight, false)
+}
+
+/** Shape and type tokens shared by every Chirp screen (spec §3). */
 internal object ChirpTokens {
-    val shapes = Shapes(extraSmall = RoundedCornerShape(4.dp), small = RoundedCornerShape(8.dp),
-        medium = RoundedCornerShape(12.dp), large = RoundedCornerShape(16.dp), extraLarge = RoundedCornerShape(28.dp))
-    /** Outer corners of a [SettingsGroup]; rows inside keep [Shapes.extraSmall]. */
-    val group = RoundedCornerShape(16.dp)
+    /** extraSmall = control 6 (keycaps), small = field 12, medium = tile 14, large = card 18, extraLarge = sheet 28. */
+    val shapes = Shapes(extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(12.dp),
+        medium = RoundedCornerShape(14.dp), large = RoundedCornerShape(18.dp), extraLarge = RoundedCornerShape(28.dp))
+    /** Outer corners of a [SettingsGroup] (the card, 18); rows inside keep [Shapes.extraSmall]. */
+    val group = RoundedCornerShape(18.dp)
+    /** Tiles, selector cards, inset blocks, callouts and banners inside a card: 14. */
+    val tile = RoundedCornerShape(14.dp)
+    /** Search and text fields, editor boxes: 12. */
+    val field = RoundedCornerShape(12.dp)
+    /** Custom dialogs and `AlertDialog`: 22. */
+    val dialog = RoundedCornerShape(22.dp)
+    /** Toasts: 16. */
+    val toast = RoundedCornerShape(16.dp)
+    private fun style(size: Int, line: Int, weight: FontWeight, tracking: Double = 0.0) =
+        TextStyle(fontFamily = Inter, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = tracking.em)
     val typography = Typography().run {
-        copy(displaySmall = displaySmall.copy(fontWeight = FontWeight.Medium),
-            titleMedium = titleMedium.copy(fontWeight = FontWeight.SemiBold))
+        copy(
+            displayLarge = displayLarge.copy(fontFamily = Inter), displayMedium = displayMedium.copy(fontFamily = Inter),
+            displaySmall = style(34, 40, FontWeight.Bold, -0.025),
+            headlineLarge = headlineLarge.copy(fontFamily = Inter), headlineMedium = headlineMedium.copy(fontFamily = Inter),
+            headlineSmall = style(28, 34, FontWeight.Bold, -0.02),
+            titleLarge = style(20, 26, FontWeight.Bold, -0.01),
+            titleMedium = style(17, 22, FontWeight.SemiBold),
+            titleSmall = titleSmall.copy(fontFamily = Inter),
+            bodyLarge = style(16, 23, FontWeight.Normal),
+            bodyMedium = bodyMedium.copy(fontFamily = Inter),
+            bodySmall = style(13, 18, FontWeight.Normal),
+            labelLarge = style(16, 20, FontWeight.SemiBold),
+            labelMedium = style(13, 16, FontWeight.SemiBold),
+            labelSmall = labelSmall.copy(fontFamily = Inter),
+        )
     }
-    /** A note title: the device serif (spec §C), for note titles and library section headers. */
-    val noteTitle = TextStyle(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Serif)
-    /** A library section header ("Today", "Recording"): iOS's `ChirpType.sectionHeader`, title3 serif semibold. */
-    val sectionHeader = TextStyle(fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Serif)
+    /** A note title: Inter bold (spec §3.1; it was the device serif), for note titles. */
+    val noteTitle = TextStyle(fontFamily = Inter, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
+    /** A library section header ("Today", "Recording"): Inter bold. */
+    val sectionHeader = TextStyle(fontFamily = Inter, fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold)
+    /** The group label above a card: 12/16 semibold, +0.02em, muted. Uppercase it in code (`uppercase()`), not here. */
+    val eyebrow = TextStyle(fontFamily = Inter, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.02.em)
     /** Timer readouts: tabular digits, so the numbers don't jitter as they tick. */
-    val timer = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
-    val timerSmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
+    val timer = TextStyle(fontFamily = Inter, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
+    val timerSmall = TextStyle(fontFamily = Inter, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
+    /** IDs, keys, pairing codes and diagnostics. */
+    val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
 }
 
 /** Pond (the default) or wallpaper colours (minSdk 31, so always available) when "App colours" says so. */

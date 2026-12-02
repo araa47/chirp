@@ -1,6 +1,7 @@
 <resources>
-    <color name="chirp_primary">#FF8A4C</color>
-    <color name="chirp_on_primary">#0D1526</color>
-    <color name="chirp_surface">#0D1526</color>
-    <color name="chirp_on_surface">#E8ECF3</color>
+    <color name="chirp_primary">#FFFFFF</color>
+    <color name="chirp_on_primary">#000000</color>
+    <color name="chirp_surface">#000000</color>
+    <color name="chirp_on_surface">#FFFFFF</color>
+    <color name="chirp_border">#24FFFFFF</color>
 </resources>

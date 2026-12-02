@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.chirp.android.R
 
@@ -126,7 +127,7 @@ internal fun ActionRow(title: String, onClick: () -> Unit, modifier: Modifier = 
 internal fun <T> ChoiceChips(options: List<T>, selected: T, label: (T) -> String, modifier: Modifier = Modifier, onSelect: (T) -> Unit) {
     FlowRow(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         // The chosen chip is koi-filled (koiContainer), as on iOS; the card behind is secondaryContainer, so the default fill vanished.
-        options.forEach { option -> FilterChip(option == selected, { onSelect(option) }, label = { Text(label(option)) },
+        options.forEach { option -> FilterChip(option == selected, { onSelect(option) }, label = { Text(label(option), style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (option == selected) FontWeight.SemiBold else FontWeight.Medium)) },
             colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                 selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer)) }
     }

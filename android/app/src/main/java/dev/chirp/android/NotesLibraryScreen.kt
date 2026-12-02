@@ -89,7 +89,8 @@ internal fun notesDuration(seconds: Double): String {
 @Composable
 internal fun highlightedNote(text: String, query: String): AnnotatedString {
     val needle = query.trim()
-    val style = SpanStyle(background = MaterialTheme.colorScheme.tertiaryContainer, color = MaterialTheme.colorScheme.onTertiaryContainer,
+    val roles = LocalChirpRoles.current
+    val style = SpanStyle(background = roles.moonFill, color = roles.onMoonFill,
         fontWeight = FontWeight.SemiBold)
     return remember(text, needle, style) {
         val builder = AnnotatedString.Builder(text)
@@ -511,7 +512,7 @@ internal fun LibraryEmpty(title: String, body: String, glyph: Boolean, modifier:
                 Icon(painterResource(R.drawable.ic_chirp_notification), null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.primary)
             } else Icon(painterResource(R.drawable.ic_search), null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.outline)
         }
-        Text(title, Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleLarge.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Serif), textAlign = TextAlign.Center)
+        Text(title, Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Text(body, Modifier.widthIn(max = 290.dp).padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         actions()
         if (glyph && title == stringResource(R.string.notes_library_blank_title)) Row(Modifier.padding(top = 24.dp), verticalAlignment = Alignment.CenterVertically) {

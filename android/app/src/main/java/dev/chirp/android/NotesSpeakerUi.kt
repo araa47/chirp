@@ -38,6 +38,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import dev.chirp.android.ui.PondDark
+import dev.chirp.android.ui.PondLight
+import dev.chirp.android.ui.chirpRoles
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -52,11 +55,15 @@ import androidx.compose.ui.unit.dp
 
 /** The transcript's speaker chips and their fix-ups: rename, merge and separate. [NameSpeakersSheet] names everyone at once. */
 internal object SpeakerColors {
-    /** Pond-safe hues, each at least 4.5:1 on the light surface; the dark set is the same hues lifted for the night pond. */
-    private val light = listOf(0xFFC2410C, 0xFF2F7A4F, 0xFF4F46E5, 0xFFA21CAF, 0xFF0F766E, 0xFF8A5A00, 0xFF0369A1, 0xFFBE123C)
-    private val dark = listOf(0xFFFF8A4C, 0xFF7CCB9B, 0xFFA5B4FC, 0xFFF0ABFC, 0xFF5EEAD4, 0xFFF5C566, 0xFF7DD3FC, 0xFFFDA4AF)
-
-    fun of(index: Int, dark: Boolean) = Color((if (dark) this.dark else light)[index.mod(SpeakerRoster.PALETTE)])
+    /**
+     * Slots 1-7 are the category accents in palette order (camel through stone); slot 8 is neutral (`inkMuted`), never
+     * saffron, so an eighth speaker can't look like an AI mark. A hue is a dot and a wash, never text: the name beside it is `ink`.
+     */
+    fun of(index: Int, dark: Boolean): Color {
+        val slot = index.mod(SpeakerRoster.PALETTE)
+        val roles = chirpRoles(dark)
+        return if (slot < 7) roles.accents[slot] else (if (dark) PondDark else PondLight).onSurfaceVariant
+    }
 }
 
 /** The capsule that starts a person's turn: their colour, their name. A tap opens [SpeakerMenu]. */
@@ -72,7 +79,7 @@ internal fun SpeakerChip(name: String, colorIndex: Int, onClick: () -> Unit, mod
         .padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(color))
         Spacer(Modifier.width(6.dp))
-        Text(name + if (recognized) " ✓" else "", style = MaterialTheme.typography.labelLarge, color = color)
+        Text(name + if (recognized) " ✓" else "", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
     }
     }
 }

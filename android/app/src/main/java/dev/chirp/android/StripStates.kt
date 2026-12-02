@@ -1,7 +1,9 @@
 package dev.chirp.android
 
 import android.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
+import dev.chirp.android.ui.chirpRoles
 
 /** A row fill with the text colour that reads on it (≥ 4.5:1) and the accent that draws on it (≥ 3:1). */
 internal data class StripTint(val fill: Int, val text: Int, val accent: Int)
@@ -24,21 +26,19 @@ internal data class StripTints(val listening: StripTint, val success: StripTint,
     companion object {
         const val TEXT = 4.5
         const val GRAPHIC = 3.0
-        private val LIGHT_ERROR = 0xFFB3261E.toInt()
-        private val DARK_ERROR = 0xFFF2B8B5.toInt()
-        private val LIGHT_WARNING = 0xFF8A5100.toInt()
-        private val DARK_WARNING = 0xFFFFB95C.toInt()
-
         fun derive(background: Int, ink: Int, accent: Int): StripTints {
             val base = background or 0xFF000000.toInt()
             val dark = ColorUtils.calculateLuminance(base) < .5
             val inkColor = ink or 0xFF000000.toInt()
             val listening = tint(base, accent, .20f, inkColor, accent)
             val success = tint(base, inkColor, .10f, inkColor, accent)
-            val error = tint(base, if (dark) DARK_ERROR else LIGHT_ERROR, if (dark) .22f else .16f, inkColor, if (dark) DARK_ERROR else LIGHT_ERROR)
-            val warning = tint(base, if (dark) DARK_WARNING else LIGHT_WARNING, if (dark) .22f else .16f, inkColor, if (dark) DARK_WARNING else LIGHT_WARNING)
+            // Error and warning hues are the fixed `record` and `warnInk` roles, whatever keyboard look the row sits on.
+            val roles = chirpRoles(dark)
+            val errorHue = roles.record.toArgb(); val warningHue = roles.warnInk.toArgb()
+            val error = tint(base, errorHue, if (dark) .22f else .16f, inkColor, errorHue)
+            val warning = tint(base, warningHue, if (dark) .22f else .16f, inkColor, warningHue)
             // Debug retention: a strong banner that keeps the one palette error colour, text picked for contrast.
-            val solid = if (dark) 0xFF8C1D18.toInt() else LIGHT_ERROR
+            val solid = errorHue or 0xFF000000.toInt()
             return StripTints(listening, success, error, warning, StripTint(solid, readableOn(solid, inkColor), solid))
         }
 
@@ -51,7 +51,8 @@ internal data class StripTints(val listening: StripTint, val success: StripTint,
         fun readableOn(fill: Int, preferred: Int, ratio: Double = TEXT): Int {
             val opaque = preferred or 0xFF000000.toInt()
             if (ColorUtils.calculateContrast(opaque, fill) >= ratio) return opaque
-            val target = if (ColorUtils.calculateLuminance(fill) > .5) Color.BLACK else Color.WHITE
+            // Whichever pole contrasts more (a mid-luminance fill such as the dark record red wants black, though it is under 0.5).
+            val target = if (ColorUtils.calculateContrast(Color.BLACK, fill) >= ColorUtils.calculateContrast(Color.WHITE, fill)) Color.BLACK else Color.WHITE
             var result = opaque
             for (step in 1..10) {
                 result = ColorUtils.blendARGB(opaque, target, step / 10f)

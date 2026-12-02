@@ -97,7 +97,7 @@ class SettingsScreenTest {
         compose.onNodeWithText("Clean-up off · stops on tap").assertExists()
         open(SettingsPage.Feedback)
         compose.onNodeWithText("Haptic cues").performScrollTo().performClick()
-        compose.onNodeWithText("Pond · haptic cues off").assertExists()
+        compose.onNodeWithText("Black & white · haptic cues off").assertExists()
         open(SettingsPage.History)
         compose.onNodeWithText("Keep dictation history on this phone").performClick()
         compose.onNodeWithText("History on · keeps 7 days").assertExists()
