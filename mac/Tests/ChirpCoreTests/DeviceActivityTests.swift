@@ -485,7 +485,7 @@ private final class PhonesStore: DeviceStoring, @unchecked Sendable {
         apply(view, .shown(busy))
         let fields = view.subviews.compactMap { $0 as? NSTextField }
         let refusals = fields.filter { $0.stringValue.contains("refused") || $0.stringValue.contains("tried") }
-        #expect(refusals.count == 2 && refusals.allSatisfy { $0.textColor == .systemOrange })
+        #expect(refusals.count == 2 && refusals.allSatisfy { $0.textColor == ChirpColor.status(.warning) })
         #expect(refusals[1].stringValue.hasPrefix("Old Pixel (revoked) tried 2 times"))
         apply(view, .shown(DeviceActivity(started: clock, events: [event(60, pixel)])))
         #expect(!texts(view).contains { $0.contains("refused") })

@@ -389,6 +389,16 @@ public enum ChirpColor {
     /// before the black-and-white design.
     public enum Status: Sendable { case error, success, warning }
     public static func status(_ status: Status) -> NSColor {
+        switch status {
+        case .error: statusError
+        case .success: statusSuccess
+        case .warning: statusWarning
+        }
+    }
+    private static let statusError = makeStatus(.error)
+    private static let statusSuccess = makeStatus(.success)
+    private static let statusWarning = makeStatus(.warning)
+    private static func makeStatus(_ status: Status) -> NSColor {
         NSColor(name: "ChirpStatus") { appearance in
             let (token, system): (Token, NSColor) = switch status {
             case .error: (.record, .systemRed)
