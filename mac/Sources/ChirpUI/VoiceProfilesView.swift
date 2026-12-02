@@ -38,7 +38,7 @@ public enum VoiceProfilesText {
 /// The server library's own screen. Callbacks keep destructive confirmations in the window controller.
 @MainActor
 public final class VoiceProfilesView: NSStackView {
-    public let toggle = NSButton(checkboxWithTitle: VoiceProfilesText.toggle, target: nil, action: nil)
+    public let toggle = SettingsToggle.make(VoiceProfilesText.toggle)
     public var onToggle: ((Bool) -> Void)?
     public var onRename: ((SavedVoice) -> Void)?
     public var onForget: ((SavedVoice) -> Void)?
@@ -51,7 +51,7 @@ public final class VoiceProfilesView: NSStackView {
     private let title = NSTextField(labelWithString: "Saved voices")
     private var widthConstraint: NSLayoutConstraint!
     private var contentWidth = SettingsForm.controlWidth
-    private let forgetAll = NSButton(title: VoiceProfilesText.forgetAll, target: nil, action: nil)
+    private let forgetAll = ChirpButton.settings(VoiceProfilesText.forgetAll, kind: .danger)
     public private(set) var shown: [SavedVoice] = []
     /// The settings detail page draws its own title. The standalone sheet keeps this one.
     public var showsTitle: Bool {
@@ -74,11 +74,26 @@ public final class VoiceProfilesView: NSStackView {
         toggle.target = self; toggle.action = #selector(toggled)
         forgetAll.bezelStyle = .rounded; forgetAll.controlSize = .small
         forgetAll.target = self; forgetAll.action = #selector(forgetAllPressed)
-        let refresh = NSButton(title: "Refresh", target: self, action: #selector(refreshed))
+        let refresh = ChirpButton.settings("Refresh")
+        refresh.target = self; refresh.action = #selector(refreshed)
         refresh.bezelStyle = .rounded; refresh.controlSize = .small
         let actions = NSStackView(views: [refresh, forgetAll])
-        list.orientation = .vertical; list.alignment = .leading; list.spacing = 14
-        for view in [title, toggle, explanation, status, list, actions] { addArrangedSubview(view) }
+        list.orientation = .vertical; list.alignment = .leading; list.spacing = SettingsLayout.isPond ? 0 : 14
+        if SettingsLayout.isPond, let toggle = toggle as? SettingsSwitch {
+            // The switch row in its own card, the explanation as its caption.
+            let label = NSTextField(labelWithString: toggle.title)
+            label.font = MenuStyle.font
+            label.textColor = SettingsLayout.label
+            label.setAccessibilityElement(false)
+            let row = NSStackView(views: [label, NSView(), toggle])
+            row.orientation = .horizontal; row.alignment = .centerY
+            let card = SettingsListCard(rows: [row])
+            for view in [title, card, explanation, status, list, actions] { addArrangedSubview(view) }
+            card.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+            setCustomSpacing(8, after: card)
+        } else {
+            for view in [title, toggle, explanation, status, list, actions] { addArrangedSubview(view) }
+        }
         list.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
         apply(VoiceProfilesState())
     }
@@ -90,11 +105,12 @@ public final class VoiceProfilesView: NSStackView {
         toggle.isEnabled = state.supported && !state.busy
         status.stringValue = !state.supported ? VoiceProfilesText.unsupported(local: state.localServer) : state.error ?? (state.busy ? "Updating saved voices…" : "")
         status.isHidden = status.stringValue.isEmpty
-        status.textColor = state.error == nil ? .secondaryLabelColor : ChirpColor.status(.warning)
+        status.textColor = state.error == nil ? SettingsLayout.secondary : ChirpColor.status(.warning)
         let changed = shown != state.profiles
         shown = state.profiles
         for view in list.arrangedSubviews { list.removeArrangedSubview(view); view.removeFromSuperview() }
         if state.profiles.isEmpty, state.supported { list.addArrangedSubview(SettingsForm.help(VoiceProfilesText.empty)) }
+        var cardRows: [NSView] = []
         for profile in state.profiles {
             let name = NSTextField(labelWithString: profile.name)
             name.font = MenuStyle.semiboldFont
@@ -102,7 +118,7 @@ public final class VoiceProfilesView: NSStackView {
             detail.font = MenuStyle.secondaryFont
             detail.preferredMaxLayoutWidth = contentWidth - 48
             detail.maximumNumberOfLines = 2
-            detail.textColor = profile.compatible ? .secondaryLabelColor : ChirpColor.status(.warning)
+            detail.textColor = profile.compatible ? SettingsLayout.secondary : ChirpColor.status(.warning)
             let text = NSStackView(views: [name, detail])
             text.orientation = .vertical; text.alignment = .leading; text.spacing = 2
             text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -111,6 +127,18 @@ public final class VoiceProfilesView: NSStackView {
             menu.setAccessibilityLabel("Manage \(profile.name)'s saved voice")
             let row = NSStackView(views: [text, menu])
             row.orientation = .horizontal; row.alignment = .centerY; row.spacing = 12
+            if SettingsLayout.isPond {
+                // A hairline row in the card: the card's padding comes off the text column.
+                cardRows.append(row)
+                let inset = 2 * SettingsLayout.cardInset
+                detail.preferredMaxLayoutWidth = contentWidth - 48 - inset
+                NSLayoutConstraint.activate([
+                    menu.widthAnchor.constraint(equalToConstant: 32),
+                    text.widthAnchor.constraint(equalToConstant: contentWidth - 44 - inset),
+                    detail.widthAnchor.constraint(equalTo: text.widthAnchor)
+                ])
+                continue
+            }
             list.addArrangedSubview(row)
             NSLayoutConstraint.activate([
                 menu.widthAnchor.constraint(equalToConstant: 32),
@@ -118,6 +146,11 @@ public final class VoiceProfilesView: NSStackView {
                 detail.widthAnchor.constraint(equalTo: text.widthAnchor)
             ])
             row.widthAnchor.constraint(equalTo: list.widthAnchor).isActive = true
+        }
+        if !cardRows.isEmpty {
+            let card = SettingsListCard(rows: cardRows)
+            list.addArrangedSubview(card)
+            card.widthAnchor.constraint(equalTo: list.widthAnchor).isActive = true
         }
         forgetAll.isHidden = state.profiles.isEmpty
         forgetAll.isEnabled = state.supported && !state.busy

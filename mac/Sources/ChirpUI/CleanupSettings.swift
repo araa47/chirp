@@ -44,7 +44,7 @@ public final class StylePromptsEditor: NSObject, NSTextViewDelegate {
     public let textView = NSTextView()
     public let count = NSTextField(labelWithString: "")
     public let editedLabel = NSTextField(labelWithString: "Edited")
-    public let resetButton = NSButton(title: "Reset to default", target: nil, action: nil)
+    public let resetButton = ChirpButton.settings("Reset to default")
     public let note = SettingsForm.help("")
 
     public private(set) var catalog = StyleCatalog.unavailable
@@ -136,7 +136,7 @@ public final class StylePromptsEditor: NSObject, NSTextViewDelegate {
         detail.stringValue = text
         textView.isEditable = isEditable
         textView.isSelectable = true
-        textView.textColor = isEditable ? .labelColor : .secondaryLabelColor
+        textView.textColor = isEditable ? SettingsLayout.label : SettingsLayout.secondary
         textView.string = shownText(for: selectedID)
         switch catalog.source {
         case .live: note.stringValue = Self.safetyHelp
@@ -149,12 +149,12 @@ public final class StylePromptsEditor: NSObject, NSTextViewDelegate {
     private func refreshStatus() {
         let n = textView.string.count
         count.stringValue = "\(n) / \(limit)"
-        count.textColor = n >= limit ? ChirpColor.status(.error) : .secondaryLabelColor
+        count.textColor = n >= limit ? ChirpColor.status(.error) : SettingsLayout.secondary
         count.isHidden = catalog.source == .unavailable
         let edited = isEdited(selectedID)
         editedLabel.isHidden = !(edited || blankNeedsDefault)
         editedLabel.stringValue = edited ? "Edited" : "Blank: the default prompt is used"
-        editedLabel.textColor = edited ? .chirpKoi : .secondaryLabelColor
+        editedLabel.textColor = edited ? .chirpKoi : SettingsLayout.secondary
         resetButton.isHidden = !(edited && isEditable)
     }
 
@@ -209,10 +209,10 @@ public final class AppStylesTable: NSObject {
     public let scroll = NSScrollView()
     private let rowsStack = FlippedStack()
     private let empty = NSTextField(labelWithString: "No apps. Every app uses the default style.")
-    public let addButton = NSButton(title: "", target: nil, action: nil)
-    public let resetButton = NSButton(title: "Restore Defaults", target: nil, action: nil)
+    public let addButton = ChirpButton.settings("")
+    public let resetButton = ChirpButton.settings("Restore Defaults")
     /// "Test": reports which style applies to the frontmost app.
-    public let testButton = NSButton(title: "Test", target: nil, action: nil)
+    public let testButton = ChirpButton.settings("Test")
     public let testResult = SettingsForm.help("")
     public private(set) var rules: [AppStyleRule] = []
     public private(set) var profiles: [CorrectionProfile] = CorrectionProfile.builtIn
@@ -237,6 +237,7 @@ public final class AppStylesTable: NSObject {
         scroll.drawsBackground = true
         scroll.backgroundColor = .textBackgroundColor
         scroll.translatesAutoresizingMaskIntoConstraints = false
+        SettingsLayout.styleListScroll(scroll)
         scroll.setAccessibilityLabel("Per-app clean-up styles")
         NSLayoutConstraint.activate([
             scroll.widthAnchor.constraint(equalToConstant: SettingsForm.controlWidth),
@@ -246,12 +247,12 @@ public final class AppStylesTable: NSObject {
             rowsStack.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
         ])
         empty.font = MenuStyle.secondaryFont
-        empty.textColor = .secondaryLabelColor
+        empty.textColor = SettingsLayout.secondary
         addButton.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Add app")
         addButton.bezelStyle = .smallSquare
         addButton.imagePosition = .imageOnly
         addButton.setAccessibilityLabel("Add app")
-        addButton.widthAnchor.constraint(equalToConstant: 26).isActive = true
+        addButton.widthAnchor.constraint(equalToConstant: SettingsLayout.isPond ? 28 : 26).isActive = true
         resetButton.bezelStyle = .rounded
         resetButton.controlSize = .small
         testButton.bezelStyle = .rounded
@@ -326,7 +327,10 @@ public final class AppStylesTable: NSObject {
             rowsStack.addArrangedSubview(empty)
             return
         }
-        for (i, rule) in rules.enumerated() { rowsStack.addArrangedSubview(row(rule, index: i)) }
+        for (i, rule) in rules.enumerated() {
+            if i > 0, let line = SettingsLayout.listDivider(width: SettingsForm.controlWidth - 12 - 15) { rowsStack.addArrangedSubview(line) }
+            rowsStack.addArrangedSubview(row(rule, index: i))
+        }
     }
 
     private func row(_ rule: AppStyleRule, index: Int) -> NSView {
@@ -362,6 +366,7 @@ public final class AppStylesTable: NSObject {
                                 ?? NSImage(), target: self, action: #selector(removeRow(_:)))
         remove.isBordered = false
         remove.contentTintColor = .tertiaryLabelColor
+        SettingsLayout.styleRemoveButton(remove)
         remove.tag = index
         remove.setAccessibilityLabel("Remove \(name)")
         remove.widthAnchor.constraint(equalToConstant: 20).isActive = true

@@ -314,8 +314,8 @@ final class SettingsWindowController: NSObject, NSTextFieldDelegate {
 
     /// The switch changes at once; a refused change puts it back with the reason under it. Either way the server is
     /// asked again afterwards, so the status shows what it really did.
-    @objc private func toggleKeepLoaded(_ sender: NSButton) {
-        let on = sender.state == .on
+    @objc private func toggleKeepLoaded(_ sender: NSControl) {
+        let on = sender.isToggleOn
         guard keepLoaded.toggle(to: on) else { showKeepLoaded(); return }
         showKeepLoaded()
         keepLoadedTask?.cancel()
@@ -626,7 +626,7 @@ final class SettingsWindowController: NSObject, NSTextFieldDelegate {
         NSPasteboard.general.setString(DoctorHelp.clipboardText(serverURL: settings.serverURL), forType: .string)
     }
 
-    @objc private func toggleCleanup(_ sender: NSButton) { settings.correction = sender.state == .on }
+    @objc private func toggleCleanup(_ sender: NSControl) { settings.correction = sender.isToggleOn }
     // MARK: notes library
 
     @objc private func retentionChanged(_ sender: NSPopUpButton) {
@@ -637,20 +637,20 @@ final class SettingsWindowController: NSObject, NSTextFieldDelegate {
 
     /// On keeps audio for new notes. Off stops that, and offers to delete what is already kept.
     /// The default for new notes; the help above the switch is the explanation, so turning it on here counts as read.
-    @objc private func toggleCallAudio(_ sender: NSButton) {
-        settings.notesCallAudio = sender.state == .on
-        if sender.state == .on { settings.notesCallAudioExplained = true }
+    @objc private func toggleCallAudio(_ sender: NSControl) {
+        settings.notesCallAudio = sender.isToggleOn
+        if sender.isToggleOn { settings.notesCallAudioExplained = true }
         onCallAudioDefaultChange?()
     }
 
-    @objc private func toggleKeepAudio(_ sender: NSButton) {
-        settings.notesKeepAudio = sender.state == .on
-        form?.allowRetranscribe.isEnabled = sender.state == .on || (library?.totalAudioBytes ?? 0) > 0
-        if sender.state == .off, (library?.totalAudioBytes ?? 0) > 0 { confirmDeleteAudio() }
+    @objc private func toggleKeepAudio(_ sender: NSControl) {
+        settings.notesKeepAudio = sender.isToggleOn
+        form?.allowRetranscribe.isEnabled = sender.isToggleOn || (library?.totalAudioBytes ?? 0) > 0
+        if !sender.isToggleOn, (library?.totalAudioBytes ?? 0) > 0 { confirmDeleteAudio() }
     }
 
-    @objc private func toggleAllowRetranscribe(_ sender: NSButton) {
-        settings.notesAllowRetranscribe = sender.state == .on
+    @objc private func toggleAllowRetranscribe(_ sender: NSControl) {
+        settings.notesAllowRetranscribe = sender.isToggleOn
         onAllowRetranscribe?()
     }
 
@@ -712,18 +712,18 @@ final class SettingsWindowController: NSObject, NSTextFieldDelegate {
         refresh(full: true)
     }
 
-    @objc private func toggleStructureNotes(_ sender: NSButton) {
-        settings.setNotesStructure(sender.state == .on, health: health())
+    @objc private func toggleStructureNotes(_ sender: NSControl) {
+        settings.setNotesStructure(sender.isToggleOn, health: health())
     }
 
-    @objc private func toggleSpeakerLabels(_ sender: NSButton) {
-        onSpeakerLabels?(sender.state == .on)
+    @objc private func toggleSpeakerLabels(_ sender: NSControl) {
+        onSpeakerLabels?(sender.isToggleOn)
         // On waits for the consent (and download); the box shows what the switch is now.
         refresh()
     }
 
-    @objc private func toggleAutoReorganize(_ sender: NSButton) {
-        settings.notesAutoReorganize = sender.state == .on
+    @objc private func toggleAutoReorganize(_ sender: NSControl) {
+        settings.notesAutoReorganize = sender.isToggleOn
     }
 
     private func setShortcut(_ shortcut: ChirpShortcut, _ combo: KeyCombo) {
@@ -746,15 +746,15 @@ final class SettingsWindowController: NSObject, NSTextFieldDelegate {
     private func fillHotkeyMenu() {
         form?.fillHotkeyMenu(selecting: settings.hotkey, taken: ChirpShortcut.dictation.taken { settings[shortcut: $0] })
     }
-    @objc private func toggleAlwaysInDock(_ sender: NSButton) {
-        settings.alwaysShowInDock = sender.state == .on
-        onAlwaysShowInDockChange?(sender.state == .on)
+    @objc private func toggleAlwaysInDock(_ sender: NSControl) {
+        settings.alwaysShowInDock = sender.isToggleOn
+        onAlwaysShowInDockChange?(sender.isToggleOn)
     }
-    @objc private func togglePrivateSession(_ sender: NSButton) { privateSession?.setEnabled(sender.state == .on); refresh() }
-    @objc private func toggleSpokenCommands(_ sender: NSButton) { settings.spokenCommands = sender.state == .on }
-    @objc private func toggleWordWaveform(_ sender: NSButton) { settings.wordWaveform = sender.state == .on }
-    @objc private func toggleShowInNotch(_ sender: NSButton) { settings.showInNotch = sender.state == .on }
-    @objc private func toggleOfferRaw(_ sender: NSButton) { settings.showRawAfterCleanup = sender.state == .on }
+    @objc private func togglePrivateSession(_ sender: NSControl) { privateSession?.setEnabled(sender.isToggleOn); refresh() }
+    @objc private func toggleSpokenCommands(_ sender: NSControl) { settings.spokenCommands = sender.isToggleOn }
+    @objc private func toggleWordWaveform(_ sender: NSControl) { settings.wordWaveform = sender.isToggleOn }
+    @objc private func toggleShowInNotch(_ sender: NSControl) { settings.showInNotch = sender.isToggleOn }
+    @objc private func toggleOfferRaw(_ sender: NSControl) { settings.showRawAfterCleanup = sender.isToggleOn }
 
     @objc private func hotkeyChanged(_ sender: NSPopUpButton) {
         settings.hotkey = KeyCombo.resolve(id: sender.selectedItem?.representedObject as? String)
@@ -769,12 +769,12 @@ final class SettingsWindowController: NSObject, NSTextFieldDelegate {
         onHotkeyChange?()
     }
 
-    @objc private func toggleKeepListening(_ sender: NSButton) {
-        settings.continuousListening = sender.state == .on
+    @objc private func toggleKeepListening(_ sender: NSControl) {
+        settings.continuousListening = sender.isToggleOn
         form?.showMode(settings.activationMode, silence: settings.autoStopSilence, continuous: settings.continuousListening)
     }
 
-    @objc private func togglePauseMedia(_ sender: NSButton) { settings.pauseMediaWhileDictating = sender.state == .on }
+    @objc private func togglePauseMedia(_ sender: NSControl) { settings.pauseMediaWhileDictating = sender.isToggleOn }
 
     @objc private func silenceChanged(_ sender: NSPopUpButton) {
         guard let seconds = sender.selectedItem?.representedObject as? Double else { return }
@@ -813,12 +813,12 @@ final class SettingsWindowController: NSObject, NSTextFieldDelegate {
         }
     }
 
-    @objc private func toggleShowChanges(_ sender: NSButton) {
-        settings.showChangesAfterCleanup = sender.state == .on
+    @objc private func toggleShowChanges(_ sender: NSControl) {
+        settings.showChangesAfterCleanup = sender.isToggleOn
     }
 
-    @objc private func toggleRawFirst(_ sender: NSButton) {
-        settings.insertRawFirst = sender.state == .on
+    @objc private func toggleRawFirst(_ sender: NSControl) {
+        settings.insertRawFirst = sender.isToggleOn
     }
 
     /// "+": the running apps that have no rule yet, then a file chooser for any other app.
@@ -872,8 +872,8 @@ final class SettingsWindowController: NSObject, NSTextFieldDelegate {
     // MARK: dictation history
 
     /// On keeps new dictations at once. Off asks whether to delete what is already kept (Cancel leaves it on).
-    @objc private func toggleHistory(_ sender: NSButton) {
-        guard sender.state == .off else { settings.historyEnabled = true; refresh(); return }
+    @objc private func toggleHistory(_ sender: NSControl) {
+        guard !sender.isToggleOn else { settings.historyEnabled = true; refresh(); return }
         let count = history?.entries.count ?? 0
         guard count > 0, let window else { settings.historyEnabled = false; refresh(); return }
         let alert = NSAlert()
@@ -911,8 +911,8 @@ final class SettingsWindowController: NSObject, NSTextFieldDelegate {
 
     // MARK: learn from my edits
 
-    @objc private func toggleLearning(_ sender: NSButton) {
-        settings.learnFromEdits = sender.state == .on
+    @objc private func toggleLearning(_ sender: NSControl) {
+        settings.learnFromEdits = sender.isToggleOn
         if !settings.learnFromEdits { learning?.watcher.cancel() }
         refresh()
     }
@@ -971,8 +971,8 @@ final class SettingsWindowController: NSObject, NSTextFieldDelegate {
         }
     }
 
-    @objc private func toggleSounds(_ sender: NSButton) {
-        settings.soundsEnabled = sender.state == .on
+    @objc private func toggleSounds(_ sender: NSControl) {
+        settings.soundsEnabled = sender.isToggleOn
     }
 
     // MARK: sounds
@@ -1042,9 +1042,9 @@ final class SettingsWindowController: NSObject, NSTextFieldDelegate {
         Sounds.prepare()
     }
 
-    @objc private func toggleLaunch(_ sender: NSButton) {
+    @objc private func toggleLaunch(_ sender: NSControl) {
         let error = LaunchAtLogin.toggle()
-        sender.state = LaunchAtLogin.state == .on ? .on : .off
+        (sender as? any SettingsToggleControl)?.state = LaunchAtLogin.state == .on ? .on : .off
         form?.setLaunchError(error)
     }
     @objc private func grantMic() {

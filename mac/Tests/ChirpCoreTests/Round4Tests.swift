@@ -178,7 +178,7 @@ import Testing
         #expect(form.hotkeyHelp.stringValue == HotKeyValidation.Rejection.shiftAlone.reason)
         #expect(form.hotkeyHelp.textColor == ChirpColor.status(.error))
         form.recorder.stop()
-        #expect(form.hotkeyHelp.textColor == .secondaryLabelColor)
+        #expect(form.hotkeyHelp.textColor == SettingsLayout.secondary)
     }
 
     @Test func settingsListsACustomHotkeyAndSelectsIt() {

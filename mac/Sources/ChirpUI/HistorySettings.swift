@@ -11,8 +11,8 @@ public final class HistoryAppsList: NSObject {
     private let scroll = NSScrollView()
     private let rowsStack = FlippedStack()
     private let empty = NSTextField(labelWithString: "No apps. Every dictation is kept.")
-    public let addButton = NSButton(title: "", target: nil, action: nil)
-    public let resetButton = NSButton(title: "Restore Defaults", target: nil, action: nil)
+    public let addButton = ChirpButton.settings("")
+    public let resetButton = ChirpButton.settings("Restore Defaults")
     public private(set) var apps: [String] = []
     /// Called with the whole list after every edit.
     public var onChange: (([String]) -> Void)?
@@ -35,6 +35,7 @@ public final class HistoryAppsList: NSObject {
         scroll.drawsBackground = true
         scroll.backgroundColor = .textBackgroundColor
         scroll.translatesAutoresizingMaskIntoConstraints = false
+        SettingsLayout.styleListScroll(scroll)
         scroll.setAccessibilityLabel("Apps whose dictations are never kept")
         NSLayoutConstraint.activate([
             scroll.widthAnchor.constraint(equalToConstant: SettingsForm.fieldWidth),
@@ -44,12 +45,12 @@ public final class HistoryAppsList: NSObject {
             rowsStack.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
         ])
         empty.font = MenuStyle.secondaryFont
-        empty.textColor = .secondaryLabelColor
+        empty.textColor = SettingsLayout.secondary
         addButton.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Add app")
         addButton.bezelStyle = .smallSquare
         addButton.imagePosition = .imageOnly
         addButton.setAccessibilityLabel("Add an app whose dictations are never kept")
-        addButton.widthAnchor.constraint(equalToConstant: 26).isActive = true
+        addButton.widthAnchor.constraint(equalToConstant: SettingsLayout.isPond ? 28 : 26).isActive = true
         resetButton.bezelStyle = .rounded
         resetButton.controlSize = .small
         resetButton.setAccessibilityLabel("Restore the default excluded apps")
@@ -98,7 +99,10 @@ public final class HistoryAppsList: NSObject {
             rowsStack.addArrangedSubview(empty)
             return
         }
-        for (i, id) in apps.enumerated() { rowsStack.addArrangedSubview(row(id, index: i)) }
+        for (i, id) in apps.enumerated() {
+            if i > 0, let line = SettingsLayout.listDivider(width: SettingsForm.fieldWidth - 12 - 15) { rowsStack.addArrangedSubview(line) }
+            rowsStack.addArrangedSubview(row(id, index: i))
+        }
     }
 
     private func row(_ bundleID: String, index: Int) -> NSView {
@@ -113,6 +117,7 @@ public final class HistoryAppsList: NSObject {
                                 ?? NSImage(), target: self, action: #selector(removeRow(_:)))
         remove.isBordered = false
         remove.contentTintColor = .tertiaryLabelColor
+        SettingsLayout.styleRemoveButton(remove)
         remove.tag = index
         remove.setAccessibilityLabel("Keep dictations in \(name) again")
         remove.widthAnchor.constraint(equalToConstant: 20).isActive = true

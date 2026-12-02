@@ -7,7 +7,7 @@ import ChirpCore
 public final class ShortcutControls {
     public let shortcut: ChirpShortcut
     public let recorder = HotkeyRecorder()
-    public let reset = NSButton(title: "Reset", target: nil, action: nil)
+    public let reset = ChirpButton.settings("Reset")
     private let current = NSTextField(labelWithString: "")
     private let help = SettingsForm.help("")
     private let purpose: String
@@ -56,7 +56,7 @@ public final class ShortcutControls {
     }
 
     private func refreshHelp() {
-        help.textColor = .secondaryLabelColor
+        help.textColor = SettingsLayout.secondary
         switch recorder.status {
         case .idle: help.stringValue = purpose
         case .recording: help.stringValue = "Press the shortcut. Esc gives up."

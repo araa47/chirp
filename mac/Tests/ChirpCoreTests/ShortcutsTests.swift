@@ -107,7 +107,7 @@ import Testing
         // Clean-up's Undo help names the Use raw keys.
         s.useRawHotkey = .custom(keyCode: UInt32(kVK_ANSI_U), modifiers: UInt32(controlKey | optionKey | cmdKey))
         form.apply(s, full: true)
-        let undo = try #require(form.view(for: .cleanup).allDescendants(of: SettingsRow.self).first { $0.allDescendants(of: NSButton.self).contains(form.offerRaw) }?
+        let undo = try #require(form.view(for: .cleanup).allDescendants(of: SettingsRow.self).first { $0.allDescendants(of: NSControl.self).contains(form.offerRaw) }?
             .allDescendants(of: NSTextField.self).last)
         #expect(undo.stringValue.contains("⌃⌥⌘U"))
     }

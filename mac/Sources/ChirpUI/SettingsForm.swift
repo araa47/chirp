@@ -218,35 +218,35 @@ public final class SettingsForm {
     public let useRawShortcut = ShortcutControls(.useRaw, purpose: "Puts the original words back for 5 s after clean-up changed them.")
     public let pasteLastShortcut = ShortcutControls(.pasteLast, purpose: "Pastes your newest dictation again into the focused field, from any app.")
     public let openHistoryShortcut = ShortcutControls(.openHistory, purpose: "Opens Dictation History, with every dictation kept on this Mac.")
-    public let alwaysInDock = NSButton(checkboxWithTitle: "Always show Chirp in the Dock", target: nil, action: nil)
+    public let alwaysInDock = SettingsToggle.make("Always show Chirp in the Dock")
     /// Under the hotkey: how it works, or why the last recording was refused.
     public let hotkeyHelp = SettingsForm.help("")
     /// Fn/Globe has a separate macOS action that the user must turn off in Keyboard settings.
     public let fnKeyHelp = SettingsForm.help("To use fn / 🌐 without opening emoji or another macOS action, open System Settings → Keyboard and set “Press 🌐 key to” to “Do Nothing”.")
-    public let keyboardSettingsButton = NSButton(title: "Open Keyboard Settings…", target: nil, action: nil)
+    public let keyboardSettingsButton = ChirpButton.settings("Open Keyboard Settings…")
     private var fnKeySetupRow: SettingsRow?
     /// Auto-stop or hold to talk, and (auto-stop only) how long a pause ends the dictation.
     public let mode = NSPopUpButton(frame: .zero, pullsDown: false)
     public let silence = NSPopUpButton(frame: .zero, pullsDown: false)
     /// "Keep listening until I stop": overrides auto-stop's pause (the Stop after menu is disabled while it is on).
-    public let keepListening = NSButton(checkboxWithTitle: "Keep listening until I stop", target: nil, action: nil)
+    public let keepListening = SettingsToggle.make("Keep listening until I stop")
     /// Pause what is playing while the microphone is on, and play it again after (`MediaPauseCoordinator`).
-    public let pauseMedia = NSButton(checkboxWithTitle: "Pause music while dictating", target: nil, action: nil)
+    public let pauseMedia = SettingsToggle.make("Pause music while dictating")
     /// Press Return after inserting: Off, Always, or in chat apps only.
     public let autoEnter = NSPopUpButton(frame: .zero, pullsDown: false)
     private let modeHelp = SettingsForm.help("")
     private let offerRawHelp = SettingsForm.help("")
     private var shownHotkey = KeyCombo.defaultDictation
-    public let sounds = NSButton(checkboxWithTitle: "Play start and stop sounds", target: nil, action: nil)
+    public let sounds = SettingsToggle.make("Play start and stop sounds")
     /// Sounds: the pack, ▶ previews, the volume, and (for the Custom pack) the user's files.
     public let soundPack = NSPopUpButton(frame: .zero, pullsDown: false)
-    public let previewStart = NSButton(title: "▶ Start", target: nil, action: nil)
-    public let previewStop = NSButton(title: "▶ Stop", target: nil, action: nil)
+    public let previewStart = ChirpButton.settings("▶ Start")
+    public let previewStop = ChirpButton.settings("▶ Stop")
     public let volume = NSSlider(value: SoundTiming.defaultVolume * 100, minValue: 0, maxValue: 100, target: nil, action: nil)
-    public let chooseStart = NSButton(title: "Choose…", target: nil, action: nil)
-    public let removeStart = NSButton(title: "Remove", target: nil, action: nil)
-    public let chooseStop = NSButton(title: "Choose…", target: nil, action: nil)
-    public let removeStop = NSButton(title: "Remove", target: nil, action: nil)
+    public let chooseStart = ChirpButton.settings("Choose…")
+    public let removeStart = ChirpButton.settings("Remove", kind: .danger)
+    public let chooseStop = ChirpButton.settings("Choose…")
+    public let removeStop = ChirpButton.settings("Remove", kind: .danger)
     /// Under the start file: the 0.3 s rule, or why the last import failed.
     public let customStartHelp = SettingsForm.help("")
     private let packHelp = SettingsForm.help("")
@@ -262,57 +262,57 @@ public final class SettingsForm {
     public let microphone = NSPopUpButton(frame: .zero, pullsDown: false)
     private var shownMicrophones: [String]?
     public let serverURL = NSTextField(string: "")
-    public let launch = NSButton(checkboxWithTitle: "Launch Chirp at login", target: nil, action: nil)
+    public let launch = SettingsToggle.make("Launch Chirp at login")
     /// Dictation: the HUD's word waveform.
-    public let wordWaveform = NSButton(checkboxWithTitle: "Word waveform overlay", target: nil, action: nil)
+    public let wordWaveform = SettingsToggle.make("Word waveform overlay")
     /// Dictation: the v2 island in the notch instead of the classic HUD; its row exists only under the v2 design.
-    public let showInNotch = NSButton(checkboxWithTitle: "Show in the notch", target: nil, action: nil)
+    public let showInNotch = SettingsToggle.make("Show in the notch")
     private var showInNotchRow: SettingsRow?
     /// Notes: how long the library keeps a note, what Recently Deleted holds, kept audio, the export folder and the
     /// smart-notes defaults. Presentational: each maps to a preference that already exists (or one folder path).
     public let notesRetention = NSPopUpButton(frame: .zero, pullsDown: false)
-    public let emptyDeleted = NSButton(title: "Empty…", target: nil, action: nil)
+    public let emptyDeleted = ChirpButton.settings("Empty…", kind: .danger)
     private let deletedStatus = NSTextField(labelWithString: "")
-    public let keepAudio = NSButton(checkboxWithTitle: "Keep audio with notes", target: nil, action: nil)
-    public let allowRetranscribe = NSButton(checkboxWithTitle: NotesRetranscribeText.setting, target: nil, action: nil)
-    public let callAudio = NSButton(checkboxWithTitle: "Include call audio in new notes", target: nil, action: nil)
-    public let deleteAudio = NSButton(title: "Delete…", target: nil, action: nil)
+    public let keepAudio = SettingsToggle.make("Keep audio with notes")
+    public let allowRetranscribe = SettingsToggle.make(NotesRetranscribeText.setting)
+    public let callAudio = SettingsToggle.make("Include call audio in new notes")
+    public let deleteAudio = ChirpButton.settings("Delete…", kind: .danger)
     private let audioStatus = NSTextField(labelWithString: "")
-    public let chooseExport = NSButton(title: "Choose…", target: nil, action: nil)
-    public let resetExport = NSButton(title: "Reset", target: nil, action: nil)
+    public let chooseExport = ChirpButton.settings("Choose…")
+    public let resetExport = ChirpButton.settings("Reset")
     private let exportFolder = NSTextField(labelWithString: "")
-    public let structureNotes = NSButton(checkboxWithTitle: "Structure notes", target: nil, action: nil)
-    public let autoReorganize = NSButton(checkboxWithTitle: "Organize automatically", target: nil, action: nil)
+    public let structureNotes = SettingsToggle.make("Structure notes")
+    public let autoReorganize = SettingsToggle.make("Organize automatically")
     /// Dictation › History: keep dictations (on by default), for how long, the apps never kept, and the window/Clear.
-    public let privateSession = NSButton(checkboxWithTitle: "Private session", target: nil, action: nil)
-    public let spokenCommands = NSButton(checkboxWithTitle: "Spoken commands", target: nil, action: nil)
-    public let historyEnabled = NSButton(checkboxWithTitle: HistorySettingsText.keep, target: nil, action: nil)
+    public let privateSession = SettingsToggle.make("Private session")
+    public let spokenCommands = SettingsToggle.make("Spoken commands")
+    public let historyEnabled = SettingsToggle.make(HistorySettingsText.keep)
     public let historyRetention = NSPopUpButton(frame: .zero, pullsDown: false)
     public let historyApps = HistoryAppsList()
-    public let openHistory = NSButton(title: "Open History…", target: nil, action: nil)
-    public let clearHistory = NSButton(title: "Delete History…", target: nil, action: nil)
+    public let openHistory = ChirpButton.settings("Open History…")
+    public let clearHistory = ChirpButton.settings("Delete History…", kind: .danger)
     private let historyStatus = NSTextField(labelWithString: "")
     /// Dictation › Learn from my edits: the switch and the Learned list.
-    public let learnFromEdits = NSButton(checkboxWithTitle: LearnedText.toggle, target: nil, action: nil)
-    public let showLearned = NSButton(title: "Show Learned…", target: nil, action: nil)
+    public let learnFromEdits = SettingsToggle.make(LearnedText.toggle)
+    public let showLearned = ChirpButton.settings("Show Learned…")
     private let learnedStatus = NSTextField(labelWithString: "")
     private let learnHelp = SettingsForm.help(LearnedText.help)
     /// General: reopens the setup walk-through.
-    public let setupButton = NSButton(title: "Set Up Chirp…", target: nil, action: nil)
+    public let setupButton = ChirpButton.settings("Set Up Chirp…")
     /// Server: puts the chirp-server doctor command on the pasteboard.
-    public let doctorButton = NSButton(title: "Copy Doctor Command", target: nil, action: nil)
-    public let modelsButton = NSButton(title: "Manage Local Models…", target: nil, action: nil)
+    public let doctorButton = ChirpButton.settings("Copy Doctor Command")
+    public let modelsButton = ChirpButton.settings("Manage Local Models…")
     /// Devices: opens the pairing window (Tailscale check and QR code).
-    public let pairButton = NSButton(title: "Pair a Phone…", target: nil, action: nil)
+    public let pairButton = ChirpButton.settings("Pair a Phone…")
     /// Devices: the phones paired with their own token, each with Revoke; and the advanced shared-token rotation.
     public let devicesView = DevicesView()
-    public let rotateButton = NSButton(title: "Reset Shared Code…", target: nil, action: nil)
+    public let rotateButton = ChirpButton.settings("Reset Shared Code…")
     /// Notes: "Label speakers", on by default; the one-time model download starts by itself, with a status line here.
-    public let labelSpeakers = NSButton(checkboxWithTitle: "Label speakers", target: nil, action: nil)
+    public let labelSpeakers = SettingsToggle.make("Label speakers")
     /// Notes: deletes Live Notes' on-device speaker model (shown beside its status while it is on this Mac).
-    public let removeSpeakerModel = NSButton(title: "Remove", target: nil, action: nil)
+    public let removeSpeakerModel = ChirpButton.settings("Remove", kind: .danger)
     /// Notes: fetches the speaker model again after a failed download (shown beside its status).
-    public let retrySpeakerModel = NSButton(title: "Retry", target: nil, action: nil)
+    public let retrySpeakerModel = ChirpButton.settings("Retry")
     private let speakerStatus = StatusLine()
     private let speakerHelp = SettingsForm.help("")
     /// Notes: the Saved voices library, shown as a detail page rather than a sheet.
@@ -321,27 +321,27 @@ public final class SettingsForm {
     /// The Notes row that opens Saved voices. The whole row is the button.
     public var savedVoicesButton: NSButton { savedVoicesLink.button }
     /// Notes: brings the Notes window forward.
-    public let notesButton = NSButton(title: "Open Notes Library", target: nil, action: nil)
+    public let notesButton = ChirpButton.settings("Open Notes Library")
     /// About: the icon, the version and Third-Party Notices….
     public let about: AboutView
     /// Server: "Restart server" or "Use Chirp’s managed server instead", shown only for an out-of-date server.
-    public let serverFixButton = NSButton(title: ServerFix.restart.buttonTitle, target: nil, action: nil)
+    public let serverFixButton = ChirpButton.settings(ServerFix.restart.buttonTitle)
     private let serverDetail = SettingsForm.help("")
     private let modelsHelp = SettingsForm.help("")
-    public let micButton = NSButton(title: "Fix…", target: nil, action: nil)
-    public let accessibilityButton = NSButton(title: "Fix…", target: nil, action: nil)
+    public let micButton = ChirpButton.settings("Fix…")
+    public let accessibilityButton = ChirpButton.settings("Fix…")
     /// Under the checkbox: what it does, or why the last change failed.
     public let launchHelp = SettingsForm.help("")
     /// Clean-up: default style, style prompts, raw-first and the per-app table.
-    public let cleanupEnabled = NSButton(checkboxWithTitle: "Clean up dictated text", target: nil, action: nil)
+    public let cleanupEnabled = SettingsToggle.make("Clean up dictated text")
     public let style = NSPopUpButton(frame: .zero, pullsDown: false)
     public let prompts = StylePromptsEditor()
-    public let insertRawFirst = NSButton(checkboxWithTitle: "Insert raw immediately, then replace with cleaned", target: nil, action: nil)
-    public let showChanges = NSButton(checkboxWithTitle: "Show changes after clean-up", target: nil, action: nil)
-    public let offerRaw = NSButton(checkboxWithTitle: "Offer “Use raw” for 5 seconds after clean-up", target: nil, action: nil)
+    public let insertRawFirst = SettingsToggle.make("Insert raw immediately, then replace with cleaned")
+    public let showChanges = SettingsToggle.make("Show changes after clean-up")
+    public let offerRaw = SettingsToggle.make("Offer “Use raw” for 5 seconds after clean-up")
     public let appStyles = AppStylesTable()
     /// Clean-up: keeps the server's clean-up model in memory. Its state, memory cost and any error sit under it.
-    public let keepLoaded = NSButton(checkboxWithTitle: KeepLoaded.title, target: nil, action: nil)
+    public let keepLoaded = SettingsToggle.make(KeepLoaded.title)
     private let keepLoadedStatus = StatusLine()
     private let keepLoadedHelp = SettingsForm.help("")
     private let keepLoadedError = SettingsForm.help("")
@@ -388,8 +388,8 @@ public final class SettingsForm {
         keyboardSettingsButton.bezelStyle = .rounded
         keyboardSettingsButton.controlSize = .small
 
-        func row(_ title: String?, _ control: NSView?, help: NSTextField? = nil, stacked: Bool = false) -> SettingsRow {
-            SettingsRow(title: title, control: control, help: help, stacked: stacked)
+        func row(_ title: String?, _ control: NSView?, help: NSTextField? = nil, stacked: Bool = false, below: NSView? = nil) -> SettingsRow {
+            SettingsRow(title: title, control: control, help: help, stacked: stacked, below: below)
         }
 
         func stack(_ views: [NSView]) -> NSStackView {
@@ -413,7 +413,7 @@ public final class SettingsForm {
         deleteAudio.setAccessibilityLabel("Delete all kept audio")
         chooseExport.setAccessibilityLabel("Choose the export folder")
         resetExport.setAccessibilityLabel("Use the last export folder again")
-        for label in [deletedStatus, audioStatus] { label.font = MenuStyle.font; label.textColor = .secondaryLabelColor }
+        for label in [deletedStatus, audioStatus] { label.font = MenuStyle.font; label.textColor = SettingsLayout.secondary }
         exportFolder.font = MenuStyle.font
         exportFolder.lineBreakMode = .byTruncatingMiddle
         exportFolder.widthAnchor.constraint(equalToConstant: 170).isActive = true
@@ -450,7 +450,7 @@ public final class SettingsForm {
         showInNotchRow = notchRow
         for button in [openHistory, clearHistory] { button.bezelStyle = .rounded; button.controlSize = .small }
         historyStatus.font = MenuStyle.font
-        historyStatus.textColor = .secondaryLabelColor
+        historyStatus.textColor = SettingsLayout.secondary
         historyEnabled.setAccessibilityLabel(HistorySettingsText.keep)
         historyRetention.setAccessibilityLabel("Keep dictations for")
         openHistory.setAccessibilityLabel("Open Dictation History")
@@ -459,7 +459,7 @@ public final class SettingsForm {
         showLearned.setAccessibilityLabel("Show what Chirp learned from your edits")
         learnFromEdits.setAccessibilityLabel(LearnedText.toggle)
         learnedStatus.font = MenuStyle.font
-        learnedStatus.textColor = .secondaryLabelColor
+        learnedStatus.textColor = SettingsLayout.secondary
         for r in DictationRetention.allCases {
             historyRetention.addItem(withTitle: r.title)
             historyRetention.lastItem?.representedObject = r.rawValue
@@ -509,13 +509,16 @@ public final class SettingsForm {
             ]),
         ])
 
-        let keepLoadedStack = stack([keepLoaded, keepLoadedStatus, keepLoadedHelp, keepLoadedError])
+        // Pond: the switch row, with its status, memory note and error under it. v2 keeps the checkbox atop the stack.
+        let keepLoadedRow = SettingsLayout.isPond
+            ? row(nil, keepLoaded, below: stack([keepLoadedStatus, keepLoadedHelp, keepLoadedError]))
+            : row(nil, stack([keepLoaded, keepLoadedStatus, keepLoadedHelp, keepLoadedError]))
         keepLoadedError.textColor = ChirpColor.status(.error)
         keepLoadedError.isHidden = true
         keepLoadedStatus.setAccessibilityLabel("Clean-up model status")
         build(.cleanup, [
             SettingsSection(nil, [row(nil, cleanupEnabled, help: cleanupHelp), row("Style", style, help: styleHelp)]),
-            SettingsSection("Speed", [row(nil, keepLoadedStack)]),
+            SettingsSection("Speed", [keepLoadedRow]),
             SettingsSection("Style prompts", [row(nil, prompts.view, stacked: true)]),
             SettingsSection("Per-app styles", [row(nil, appStyles.view,
                 help: Self.help("The frontmost app when you start dictating picks the style. Other apps use the default style."), stacked: true)]),
@@ -646,8 +649,8 @@ public final class SettingsForm {
         // The fixed-width labels truncate a long name in the middle; the tooltip shows it whole.
         startFile.toolTip = start.map { _ in startFile.stringValue }
         stopFile.toolTip = stop.map { _ in stopFile.stringValue }
-        startFile.textColor = start == nil ? .secondaryLabelColor : .labelColor
-        stopFile.textColor = stop == nil ? .secondaryLabelColor : .labelColor
+        startFile.textColor = start == nil ? SettingsLayout.secondary : SettingsLayout.label
+        stopFile.textColor = stop == nil ? SettingsLayout.secondary : SettingsLayout.label
         removeStart.isEnabled = start != nil
         removeStop.isEnabled = stop != nil
         if let error {
@@ -658,7 +661,7 @@ public final class SettingsForm {
             customStartHelp.textColor = MenuStyle.textColor(.warning)
         } else {
             customStartHelp.stringValue = SoundTiming.longStartWarning
-            customStartHelp.textColor = .secondaryLabelColor
+            customStartHelp.textColor = SettingsLayout.secondary
         }
     }
 
@@ -734,7 +737,7 @@ public final class SettingsForm {
             autoReorganize.state = s.autoReorganize ? .on : .off
             exportFolder.stringValue = s.exportFolder.map { Self.displayPath($0) } ?? "Last used"
             exportFolder.toolTip = s.exportFolder.map { Self.displayPath($0) }
-            exportFolder.textColor = s.exportFolder == nil ? .secondaryLabelColor : .labelColor
+            exportFolder.textColor = s.exportFolder == nil ? SettingsLayout.secondary : SettingsLayout.label
             resetExport.isEnabled = s.exportFolder != nil
             launchUnavailable = s.launch == .unavailable
             setLaunchError(nil)
@@ -990,7 +993,7 @@ public final class SettingsForm {
             modeHelp.stringValue = m.help(singleModifierKey: shownHotkey.isSingleModifierKey, continuous: keepListening.state == .on)
         }
         fnKeySetupRow?.isHidden = !(shownHotkey.isModifierOnly && shownHotkey.modifiers == ModifierKeys.fn)
-        hotkeyHelp.textColor = .secondaryLabelColor
+        hotkeyHelp.textColor = SettingsLayout.secondary
         switch recorder.status {
         case .idle:
             hotkeyHelp.stringValue = shownHotkey.isModifierOnly
@@ -1020,7 +1023,7 @@ public final class SettingsForm {
         } else {
             launchHelp.stringValue = launchUnavailable ? "Available when Chirp runs from its app bundle."
                                                        : "Opens Chirp when you log in."
-            launchHelp.textColor = .secondaryLabelColor
+            launchHelp.textColor = SettingsLayout.secondary
         }
     }
 
@@ -1047,7 +1050,7 @@ public final class SettingsForm {
     static func help(_ text: String) -> NSTextField {
         let f = NSTextField(wrappingLabelWithString: text)
         f.font = MenuStyle.secondaryFont
-        f.textColor = .secondaryLabelColor
+        f.textColor = SettingsLayout.secondary
         f.preferredMaxLayoutWidth = controlWidth
         f.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return f

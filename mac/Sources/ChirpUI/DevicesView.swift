@@ -40,6 +40,8 @@ public final class DevicesView: NSStackView {
     /// The list grew or shrank: the window should resize.
     public var onResize: (() -> Void)?
     private var shown: [PairedDevice] = []
+    /// Rows added since the last `apply`: Pond draws a hairline between them.
+    private var rowCount = 0
 
     public init() {
         super.init(frame: .zero)
@@ -58,6 +60,7 @@ public final class DevicesView: NSStackView {
                       now: Date = Date(), locale: Locale = .current, timeZone: TimeZone = .current) {
         for v in arrangedSubviews { removeArrangedSubview(v); v.removeFromSuperview() }
         shown = []
+        rowCount = 0
         switch phase {
         case .loading: addNote(DevicesText.loading)
         case .remote: addNote("Manage the devices paired with your Chirp server by running chirp-server devices there.")
@@ -109,7 +112,9 @@ public final class DevicesView: NSStackView {
             keep.setAccessibilityHelp(ActivityText.keepHelp)
             var views: [NSView] = [keep]
             if shownActivity.keep {
-                let show = ClosureButton(title: ActivityText.showButton) { [weak self] _ in self?.onShowActivity?() }
+                let show: NSButton = SettingsLayout.isPond
+                    ? ClosurePill(title: ActivityText.showButton, kind: .secondary) { [weak self] in self?.onShowActivity?() }
+                    : ClosureButton(title: ActivityText.showButton) { [weak self] _ in self?.onShowActivity?() }
                 show.setAccessibilityLabel("Show device activity")
                 views = [show, keep]
             }
@@ -135,6 +140,12 @@ public final class DevicesView: NSStackView {
 
     /// A row: bold name, a grey detail line, the activity line, and Revoke when it is a phone with its own token.
     private func addRow(name title: String, detail: String?, activity: ActivityLine?, revoke device: PairedDevice?, busy: Bool, enabled: Bool) {
+        if rowCount > 0, SettingsLayout.isPond {
+            let line = SettingsHairline()
+            addArrangedSubview(line)
+            line.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+        }
+        rowCount += 1
         let name = NSTextField(labelWithString: title)
         name.font = MenuStyle.semiboldFont
         name.lineBreakMode = .byTruncatingTail
@@ -143,18 +154,18 @@ public final class DevicesView: NSStackView {
         if let detail {
             let field = NSTextField(labelWithString: detail)
             field.font = MenuStyle.secondaryFont
-            field.textColor = .secondaryLabelColor
+            field.textColor = SettingsLayout.secondary
             field.lineBreakMode = .byTruncatingTail
             lines.append(field)
         }
         if let activity {
             let field = NSTextField(labelWithString: activity.text)
             field.font = MenuStyle.secondaryFont
-            field.textColor = .secondaryLabelColor
+            field.textColor = SettingsLayout.secondary
             field.lineBreakMode = .byTruncatingTail
             if activity.inUse {
                 let text = NSMutableAttributedString(string: "● ", attributes: [.foregroundColor: ChirpColor.status(.success), .font: MenuStyle.secondaryFont])
-                text.append(NSAttributedString(string: activity.text, attributes: [.foregroundColor: NSColor.secondaryLabelColor, .font: MenuStyle.secondaryFont]))
+                text.append(NSAttributedString(string: activity.text, attributes: [.foregroundColor: SettingsLayout.secondary, .font: MenuStyle.secondaryFont]))
                 field.attributedStringValue = text
                 field.setAccessibilityLabel(activity.text)
             }
@@ -167,7 +178,10 @@ public final class DevicesView: NSStackView {
         text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         var views: [NSView] = [text, NSView()]
         if let device {
-            let button = ClosureButton(title: busy ? "Revoking…" : "Revoke…") { [weak self] _ in self?.onRevoke?(device) }
+            let title = busy ? "Revoking…" : "Revoke…"
+            let button: NSButton = SettingsLayout.isPond
+                ? ClosurePill(title: title, kind: .danger) { [weak self] in self?.onRevoke?(device) }
+                : ClosureButton(title: title) { [weak self] _ in self?.onRevoke?(device) }
             button.isEnabled = enabled
             button.setAccessibilityLabel("Revoke \(device.name)")
             views.append(button)
