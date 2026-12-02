@@ -1,5 +1,6 @@
 package dev.chirp.android
 
+import dev.chirp.android.ui.ChirpButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -263,7 +264,7 @@ internal fun NotesLibraryScreen(
     }
     // A new recording/continued note can finish loading asynchronously; follow it once it owns the microphone.
     LaunchedEffect(live.document.uid, live.state.active) { if (live.state.active && selected != null && selected != typedSelection && (pendingRecord == null && !pendingNew)) selected = live.document.uid }
-    if (pendingNew || pendingRecord != null) AlertDialog(onDismissRequest = { pendingNew = false; pendingRecord = null },
+    if (pendingNew || pendingRecord != null) AlertDialog(shape = dev.chirp.android.ui.ChirpTokens.dialog, containerColor = dev.chirp.android.ui.dialogContainer(), onDismissRequest = { pendingNew = false; pendingRecord = null },
         title = { Text(stringResource(if (pendingNew) R.string.notes_library_new_recording_title else R.string.notes_library_continue_title)) },
         text = { Text(stringResource(R.string.notes_library_another_recording)) },
         confirmButton = { TextButton({
@@ -275,7 +276,7 @@ internal fun NotesLibraryScreen(
             } else { record(id); selected = id }
         }) { Text(stringResource(if (pendingNew) R.string.notes_library_stop_and_record else R.string.notes_library_stop_and_continue)) } },
         dismissButton = { TextButton({ pendingNew = false; pendingRecord = null }) { Text(stringResource(R.string.notes_action_cancel)) } })
-    if (emptyTrash) AlertDialog(onDismissRequest = { emptyTrash = false }, title = { Text(stringResource(R.string.notes_library_empty_trash_title)) },
+    if (emptyTrash) AlertDialog(shape = dev.chirp.android.ui.ChirpTokens.dialog, containerColor = dev.chirp.android.ui.dialogContainer(), onDismissRequest = { emptyTrash = false }, title = { Text(stringResource(R.string.notes_library_empty_trash_title)) },
         text = { Text(stringResource(R.string.notes_library_empty_trash_message)) },
         confirmButton = { TextButton({ emptyTrash = false; scope.launch { withContext(Dispatchers.IO) { library?.emptyTrash() } }; clearSelection() }) { Text(stringResource(R.string.notes_library_delete_permanently)) } },
         dismissButton = { TextButton({ emptyTrash = false }) { Text(stringResource(R.string.notes_action_cancel)) } })
@@ -392,7 +393,7 @@ internal fun NotesLibraryScreen(
                                     dismiss = { setupDismissed = true; state?.tryIt = false; SettingsStore(context).tryItDismissed = true })
                             }
                             if (!trash && !enabled) item(key = "opt-out") {
-                                Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), shape = MaterialTheme.shapes.large, color = home.chrome) {
+                                Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), shape = MaterialTheme.shapes.large, color = home.chrome, contentColor = home.ink) {
                                     Column(Modifier.padding(16.dp)) {
                                         Text(stringResource(R.string.notes_settings_enable_library), style = MaterialTheme.typography.titleMedium)
                                         Text(stringResource(R.string.notes_library_enable_detail), style = MaterialTheme.typography.bodyMedium)
@@ -485,15 +486,15 @@ private fun ConnectionMenuItem(state: SetupState?, click: () -> Unit) {
 @Composable
 private fun SetupCard(progress: dev.chirp.android.shell.SetupProgress, fix: () -> Unit, dismiss: () -> Unit) {
     val home = LocalHomePalette.current
-    Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), shape = ChirpTokens.group, color = home.chrome,
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), shape = ChirpTokens.group, color = home.chrome, contentColor = home.ink,
         border = androidx.compose.foundation.BorderStroke(1.dp, home.rule)) {
         Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 16.dp, end = 4.dp), verticalAlignment = Alignment.Top) {
             // At large text the glyph gives its column to the words, as on iOS.
             if (LocalDensity.current.fontScale < 1.5f) Icon(painterResource(R.drawable.ic_chirp_notification), null, Modifier.padding(top = 10.dp, end = 12.dp).size(28.dp), tint = MaterialTheme.colorScheme.primary)
             Column(Modifier.weight(1f).padding(top = 8.dp)) {
-                Text(stringResource(R.string.notes_library_setup_title), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.notes_library_setup_title), style = MaterialTheme.typography.titleMedium, color = home.ink)
                 Text(stringResource(R.string.notes_library_setup_next, stringResource(progress.missing!!.next)), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FilledTonalButton(fix, Modifier.padding(top = 12.dp), colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
+                ChirpButton(fix, Modifier.padding(top = 12.dp), small = true) {
                     Text(stringResource(progress.missing!!.action))
                 }
             }
@@ -621,8 +622,7 @@ private fun NoteLibraryRow(entry: NotesIndexEntry, query: String, snippet: Strin
                             if (retranscribing) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
                         }
                 }
-                if (trash && !selecting) FilledTonalButton(restore, Modifier.padding(start = 12.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer)) { Text(restoreLabel) }
+                if (trash && !selecting) ChirpButton(restore, Modifier.padding(start = 12.dp), small = true) { Text(restoreLabel) }
             }
         }
         if (divider) HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 1.dp, color = home.rule)

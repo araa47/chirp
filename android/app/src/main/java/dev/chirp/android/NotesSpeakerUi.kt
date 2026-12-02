@@ -145,7 +145,7 @@ internal fun RenameSpeakerDialog(model: NotesModel, person: Int, dismiss: () -> 
     val ideas = if (focused) suggestions(
         model.savedVoices.library?.voices.orEmpty().map { it.name } + model.recentNames, name, used) else emptyList()
     fun commit() { rename(name, replace && count > 0 && new != old, offerRemember && rememberVoice) }
-    AlertDialog(onDismissRequest = dismiss,
+    AlertDialog(shape = dev.chirp.android.ui.ChirpTokens.dialog, containerColor = dev.chirp.android.ui.dialogContainer(), onDismissRequest = dismiss,
         title = { Text(stringResource(R.string.notes_speakers_rename_title, old)) },
         text = {
             Column {

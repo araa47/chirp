@@ -46,13 +46,13 @@ internal fun HistorySettings(showOpen: Boolean = true, store: DictationHistory? 
         if (showOpen) NavRow(stringResource(R.string.history_open_history), { context.startActivity(Intent(context, HistoryActivity::class.java)) })
         ActionRow(stringResource(R.string.history_delete_history), { confirmClear = true }, destructive = true)
     }
-    if (confirmOff) AlertDialog(onDismissRequest = { confirmOff = false },
+    if (confirmOff) AlertDialog(shape = dev.chirp.android.ui.ChirpTokens.dialog, containerColor = dev.chirp.android.ui.dialogContainer(), onDismissRequest = { confirmOff = false },
         title = { Text(stringResource(R.string.history_off_confirm)) },
         text = { Text(stringResource(R.string.history_off_confirm_body)) },
         confirmButton = { TextButton({
             confirmOff = false
             scope.launch { withContext(Dispatchers.IO) { history.disable(deleteHistory = true) }; enabled = false; changed() }
-        }) { Text(stringResource(R.string.history_off_delete)) } },
+        }, colors = dev.chirp.android.ui.destructiveTextButtonColors()) { Text(stringResource(R.string.history_off_delete)) } },
         dismissButton = { androidx.compose.foundation.layout.Column {
             TextButton({
                 confirmOff = false
@@ -60,13 +60,13 @@ internal fun HistorySettings(showOpen: Boolean = true, store: DictationHistory? 
             }) { Text(stringResource(R.string.history_off_keep)) }
             TextButton({ confirmOff = false }) { Text(stringResource(R.string.settings_cancel)) }
         } })
-    if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
+    if (confirmClear) AlertDialog(shape = dev.chirp.android.ui.ChirpTokens.dialog, containerColor = dev.chirp.android.ui.dialogContainer(), onDismissRequest = { confirmClear = false },
         title = { Text(stringResource(R.string.history_delete_confirm)) },
         text = { Text(stringResource(R.string.history_delete_confirm_body)) },
         confirmButton = { TextButton({
             confirmClear = false
             scope.launch { withContext(Dispatchers.IO) { history.clear() }; changed() }
-        }) { Text(stringResource(R.string.history_delete_history)) } },
+        }, colors = dev.chirp.android.ui.destructiveTextButtonColors()) { Text(stringResource(R.string.history_delete_history)) } },
         dismissButton = { TextButton({ confirmClear = false }) { Text(stringResource(R.string.settings_cancel)) } })
 }
 

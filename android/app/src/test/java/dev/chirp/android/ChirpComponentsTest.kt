@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -46,7 +47,7 @@ class ChirpComponentsTest {
         var sounds by remember { mutableStateOf(false) }
         var history by remember { mutableStateOf(false) }
         var stop by remember { mutableStateOf("When I tap") }
-        Surface(Modifier.testTag("gallery")) {
+        Surface(Modifier.testTag("gallery"), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 SettingsGroup("Sounds & haptics") {
                     SwitchRow("Haptic cues", haptics, { haptics = it }, summary = "Vibrate on start and stop")
@@ -173,12 +174,65 @@ class ChirpComponentsTest {
     @Test fun `a success banner is a tonal surface in dark and light, not the muddy koi container (174)`() {
         for (scheme in listOf(PondDark, PondLight)) {
             val (fill, text) = statusColors(scheme, StatusKind.Success)
-            assertEquals(scheme.surfaceContainerHigh, fill); assertEquals(scheme.onSurface, text)
+            assertEquals(scheme.surface, fill); assertEquals(scheme.onSurface, text)
+            assertEquals(scheme.surfaceContainerHigh, statusColors(scheme, StatusKind.Success, inCard = true).first)
             assertNotEquals(scheme.primaryContainer, fill)
             // No full-width status card uses the koi container.
             StatusKind.values().forEach { assertNotEquals("$it", scheme.primaryContainer, statusColors(scheme, it).first) }
         }
         assertEquals(0xFF323232.toInt(), PondDark.primaryContainer.toArgb()) // the tint-wash: Success is never this fill
+    }
+
+    private fun choice(fontScale: Float, labels: List<String>, selected: String = labels.first()) {
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                ChirpTheme(false, AppColour.POND) { Box(Modifier.width(360.dp)) { ChoiceChips(labels, selected, { it }) {} } }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    @Test fun `short choices are a segmented control with one selected option`() {
+        choice(1f, listOf("When I tap", "When I pause"), "When I pause")
+        compose.onNodeWithTag("choice-segmented").assertExists()
+        compose.onNodeWithTag("choice-chips").assertDoesNotExist()
+        compose.onNodeWithText("When I pause").assertIsSelected()
+        compose.onNodeWithText("When I tap").assertIsNotSelected()
+        compose.onAllNodes(isSelected()).assertCountEquals(1)
+    }
+
+    @Test fun `the segmented layout falls back to wrapping chips at 200 percent font, with the same selection`() {
+        choice(2f, listOf("When I tap", "When I pause"), "When I pause")
+        compose.onNodeWithTag("choice-chips").assertExists()
+        compose.onNodeWithTag("choice-segmented").assertDoesNotExist()
+        compose.onNodeWithText("When I pause").assertIsSelected()
+        compose.onAllNodes(isSelected()).assertCountEquals(1)
+    }
+
+    @Test fun `long labels fall back to chips even at normal font`() {
+        choice(1f, listOf("A fairly long first choice", "An equally long second choice", "And a third"))
+        compose.onNodeWithTag("choice-chips").assertExists()
+    }
+
+    @Test fun `buttons are pills 50 dp tall, small ones 38 dp`() {
+        compose.setContent { ChirpTheme(false, AppColour.POND) { Column {
+            ChirpButton({}, Modifier.testTag("big"), kind = ButtonKind.Primary) { Text("Continue") }
+            ChirpButton({}, Modifier.testTag("small"), small = true) { Text("Retry") }
+            ChirpButton({}, Modifier.testTag("danger"), kind = ButtonKind.Danger) { Text("Delete") }
+        } } }
+        val density = compose.density.density
+        assertTrue(compose.onNodeWithTag("big").fetchSemanticsNode().size.height >= 50 * density - 1)
+        val small = compose.onNodeWithTag("small").fetchSemanticsNode().size.height
+        assertTrue("small button $small", small >= 38 * density - 1 && small < 50 * density)
+        compose.onNodeWithTag("danger").assertHasClickAction()
+    }
+
+    @Test fun `a group draws its eyebrow uppercase but exposes the title as written, and its caption below`() {
+        compose.setContent { ChirpTheme(false, AppColour.POND) {
+            SettingsGroup("Press Send", caption = "Explains the choice.") { SwitchRow("One", true, {}); SwitchRow("Two", false, {}) }
+        } }
+        compose.onNodeWithText("Press Send").assertExists().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        compose.onNodeWithText("Explains the choice.").assertExists()
     }
 
     @Test fun `status banner announces politely and learn more opens and closes its sheet`() {

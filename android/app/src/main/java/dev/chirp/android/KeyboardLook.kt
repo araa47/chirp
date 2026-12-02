@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -214,17 +215,23 @@ internal fun KeyboardLookChooser() {
     var selected by remember { mutableStateOf(currentKeyboardLook(prefs)) }
     val night = androidx.compose.foundation.isSystemInDarkTheme()
     SettingsGroup(stringResource(R.string.look_title), Modifier.selectableGroup()) {
-        for (look in KeyboardLook.entries) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(MaterialTheme.shapes.extraSmall)
-                .background(MaterialTheme.colorScheme.surfaceContainer).selectable(selected == look, role = Role.RadioButton) {
-                    applyKeyboardLook(prefs, look); selected = look
-                }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                RadioButton(selected == look, onClick = null)
-                LookPreview(look, night)
-                Column(Modifier.weight(1f)) {
-                    Text(if (look == KeyboardLook.DEFAULT) stringResource(R.string.look_default, stringResource(look.label)) else stringResource(look.label), style = MaterialTheme.typography.bodyLarge)
-                    Text(stringResource(look.description), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // Selector cards (spec B10): `tile` cards, the chosen one a 2 dp ink border on the tint-wash. Still one radio group.
+        SettingsItem(Modifier.padding(vertical = 2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (look in KeyboardLook.entries) {
+                    val chosen = selected == look
+                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(dev.chirp.android.ui.ChirpTokens.tile)
+                        .background(if (chosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .border(if (chosen) 2.dp else 0.dp, if (chosen) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent, dev.chirp.android.ui.ChirpTokens.tile)
+                        .selectable(chosen, role = Role.RadioButton) { applyKeyboardLook(prefs, look); selected = look }
+                        .padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LookPreview(look, night)
+                        Column(Modifier.weight(1f)) {
+                            Text(if (look == KeyboardLook.DEFAULT) stringResource(R.string.look_default, stringResource(look.label)) else stringResource(look.label), style = MaterialTheme.typography.bodyLarge)
+                            Text(stringResource(look.description), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
             }
         }

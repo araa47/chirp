@@ -1,5 +1,6 @@
 package dev.chirp.android
 
+import dev.chirp.android.ui.ChirpButton
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -84,12 +85,12 @@ open class ShareToNotesActivity : ComponentActivity() {
 @Composable
 internal fun ShareToNotesDialog(recordingTitle: String?, message: String?, enabled: Boolean,
                                save: () -> Unit, append: () -> Unit, cancel: () -> Unit) {
-    AlertDialog(onDismissRequest = cancel,
+    AlertDialog(shape = dev.chirp.android.ui.ChirpTokens.dialog, containerColor = dev.chirp.android.ui.dialogContainer(), onDismissRequest = cancel,
         title = { Text(stringResource(R.string.share_notes_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(message ?: stringResource(R.string.share_notes_message))
-                if (recordingTitle != null) OutlinedButton(append, Modifier.fillMaxWidth(), enabled = enabled) {
+                if (recordingTitle != null) ChirpButton(append, Modifier.fillMaxWidth(), enabled = enabled) {
                     Text(stringResource(R.string.share_notes_add_to, recordingTitle))
                 }
             }

@@ -109,22 +109,22 @@ internal fun NotesSettings(sessions: NotesSessions? = null, title: String? = nul
         ActionRow(stringResource(R.string.notes_settings_delete_all), { confirmDeleteAll = true }, destructive = true)
     }
     if (title != null) SettingsGroup(title, content = rows) else SettingsGroup(content = rows)
-    if (confirmDeleteAudio) AlertDialog(onDismissRequest = { confirmDeleteAudio = false },
+    if (confirmDeleteAudio) AlertDialog(shape = dev.chirp.android.ui.ChirpTokens.dialog, containerColor = dev.chirp.android.ui.dialogContainer(), onDismissRequest = { confirmDeleteAudio = false },
         title = { Text(stringResource(R.string.notes_settings_delete_audio_title)) },
         text = { Text(stringResource(R.string.notes_settings_delete_audio_message)) },
         confirmButton = { TextButton({
             confirmDeleteAudio = false; audioBytes = 0
             scope.launch { withContext(Dispatchers.IO) { kept.deleteAllAudio() } }
-        }) { Text(stringResource(R.string.notes_settings_delete_audio_confirm)) } },
+        }, colors = dev.chirp.android.ui.destructiveTextButtonColors()) { Text(stringResource(R.string.notes_settings_delete_audio_confirm)) } },
         dismissButton = { TextButton({ confirmDeleteAudio = false }) { Text(stringResource(R.string.notes_action_cancel)) } })
-    if (confirmDeleteAll) AlertDialog(onDismissRequest = { confirmDeleteAll = false },
+    if (confirmDeleteAll) AlertDialog(shape = dev.chirp.android.ui.ChirpTokens.dialog, containerColor = dev.chirp.android.ui.dialogContainer(), onDismissRequest = { confirmDeleteAll = false },
         title = { Text(stringResource(R.string.notes_settings_delete_all_title)) },
         text = { Text(stringResource(R.string.notes_settings_delete_all_message)) },
         confirmButton = { TextButton({
             confirmDeleteAll = false; audioBytes = 0
             RetranscribeGate.owner?.cancelRetranscribe(); RetranscribeGate.rebuilds.clear()
             scope.launch { withContext(Dispatchers.IO) { kept.deleteAll() } }
-        }) { Text(stringResource(R.string.notes_settings_delete_all_confirm)) } },
+        }, colors = dev.chirp.android.ui.destructiveTextButtonColors()) { Text(stringResource(R.string.notes_settings_delete_all_confirm)) } },
         dismissButton = { TextButton({ confirmDeleteAll = false }) { Text(stringResource(R.string.notes_action_cancel)) } })
 }
 

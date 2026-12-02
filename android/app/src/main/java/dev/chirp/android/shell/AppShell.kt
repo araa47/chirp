@@ -69,7 +69,7 @@ internal fun AppShell(tab: ShellTab, select: (ShellTab) -> Unit, exitOnBack: Boo
         } }
         if (rail) Row(Modifier.fillMaxSize()) {
             // Not the stock NavigationRail: that one is a fixed 80 dp wide. This is as wide as its widest label, however large the font.
-            Surface(Modifier.fillMaxHeight(), color = home?.chrome ?: MaterialTheme.colorScheme.surface) {
+            Surface(Modifier.fillMaxHeight(), color = home?.chrome ?: MaterialTheme.colorScheme.surface, contentColor = home?.ink ?: MaterialTheme.colorScheme.onSurface) {
                 Column(Modifier.windowInsetsPadding(NavigationRailDefaults.windowInsets).padding(vertical = 4.dp).selectableGroup().widthIn(min = 80.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ShellTab.entries.forEach { item -> RailItem(item, item == tab, home) { select(item) } }
@@ -78,7 +78,7 @@ internal fun AppShell(tab: ShellTab, select: (ShellTab) -> Unit, exitOnBack: Boo
             page(Modifier.weight(1f).fillMaxHeight().consumeWindowInsets(WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Start)))
         } else Column(Modifier.fillMaxSize()) {
             page(Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(NavigationBarDefaults.windowInsets.only(WindowInsetsSides.Bottom)))
-            if (home != null) Surface(Modifier.fillMaxWidth(), color = home.chrome) {
+            if (home != null) Surface(Modifier.fillMaxWidth(), color = home.chrome, contentColor = home.ink) {
                 Column {
                     HorizontalDivider(color = home.rule)
                     NavigationBar(containerColor = home.chrome) {

@@ -80,23 +80,23 @@ internal fun SavedVoicesContent(model: SavedVoicesModel) {
         ActionRow(stringResource(R.string.saved_voices_refresh), { model.refresh() })
         if (library?.voices?.isNotEmpty() == true) ActionRow(stringResource(R.string.saved_voices_forget_all_menu), { forgetAll = true }, destructive = true)
     }
-    if (disable) AlertDialog(onDismissRequest = { disable = false }, title = { Text(stringResource(R.string.saved_voices_stop_title)) },
+    if (disable) AlertDialog(shape = dev.chirp.android.ui.ChirpTokens.dialog, containerColor = dev.chirp.android.ui.dialogContainer(), onDismissRequest = { disable = false }, title = { Text(stringResource(R.string.saved_voices_stop_title)) },
         text = { val count = library?.voices?.size ?: 0; Text(pluralStringResource(R.plurals.saved_voices_stop_message, count, count)) },
         confirmButton = { TextButton({ disable = false; model.action(VoiceAction.Disable(true)) }) { Text(stringResource(R.string.saved_voices_turn_off_forget)) } },
         dismissButton = { Row {
             TextButton({ disable = false; model.action(VoiceAction.Disable(false)) }) { Text(stringResource(R.string.saved_voices_keep)) }
             TextButton({ disable = false }) { Text(stringResource(R.string.notes_action_cancel)) }
         } })
-    if (forgetAll || forgetting != null) AlertDialog(onDismissRequest = { forgetAll = false; forgetting = null },
+    if (forgetAll || forgetting != null) AlertDialog(shape = dev.chirp.android.ui.ChirpTokens.dialog, containerColor = dev.chirp.android.ui.dialogContainer(), onDismissRequest = { forgetAll = false; forgetting = null },
         title = { Text(if (forgetAll) stringResource(R.string.saved_voices_forget_all_title) else stringResource(R.string.saved_voices_forget_title, forgetting?.name.orEmpty())) },
         text = { Text(if (forgetAll) stringResource(R.string.saved_voices_forget_all_message)
             else stringResource(R.string.saved_voices_forget_message, forgetting?.name.orEmpty())) },
         confirmButton = { TextButton({
             val action = forgetting?.let { VoiceAction.Forget(it.id) } ?: VoiceAction.ForgetAll
             forgetAll = false; forgetting = null; model.action(action)
-        }) { Text(stringResource(R.string.saved_voices_forget)) } }, dismissButton = { TextButton({ forgetAll = false; forgetting = null }) { Text(stringResource(R.string.notes_action_cancel)) } })
+        }, colors = dev.chirp.android.ui.destructiveTextButtonColors()) { Text(stringResource(R.string.saved_voices_forget)) } }, dismissButton = { TextButton({ forgetAll = false; forgetting = null }) { Text(stringResource(R.string.notes_action_cancel)) } })
     renaming?.let { voice ->
-        AlertDialog(onDismissRequest = { renaming = null }, title = { Text(stringResource(R.string.saved_voices_rename_title)) },
+        AlertDialog(shape = dev.chirp.android.ui.ChirpTokens.dialog, containerColor = dev.chirp.android.ui.dialogContainer(), onDismissRequest = { renaming = null }, title = { Text(stringResource(R.string.saved_voices_rename_title)) },
             text = { Column {
                 OutlinedTextField(name, { name = it.take(60) }, label = { Text(stringResource(R.string.saved_voices_name)) }, singleLine = true)
                 Text(stringResource(R.string.saved_voices_names_stay), style = MaterialTheme.typography.bodySmall)

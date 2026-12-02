@@ -123,7 +123,7 @@ internal fun NotesScreen(model: NotesModel, record: () -> Unit, copy: () -> Unit
     RetranscribeSheet(model)
     if (model.nameSpeakersOpen) NameSpeakersSheet(model) { model.nameSpeakersOpen = false }
     model.voiceNotice?.let { name ->
-        AlertDialog(onDismissRequest = model::acknowledgeVoiceNotice, title = { Text(stringResource(R.string.notes_editor_voice_notice_title)) },
+        AlertDialog(shape = dev.chirp.android.ui.ChirpTokens.dialog, containerColor = dev.chirp.android.ui.dialogContainer(), onDismissRequest = model::acknowledgeVoiceNotice, title = { Text(stringResource(R.string.notes_editor_voice_notice_title)) },
             text = { Text(stringResource(R.string.notes_editor_voice_notice_message, name)) },
             confirmButton = { TextButton(model::acknowledgeVoiceNotice) { Text(stringResource(R.string.notes_editor_ok)) } },
             dismissButton = { TextButton(model::disableRememberVoices) { Text(stringResource(R.string.notes_editor_voice_notice_off)) } })
@@ -305,7 +305,7 @@ private fun NotesMenu(model: NotesModel, actions: NotesMenuActions) {
                 val state = stringResource(if (on) R.string.notes_settings_on else R.string.notes_settings_off)
                 DropdownMenuItem({ Column { Text(label); summary?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } } },
                     { set(!on) }, Modifier.semantics { role = Role.Switch; stateDescription = state },
-                    trailingIcon = { Switch(on, null, Modifier.clearAndSetSemantics { }) })
+                    trailingIcon = { Switch(on, null, Modifier.clearAndSetSemantics { }, colors = dev.chirp.android.ui.chirpSwitchColors()) })
             }
             if (model.reorganizing !is Reorganizing.Unavailable) {
                 item(stringResource(R.string.notes_menu_organize), R.drawable.ic_sparkle, model.canOrganize) { model.organize() }
@@ -331,7 +331,7 @@ private fun NotesMenu(model: NotesModel, actions: NotesMenuActions) {
             item(stringResource(R.string.notes_library_row_delete), R.drawable.ic_delete, enabled = !model.state.active, destructive = true, run = actions.delete)
         }
     }
-    if (confirmAudio) AlertDialog(onDismissRequest = { confirmAudio = false },
+    if (confirmAudio) AlertDialog(shape = dev.chirp.android.ui.ChirpTokens.dialog, containerColor = dev.chirp.android.ui.dialogContainer(), onDismissRequest = { confirmAudio = false },
         title = { Text(stringResource(R.string.notes_menu_delete_audio_title)) },
         text = { Text(stringResource(R.string.notes_menu_delete_audio_message, megabytes(bytes))) },
         confirmButton = { TextButton({ confirmAudio = false; model.deleteAudio() },

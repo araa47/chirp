@@ -87,7 +87,7 @@ internal fun TeachChirp(entry: HistoryEntry, close: () -> Unit) {
     val notAllowed = stringResource(R.string.learning_teach_not_allowed)
     val saveFailed = stringResource(R.string.learning_teach_failed)
     val nothingNew = stringResource(R.string.learning_teach_nothing_new)
-    AlertDialog(onDismissRequest = close, title = { Text(stringResource(R.string.learning_teach)) }, text = {
+    AlertDialog(shape = dev.chirp.android.ui.ChirpTokens.dialog, containerColor = dev.chirp.android.ui.dialogContainer(), onDismissRequest = close, title = { Text(stringResource(R.string.learning_teach)) }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.learning_teach_body))
             OutlinedTextField(wanted, { if (it.length <= 20000) wanted = it }, label = { Text(stringResource(R.string.learning_teach_wanted)) }, modifier = Modifier.fillMaxWidth())

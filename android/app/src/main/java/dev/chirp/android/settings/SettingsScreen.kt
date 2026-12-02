@@ -11,6 +11,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -64,7 +67,7 @@ private val TWO_PANE = 600.dp
 internal fun SettingsScreen(state: SetupState, actions: SettingsActions = SettingsActions(), initialPage: SettingsPage? = null,
                             history: DictationHistory? = null, updates: UpdateController? = null, onExit: (() -> Unit)? = null) {
     var page by rememberSaveable { mutableStateOf(initialPage) }
-    Surface(Modifier.fillMaxSize()) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             val twoPane = maxWidth >= TWO_PANE
             BackHandler(enabled = onExit != null || (page != null && (!twoPane || settingsParent(page) != null))) {
@@ -103,8 +106,13 @@ internal fun SettingsScreen(state: SetupState, actions: SettingsActions = Settin
 internal fun PageScaffold(title: String, back: (() -> Unit)?, scroll: ScrollState, modifier: Modifier = Modifier,
                          content: @Composable ColumnScope.() -> Unit) {
     val behaviour = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    Scaffold(modifier, topBar = {
+    val scheme = MaterialTheme.colorScheme
+    // The bar sits on the page background; once content scrolls under it, it turns to glass (94% background) with a bottom hairline.
+    val scrolled = behaviour.state.overlappedFraction > 0f
+    Scaffold(modifier, containerColor = scheme.background, topBar = {
         MediumTopAppBar(
+            modifier = Modifier.drawBehind { if (scrolled) drawRect(scheme.outlineVariant, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = scheme.background, scrolledContainerColor = scheme.background.copy(alpha = 0.94f)),
             title = { Text(title, Modifier.semantics { heading() }) },
             navigationIcon = { if (back != null) IconButton(back) { Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.settings_back)) } },
             scrollBehavior = behaviour,

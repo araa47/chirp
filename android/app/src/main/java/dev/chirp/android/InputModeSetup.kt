@@ -75,7 +75,7 @@ internal fun FloatingMicGuide(state: SetupState, accessibility: () -> Unit, appI
     if (state.advancedProtection) {
         StatusBanner(StatusKind.Warning, stringResource(R.string.setup_advanced_protection),
             body = stringResource(R.string.setup_advanced_protection_body))
-        OutlinedButton(useKeyboard, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.setup_use_keyboard_instead)) }
+        dev.chirp.android.ui.ChirpButton(useKeyboard, Modifier.fillMaxWidth()) { Text(stringResource(R.string.setup_use_keyboard_instead)) }
         return
     }
     Text(stringResource(R.string.setup_bubble_permission),

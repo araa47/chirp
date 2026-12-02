@@ -1,5 +1,6 @@
 package dev.chirp.android
 
+import dev.chirp.android.ui.ChirpButton
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -49,13 +50,13 @@ internal fun CleanupStyleSettings(health: Health?, appsOnly: Boolean = false) {
     val defaultStyleName = profiles.firstOrNull { it.id == default }?.name ?: defaultName
     NavRow(stringResource(if (appsOnly) R.string.cleanup_per_app_styles else R.string.cleanup_styles), { open = true },
         summary = if (apps.isEmpty()) defaultStyleName else pluralStringResource(R.plurals.cleanup_styles_summary_apps, apps.size, defaultStyleName, apps.size))
-    if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text(stringResource(if (appsOnly) R.string.cleanup_per_app_styles else R.string.cleanup_styles_title)) },
+    if (open) AlertDialog(shape = dev.chirp.android.ui.ChirpTokens.dialog, containerColor = dev.chirp.android.ui.dialogContainer(), onDismissRequest = { open = false }, title = { Text(stringResource(if (appsOnly) R.string.cleanup_per_app_styles else R.string.cleanup_styles_title)) },
         text = {
             Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!appsOnly) {
                 Text(stringResource(R.string.cleanup_default_style))
-                OutlinedButton({ editingApp = null; selecting = true }) {
+                ChirpButton({ editingApp = null; selecting = true }, small = true) {
                     Text(defaultStyleName)
                 }
                 Text(stringResource(R.string.cleanup_safety_restructure), style = MaterialTheme.typography.bodySmall)
@@ -89,7 +90,7 @@ internal fun CleanupStyleSettings(health: Health?, appsOnly: Boolean = false) {
                     enabled = packageName.matches(Regex("[a-zA-Z0-9_]+(\\.[a-zA-Z0-9_]+)+"))) { Text(stringResource(R.string.cleanup_add_app)) }
             }
         }, confirmButton = { TextButton({ open = false }) { Text(stringResource(R.string.settings_done)) } })
-    if (selecting) AlertDialog(onDismissRequest = { selecting = false }, title = { Text(stringResource(R.string.cleanup_choose_style)) },
+    if (selecting) AlertDialog(shape = dev.chirp.android.ui.ChirpTokens.dialog, containerColor = dev.chirp.android.ui.dialogContainer(), onDismissRequest = { selecting = false }, title = { Text(stringResource(R.string.cleanup_choose_style)) },
         text = {
             Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
                 profiles.forEach { profile ->
@@ -109,7 +110,7 @@ internal fun CleanupStyleSettings(health: Health?, appsOnly: Boolean = false) {
         }, confirmButton = { TextButton({ selecting = false }) { Text(stringResource(R.string.settings_cancel)) } })
     editingPrompt?.let { profile ->
         var draft by remember(profile.id) { mutableStateOf(edits[profile.id] ?: profile.prompt.orEmpty()) }
-        AlertDialog(onDismissRequest = { editingPrompt = null }, title = { Text(stringResource(R.string.cleanup_prompt_title, profile.name)) },
+        AlertDialog(shape = dev.chirp.android.ui.ChirpTokens.dialog, containerColor = dev.chirp.android.ui.dialogContainer(), onDismissRequest = { editingPrompt = null }, title = { Text(stringResource(R.string.cleanup_prompt_title, profile.name)) },
             text = { Column {
                 Text(profile.description)
                 OutlinedTextField(draft, { value ->

@@ -55,7 +55,7 @@ private fun ConnectionPage(state: SetupState, actions: SettingsActions) {
     }
     if (state.paired) SettingsGroup { ActionRow(stringResource(R.string.settings_forget_pairing), { confirmForget = true }, destructive = true) }
     PhoneFallbackSettings()
-    if (confirmForget) AlertDialog(onDismissRequest = { confirmForget = false },
+    if (confirmForget) AlertDialog(shape = dev.chirp.android.ui.ChirpTokens.dialog, containerColor = dev.chirp.android.ui.dialogContainer(), onDismissRequest = { confirmForget = false },
         title = { Text(stringResource(R.string.settings_forget_confirm)) },
         text = { Text(stringResource(R.string.settings_forget_confirm_body)) },
         confirmButton = { TextButton({ confirmForget = false; actions.forgetPairing() },
@@ -105,7 +105,7 @@ private fun DictationPage(state: SetupState, actions: SettingsActions) {
         SwitchRow(stringResource(R.string.settings_spoken_commands), commands, { commands = it; store.spokenCommands = it }, summary = stringResource(R.string.settings_off_by_default),
             infoTitle = stringResource(R.string.settings_spoken_commands), infoBody = stringResource(R.string.settings_spoken_commands_info))
     }
-    SettingsGroup(stringResource(R.string.settings_press_send)) { SettingsItem { AutoEnterSettings() } }
+    SettingsGroup(stringResource(R.string.settings_press_send), caption = stringResource(R.string.auto_enter_body)) { SettingsItem { AutoEnterSettings() } }
     LearningSettings()
 }
 

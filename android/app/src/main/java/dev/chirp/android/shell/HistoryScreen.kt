@@ -1,5 +1,6 @@
 package dev.chirp.android.shell
 
+import dev.chirp.android.ui.ChirpButton
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -416,6 +417,6 @@ private fun ColumnScope.EmptyHistory(@DrawableRes icon: Int, title: String, body
             Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
-        if (action != null) FilledTonalButton(onAction) { Text(action) }
+        if (action != null) ChirpButton(onAction, small = true) { Text(action) }
     }
 }

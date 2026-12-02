@@ -1,5 +1,7 @@
 package dev.chirp.android
 
+import dev.chirp.android.ui.ChirpButton
+import dev.chirp.android.ui.ButtonKind
 import android.Manifest
 import android.app.KeyguardManager
 import android.content.*
@@ -197,14 +199,14 @@ internal fun QuickDictateScreen(model: QuickDictateModel, prompt: String? = null
                     Icon(painterResource(R.drawable.ic_stop), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.quick_dictate_stop))
                 } else if (model.copied && !recognizing) {
                     val useRawLabel = stringResource(R.string.quick_dictate_use_raw)
-                    if (model.raw != null && seconds != 0) OutlinedButton(useRaw, Modifier.fillMaxWidth().semantics {
+                    if (model.raw != null && seconds != 0) ChirpButton(useRaw, Modifier.fillMaxWidth().semantics {
                         contentDescription = if (deadline == null) useRawLabel else rawAvailable
                     }) { Text(seconds?.let { stringResource(R.string.quick_dictate_use_raw_seconds, it) } ?: useRawLabel,
                         Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")) }
-                    OutlinedButton(edit, Modifier.fillMaxWidth()) { Text(stringResource(R.string.quick_dictate_edit)) }
-                    Button(done, Modifier.fillMaxWidth()) { Text(stringResource(R.string.settings_done)) }
+                    ChirpButton(edit, Modifier.fillMaxWidth()) { Text(stringResource(R.string.quick_dictate_edit)) }
+                    ChirpButton(done, Modifier.fillMaxWidth(), kind = ButtonKind.Primary) { Text(stringResource(R.string.settings_done)) }
                 } else {
-                    Button(retry, Modifier.fillMaxWidth()) { Text(stringResource(when (model.status.action) {
+                    ChirpButton(retry, Modifier.fillMaxWidth(), kind = ButtonKind.Primary) { Text(stringResource(when (model.status.action) {
                         DictationAction.PAIR -> R.string.settings_pair_computer
                         DictationAction.MICROPHONE -> R.string.quick_dictate_allow
                         DictationAction.TAILSCALE_ON, DictationAction.TAILSCALE_OPEN, DictationAction.TAILSCALE_SETUP -> R.string.quick_dictate_tailscale_on
