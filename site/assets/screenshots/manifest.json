@@ -1084,7 +1084,7 @@
     ]
   },
   "mac/onboarding-welcome-dark.png": {
-    "sha256": "134cc188766653fc2bf00a8d7aa7d33dbf974ddab5acd3cf8cf1cc37623a995c",
+    "sha256": "34bdc459848103e52b634e64b2226bca30d5d8949836c1e94619d662437d4546",
     "width": 1440,
     "height": 920,
     "variants": [
@@ -1111,7 +1111,7 @@
     ]
   },
   "mac/onboarding-welcome-light.png": {
-    "sha256": "94247bb19895a46c7b9ceae11fa08e5daaa93ccf7c1441a573753bf55951e37d",
+    "sha256": "f0d4c7cfc8a215457df1605e6024a4b67b6180363f41d3907e266f172eb50f22",
     "width": 1440,
     "height": 920,
     "variants": [
@@ -1138,7 +1138,7 @@
     ]
   },
   "mac/settings-advanced-ready-dark.png": {
-    "sha256": "99aa17235868765c82b68267e35b8274b09729263916f2db9c30c0bc6758960c",
+    "sha256": "09940cee0cce72fc6e0e00eb56d09a96d5b632d63c3d8bc777bcae324cbc26fe",
     "width": 1440,
     "height": 1040,
     "variants": [
@@ -1165,7 +1165,7 @@
     ]
   },
   "mac/settings-advanced-ready-light.png": {
-    "sha256": "23d98e65f28d23c9c535f1220de840ec63e124d144ad30f81d62c944699e38f4",
+    "sha256": "7f4dc93d59a97ae9208a4e23b3219c90179475ef282ae29feab48f3bb4c50d06",
     "width": 1440,
     "height": 1040,
     "variants": [
@@ -1192,56 +1192,56 @@
     ]
   },
   "mac/settings-devices-ready-dark.png": {
-    "sha256": "ad7d203cc2ba74fdcb3f7e1f5d11f0483da4f47f9a461b75c4dc75fbd5e1e430",
+    "sha256": "46b5ede8748a3fdaa842b4f0e41ce159c1a4566c5f1977f4631ce90cb7460f1e",
     "width": 1440,
-    "height": 1040,
+    "height": 1058,
     "variants": [
       {
         "file": "mac/settings-devices-ready-dark-320.webp",
         "width": 320,
-        "height": 231
+        "height": 235
       },
       {
         "file": "mac/settings-devices-ready-dark-640.webp",
         "width": 640,
-        "height": 462
+        "height": 470
       },
       {
         "file": "mac/settings-devices-ready-dark-960.webp",
         "width": 960,
-        "height": 693
+        "height": 705
       },
       {
         "file": "mac/settings-devices-ready-dark-1440.webp",
         "width": 1440,
-        "height": 1040
+        "height": 1058
       }
     ]
   },
   "mac/settings-devices-ready-light.png": {
-    "sha256": "89c8dd8a29f49c19edd1c4c902d281761915a6737d62eec0528998ae24416ca1",
+    "sha256": "b6bf8ff6b59bccbdee48ddf7956d9cd1b71fb1cad5b5023ec386f1a392dccefa",
     "width": 1440,
-    "height": 1040,
+    "height": 1058,
     "variants": [
       {
         "file": "mac/settings-devices-ready-light-320.webp",
         "width": 320,
-        "height": 231
+        "height": 235
       },
       {
         "file": "mac/settings-devices-ready-light-640.webp",
         "width": 640,
-        "height": 462
+        "height": 470
       },
       {
         "file": "mac/settings-devices-ready-light-960.webp",
         "width": 960,
-        "height": 693
+        "height": 705
       },
       {
         "file": "mac/settings-devices-ready-light-1440.webp",
         "width": 1440,
-        "height": 1040
+        "height": 1058
       }
     ]
   }

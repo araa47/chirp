@@ -196,6 +196,96 @@ import Testing
         #expect(form.launch.state == .off)
     }
 
+    /// Pond's Settings rows are switch rows: every former checkbox is a Chirp switch trailing in its row, the row's label
+    /// is the old checkbox title, and the switch's accessibility label names the row. v2 keeps the checkboxes.
+    @Test func everyFormerCheckboxIsASwitchNamedByItsRow() {
+        let form = SettingsForm(SettingsState())
+        let toggles: [any SettingsToggleControl] = [
+            form.alwaysInDock, form.keepListening, form.pauseMedia, form.sounds, form.launch, form.wordWaveform, form.showInNotch,
+            form.keepAudio, form.allowRetranscribe, form.callAudio, form.structureNotes, form.autoReorganize, form.privateSession,
+            form.spokenCommands, form.historyEnabled, form.learnFromEdits, form.labelSpeakers, form.cleanupEnabled,
+            form.insertRawFirst, form.showChanges, form.offerRaw, form.keepLoaded, form.voicesView.toggle,
+        ]
+        for toggle in toggles {
+            let control = toggle as NSControl
+            #expect(control is SettingsSwitch, "\(toggle.title) is \(type(of: control))")
+            #expect(control.intrinsicContentSize == SettingsSwitch.size, "\(toggle.title)")
+            let label = control.accessibilityLabel() ?? ""
+            #expect(label == toggle.title || label.hasPrefix(toggle.title), "\(toggle.title): \(label)")
+            // The row it sits in shows the title as its label (Saved voices draws its own row).
+            if let row = sequence(first: control.superview, next: { $0?.superview }).compactMap({ $0 as? SettingsRow }).first {
+                #expect(row.title == toggle.title, "\(toggle.title)")
+                #expect(row.allDescendants(of: NSTextField.self).contains { $0.stringValue == toggle.title }, "\(toggle.title)")
+            }
+        }
+        let v2 = ChirpDesign.with(.v2) { SettingsForm(SettingsState()) }
+        #expect((v2.launch as NSControl) is NSButton && !((v2.launch as NSControl) is SettingsSwitch))
+    }
+
+    /// The switch is unmistakable: its green on-track stands 3:1 off the card and the page in both themes (B9, §2.1),
+    /// and it is far from the off track. It is Chirp-drawn, so an inactive window doesn't dim it.
+    @Test func theSwitchOnTrackStandsOffTheCard() {
+        func lum(_ c: ChirpColor.RGB) -> Double {
+            func lin(_ v: Double) -> Double { v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+        }
+        func contrast(_ a: ChirpColor.RGB, _ b: ChirpColor.RGB) -> Double {
+            let (x, y) = (lum(a), lum(b)); return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+        }
+        let p = ChirpColor.Pond.self
+        for dark in [false, true] {
+            let pick = { (pair: ChirpColor.Pair) in dark ? pair.dark : pair.light }
+            #expect(contrast(pick(p.lily), pick(p.surface)) >= 3, "on vs card, dark=\(dark)")
+            #expect(contrast(pick(p.lily), pick(p.background)) >= 3, "on vs page, dark=\(dark)")
+            #expect(contrast(pick(p.lily), pick(p.track)) >= 3, "on vs off, dark=\(dark)")
+            #expect(contrast(pick(p.inkMuted), pick(p.surface)) >= 3, "off outline vs card, dark=\(dark)")
+        }
+    }
+
+    /// Same API as the checkbox it replaces: state, target/action, enabled, click and Space; VoiceOver sees a switch.
+    @Test func theSwitchTogglesSendsItsActionAndReadsAsASwitch() {
+        @MainActor final class Sink: NSObject { var hits: [NSControl.StateValue] = []
+            @objc func changed(_ sender: NSControl) { hits.append(sender.isToggleOn ? .on : .off) } }
+        let sink = Sink()
+        let toggle = SettingsSwitch(title: "Keep listening until I stop")
+        toggle.target = sink; toggle.action = #selector(Sink.changed(_:))
+        #expect(toggle.accessibilityRole() == .checkBox && toggle.accessibilitySubrole() == .switch)
+        #expect(toggle.accessibilityLabel() == "Keep listening until I stop" && (toggle.accessibilityValue() as? NSNumber) == 0)
+        toggle.performClick(nil)
+        #expect(toggle.state == .on && sink.hits == [.on] && (toggle.accessibilityValue() as? NSNumber) == 1)
+        _ = toggle.accessibilityPerformPress()
+        #expect(toggle.state == .off && sink.hits == [.on, .off])
+        let space = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                                     characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49)!
+        toggle.keyDown(with: space)
+        #expect(toggle.state == .on && sink.hits.count == 3)
+        toggle.isEnabled = false
+        toggle.performClick(nil)
+        #expect(toggle.state == .on && sink.hits.count == 3 && !toggle.acceptsFirstResponder)
+        // Setting the state in code (apply) doesn't send the action.
+        toggle.state = .off
+        #expect(sink.hits.count == 3)
+    }
+
+    /// Eyebrows and captions are muted ink on the page, and help lines muted ink on the card: AA in both appearances.
+    @Test func eyebrowsAndCaptionsMeetAA() {
+        func lum(_ c: ChirpColor.RGB) -> Double {
+            func lin(_ v: Double) -> Double { v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+        }
+        func contrast(_ a: ChirpColor.RGB, _ b: ChirpColor.RGB) -> Double {
+            let (x, y) = (lum(a), lum(b)); return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+        }
+        let p = ChirpColor.Pond.self
+        for (text, surface) in [(p.inkMuted, p.background), (p.inkMuted, p.surface), (p.ink, p.surface)] {
+            #expect(contrast(text.light, surface.light) >= 4.5 && contrast(text.dark, surface.dark) >= 4.5)
+        }
+        let eyebrow = SettingsLayout.eyebrow("Startup")
+        #expect(eyebrow.stringValue == "STARTUP" && eyebrow.accessibilityLabel() == "Startup")
+        let attrs = eyebrow.attributedStringValue.attributes(at: 0, effectiveRange: nil)
+        #expect((attrs[.font] as? NSFont)?.pointSize == 11 && (attrs[.kern] as? Double) == 0.22)
+    }
+
     @Test func periodicRefreshNeverOverwritesTypingOrTheLoginItemError() {
         let form = SettingsForm(SettingsState())
         form.serverURL.stringValue = "http://typing"
@@ -208,7 +298,7 @@ import Testing
         #expect(!form.micButton.isHidden)
         form.apply(s, full: true)
         #expect(form.serverURL.stringValue == "http://other")
-        #expect(form.launchHelp.textColor == .secondaryLabelColor)
+        #expect(form.launchHelp.textColor == SettingsLayout.secondary)
     }
 
     // MARK: tabs
@@ -422,7 +512,7 @@ import Testing
 
     @Test func helpTextUsesTheSecondaryLabelColour() {
         let form = SettingsForm(SettingsState())
-        #expect(form.launchHelp.textColor == .secondaryLabelColor)
+        #expect(form.launchHelp.textColor == SettingsLayout.secondary)
         #expect(form.launchHelp.font?.pointSize == NSFont.smallSystemFontSize)
     }
 
@@ -682,16 +772,16 @@ import Testing
         return count
     }
 
-    @Test func theBundledSettingsCheckboxesUseTheInkAccentInLightMode() throws {
+    @Test func theSettingsSwitchesAreGreenWhenOn() throws {
         guard let general = try committed("settings-general-ready-light.png"),
               let voices = try committed("settings-saved-voices-ready-light.png") else { return }
-        // These bands contain the checked boxes and exclude the sidebar icons. The AccentColor asset is ink (black) in
-        // light, and nothing native is koi orange any more.
-        #expect(samples(general, x0: 460, x1: 500, near: (0, 0, 0), tolerance: 30) > 1)
-        #expect(samples(general, x0: 460, x1: 500, near: (194, 90, 25)) == 0)
-        // Saved voices is a detail page: the checkbox sits in the detail column, past the sidebar.
-        #expect(samples(voices, x0: 420, x1: 520, near: (0, 0, 0), tolerance: 30) > 1)
-        #expect(samples(voices, x0: 420, x1: 520, near: (194, 90, 25)) == 0)
+        // These bands hold the switches trailing in their rows: on is the green track (lily, #1B6E30 in light). Nothing
+        // native is koi orange any more.
+        #expect(samples(general, x0: 1300, x1: 1370, near: (27, 110, 48), tolerance: 14) > 1)
+        #expect(samples(general, x0: 0, x1: 1440, near: (194, 90, 25)) == 0)
+        // Saved voices is a detail page: its switch row sits in the detail column, past the sidebar.
+        #expect(samples(voices, x0: 1300, x1: 1370, near: (27, 110, 48), tolerance: 14) > 1)
+        #expect(samples(voices, x0: 0, x1: 1440, near: (194, 90, 25)) == 0)
     }
 
     @Test func theNotesSidebarSitsOnTheTileWithATintWashSelectedRow() throws {

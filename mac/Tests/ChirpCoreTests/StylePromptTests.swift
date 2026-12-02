@@ -303,7 +303,7 @@ private final class FakeServer: URLProtocol, @unchecked Sendable {
         #expect(e.textView.string.count == 300 && e.count.stringValue == "300 / 300" && e.count.textColor == ChirpColor.status(.error))
         e.textView.string = "short"
         e.textDidChange(Notification(name: NSText.didChangeNotification))
-        #expect(e.count.stringValue == "5 / 300" && e.count.textColor == .secondaryLabelColor)
+        #expect(e.count.stringValue == "5 / 300" && e.count.textColor == SettingsLayout.secondary)
     }
 
     @Test func switchingStylesKeepsEachOnesEdit() throws {

@@ -91,10 +91,11 @@ import Testing
     }
 
     @Test func theTonalTileFollowsTheDesign() {
+        // Pond: the ink wash, black 6% in light and white 10% in dark.
         let pondLight = SettingsLayout.tonalRGBA(dark: false, in: .pond)
-        #expect(pondLight.0 == ChirpColor.Pond.koiContainer.light.r && pondLight.3 == 1)
+        #expect(pondLight.0 == 0 && pondLight.3 == 0.06)
         let pondDark = SettingsLayout.tonalRGBA(dark: true, in: .pond)
-        #expect(pondDark.0 == ChirpColor.Pond.koi.dark.r && pondDark.3 == 0.28)
+        #expect(pondDark.0 == 1 && pondDark.3 == 0.10)
         let v2Dark = SettingsLayout.tonalRGBA(dark: true, in: .v2)
         #expect(v2Dark.2 == ChirpColor.Graphite.koi.dark.b && v2Dark.3 == 0.28)
     }
