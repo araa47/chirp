@@ -122,7 +122,8 @@ public final class OnboardingView: NSView {
         super.init(frame: NSRect(origin: .zero, size: Self.size))
         primary.bezelStyle = .rounded
         primary.keyEquivalent = "\r"
-        // The accent even where the bundle's AccentColor is not there (unbundled runs, snapshots). v2 fills it with the
+        // The accent even where the bundle's AccentColor is not there (unbundled runs, snapshots): Pond's native accent
+        // (ink, and #737371 in dark, where AppKit's white label would vanish on white). v2 fills it with the
         // plan's accent asset values (white label: 4.70:1 on #2F6FE0, 3.57:1 on #4B86E8), not the lighter text accent.
         primary.bezelColor = ChirpDesign.current == .v2
             ? NSColor(name: "ChirpV2Primary") { appearance in
@@ -130,7 +131,7 @@ public final class OnboardingView: NSView {
                     ? NSColor(srgbRed: 0x4B / 255, green: 0x86 / 255, blue: 0xE8 / 255, alpha: 1)
                     : NSColor(srgbRed: 0x2F / 255, green: 0x6F / 255, blue: 0xE0 / 255, alpha: 1)
             }
-            : .chirpKoi
+            : ChirpColor.dynamic(.nativeAccent)
         back.bezelStyle = .rounded
         openNotes.bezelStyle = .rounded
         openNotes.setAccessibilityLabel("Finish setup and open Notes")

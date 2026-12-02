@@ -125,8 +125,8 @@ public final class DevicesView: NSStackView {
 
     private func addNote(_ text: String, tone: MenuEntry.Tone = .normal) {
         let f = SettingsForm.help(text)
-        if tone == .error { f.textColor = .systemRed }
-        if tone == .warning { f.textColor = .systemOrange }
+        if tone == .error { f.textColor = ChirpColor.status(.error) }
+        if tone == .warning { f.textColor = ChirpColor.status(.warning) }
         addArrangedSubview(f)
     }
 
@@ -153,7 +153,7 @@ public final class DevicesView: NSStackView {
             field.textColor = .secondaryLabelColor
             field.lineBreakMode = .byTruncatingTail
             if activity.inUse {
-                let text = NSMutableAttributedString(string: "● ", attributes: [.foregroundColor: NSColor.systemGreen, .font: MenuStyle.secondaryFont])
+                let text = NSMutableAttributedString(string: "● ", attributes: [.foregroundColor: ChirpColor.status(.success), .font: MenuStyle.secondaryFont])
                 text.append(NSAttributedString(string: activity.text, attributes: [.foregroundColor: NSColor.secondaryLabelColor, .font: MenuStyle.secondaryFont]))
                 field.attributedStringValue = text
                 field.setAccessibilityLabel(activity.text)

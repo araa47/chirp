@@ -5,7 +5,7 @@ import SwiftUI
 /// The Pond motif: three concentric koi rings expanding out of the mic — *the* "Chirp is listening"
 /// sign (HUD glyph, record button, recording rows, keyboard strip, voice panel).
 ///
-/// The input level drives the tempo: each ring scales 1 → 1.8 while its opacity goes 0.5 → 0,
+/// The input level drives the tempo: each ring scales 1 → 1.8 while its opacity goes from `peakOpacity` to 0,
 /// staggered by a third, and the period shortens from 1.6 s at silence to 0.6 s at peak level —
 /// speech makes the water ripple faster. Reduce Motion shows one static koi ring whose stroke
 /// weight follows the level instead.
@@ -21,6 +21,9 @@ public struct Ripple: View {
     var staticColor = Color.chirp.koi
     /// The side the rings are laid out in; the HUD glyph is 20 pt.
     var side: CGFloat = 20
+
+    /// A ring's opacity as it leaves the mic: ink rings never draw above 35% in Pond; v2 keeps its 50%.
+    public static var peakOpacity: Double { ChirpDesign.current == .pond ? 0.35 : 0.5 }
 
     /// Seconds per ring cycle at silence, and at peak level.
     public static let periodAtSilence: Double = 1.6
@@ -60,7 +63,7 @@ public struct Ripple: View {
             for index in 0..<3 {
                 let progress = (phase + Double(index) / 3).truncatingRemainder(dividingBy: 1)
                 let diameter = base * (1 + 0.8 * progress)
-                let opacity = 0.5 * (1 - progress)
+                let opacity = Ripple.peakOpacity * (1 - progress)
                 let rect = CGRect(x: center.x - diameter / 2, y: center.y - diameter / 2, width: diameter, height: diameter)
                 context.stroke(Path(ellipseIn: rect), with: .color(color.opacity(opacity)),
                                style: StrokeStyle(lineWidth: line * (1 - 0.35 * progress)))
@@ -114,7 +117,7 @@ final class RippleLayerView: NSView {
             scale.fromValue = 1
             scale.toValue = 1.8
             let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = 0.5
+            fade.fromValue = Ripple.peakOpacity
             fade.toValue = 0
             let group = CAAnimationGroup()
             group.animations = [scale, fade]

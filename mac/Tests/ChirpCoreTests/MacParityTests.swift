@@ -7,9 +7,10 @@ import Testing
 @Suite struct MacParityTests {
     @Test func speakerPaletteMatchesTheSharedPondEightPairs() {
         // Pin the same table as ios/Shared/Sources/ChirpIOSCore/Speakers.swift (and Android SpeakerColors).
+        // Slots 1–7: camel, oxblood, olive, cobalt, blush, sage, stone. Slot 8 is neutral (inkMuted), not saffron.
         let pairs: [(UInt32, UInt32)] = [
-            (0xC2410C, 0xFF8A4C), (0x2F7A4F, 0x7CCB9B), (0x4F46E5, 0xA5B4FC), (0xA21CAF, 0xF0ABFC),
-            (0x0F766E, 0x5EEAD4), (0x8A5A00, 0xF5C566), (0x0369A1, 0x7DD3FC), (0xBE123C, 0xFDA4AF)
+            (0xA46F3C, 0xD3A271), (0x7C1D2B, 0xE0697A), (0x5A6230, 0xB1BA74), (0x2446CF, 0x7D95FF),
+            (0xD99A8A, 0xF0BFB1), (0x7F9B78, 0xA9C3A2), (0x8B8478, 0xB8B0A3), (0x646462, 0x9B9B98)
         ]
         #expect(SpeakerPalette.light.count == 8 && SpeakerPalette.dark.count == 8)
         for (i, pair) in pairs.enumerated() {

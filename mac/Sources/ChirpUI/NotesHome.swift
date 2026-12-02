@@ -2,33 +2,25 @@ import AppKit
 import ChirpCore
 import SwiftUI
 
-/// The colours of Home and its chrome (the "List first" design): a quiet paper surface, hairline rules, one record
-/// colour. They belong to this screen only; the editor, the HUD and the recording overlays keep the Pond palette.
+/// The colours of Home and its chrome (the "List first" design): the card surface, hairline rules and one filled ink
+/// button, as aliases over the design tokens so Home reads as the same system as the rest of the app.
 enum HomePalette {
-    private static func rgb(_ hex: UInt32) -> NSColor {
-        NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
-                blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    /// Muted text: the design's `inkMuted`, turned into full ink under Increase Contrast, as `NotesInk` does.
+    private static let mutedInk = NSColor(name: "ChirpHomeMuted") { appearance in
+        let (dark, contrast) = ChirpColor.resolve(appearance)
+        let c = NotesInk.mutedInk(dark: dark, increaseContrast: contrast || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
+        return NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: 1)
     }
 
-    /// Light and dark values; Increase Contrast turns muted text into full ink, as `NotesInk` does.
-    private static func color(name: String, light: UInt32, dark: UInt32, contrastLight: UInt32? = nil, contrastDark: UInt32? = nil) -> Color {
-        Color(nsColor: NSColor(name: name) { appearance in
-            let match = appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua])
-            let isDark = match == .darkAqua || match == .accessibilityHighContrastDarkAqua
-            let contrast = match == .accessibilityHighContrastAqua || match == .accessibilityHighContrastDarkAqua
-                || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-            if contrast, let value = isDark ? contrastDark : contrastLight { return rgb(value) }
-            return rgb(isDark ? dark : light)
-        })
-    }
-
-    static let surface = color(name: "ChirpHomeSurface", light: 0xFDFDFB, dark: 0x191B1A)
-    static let chrome = color(name: "ChirpHomeChrome", light: 0xF1F1EE, dark: 0x222522)
-    static let rule = color(name: "ChirpHomeRule", light: 0xDEDFD9, dark: 0x3B403B)
-    static let ink = color(name: "ChirpHomeInk", light: 0x252724, dark: 0xEEEFE8)
-    static let muted = color(name: "ChirpHomeMuted", light: 0x60645E, dark: 0xB3B8AC, contrastLight: 0x252724, contrastDark: 0xEEEFE8)
-    static let record = color(name: "ChirpHomeRecord", light: 0xAB440F, dark: 0xFFB180)
-    static let onRecord = color(name: "ChirpHomeOnRecord", light: 0xFFF9F3, dark: 0x382014)
+    /// Aliases over the design tokens (the board's own values are retired).
+    static let surface = Color.chirp.surface
+    static let chrome = Color.chirp.surfaceRaised
+    static let rule = Color.chirp.border
+    static let ink = Color.chirp.ink
+    static let muted = Color(nsColor: mutedInk)
+    /// The one filled button on Home (Record note): ink, the single tint. The recording itself stays `record` red.
+    static let record = Color.chirp.koi
+    static let onRecord = Color.chirp.onKoi
 }
 
 /// Home: Notes with one primary Record note button and a compact More menu above a flat list by day. A row opens the
@@ -122,7 +114,7 @@ private struct HomeHeader: View {
         let layout = textScale > 1.3 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .center, spacing: 10))
         layout {
             Text(NotesLibraryText.homeTitle)
-                .pondFont(28, weight: .semibold)
+                .pondFont(28, weight: ChirpType.displayWeight)
                 .accessibilityAddTraits(.isHeader)
             if textScale <= 1.3 { Spacer(minLength: 12) }
             HStack(spacing: 10) {
@@ -148,7 +140,12 @@ private struct RecordNoteButton: View {
             Label {
                 Text(live ? NotesLibraryText.openRecording : NotesLibraryText.recordNote)
             } icon: {
-                Image(systemName: live ? "waveform" : "mic")
+                // The ink button carries a red record dot (the recording's own colour) when it starts one.
+                if live {
+                    Image(systemName: "waveform")
+                } else {
+                    Image(systemName: "circle.fill").imageScale(.small).foregroundStyle(Color.chirp.record)
+                }
             }
             .labelStyle(.titleAndIcon)
             .pondFont(13, weight: .semibold)
@@ -292,7 +289,7 @@ private struct ReadinessBanner: View {
     var body: some View {
         let layout = textScale > 1.3 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .center, spacing: 10))
         layout {
-            Image(systemName: "mic.slash").foregroundStyle(HomePalette.record).accessibilityHidden(true)
+            Image(systemName: "mic.slash").foregroundStyle(Color.chirp.onWarningContainer).accessibilityHidden(true)
             Text(readiness.message).pondFont(12.5).foregroundStyle(HomePalette.ink).fixedSize(horizontal: false, vertical: true)
             if textScale <= 1.3 { Spacer(minLength: 8) }
             Button(readiness.actionTitle) { library.onFixReadiness(readiness) }
@@ -403,7 +400,7 @@ private struct HomeRow: View {
             guard let range = Range(match, in: text), let lower = AttributedString.Index(range.lowerBound, within: out),
                   let upper = AttributedString.Index(range.upperBound, within: out) else { continue }
             out[lower..<upper].foregroundColor = HomePalette.ink
-            out[lower..<upper].backgroundColor = HomePalette.record.opacity(0.22)
+            out[lower..<upper].backgroundColor = Color.chirp.moonFill
             out[lower..<upper].inlinePresentationIntent = .stronglyEmphasized
         }
         return out
@@ -432,14 +429,14 @@ private struct RecordingHomeRow: View {
                     HStack(spacing: 7) {
                         Image(systemName: model.isPaused ? "pause.fill" : "circle.fill")
                             .imageScale(.small)
-                            .foregroundStyle(HomePalette.record)
+                            .foregroundStyle(Color.chirp.record)
                             .accessibilityHidden(true)
                         Text(entry.title).pondFont(14, weight: .semibold).foregroundStyle(HomePalette.ink).lineLimit(1)
                     }
                     if textScale <= 1.3 { Spacer(minLength: 8) }
                     Text(model.elapsedText)
                         .pondFont(12, weight: .semibold, digits: true)
-                        .foregroundStyle(model.isPaused ? HomePalette.muted : HomePalette.record)
+                        .foregroundStyle(model.isPaused ? HomePalette.muted : Color.chirp.record)
                 }
                 let preview = NotesLibraryText.plain(entry.snippet)
                 Text(preview.isEmpty ? (model.isPaused ? NotesStatus.paused : NotesStatus.listening) : preview)

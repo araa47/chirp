@@ -682,42 +682,42 @@ import Testing
         return count
     }
 
-    @Test func theBundledSettingsCheckboxesUseTheKoiAccentInLightMode() throws {
+    @Test func theBundledSettingsCheckboxesUseTheInkAccentInLightMode() throws {
         guard let general = try committed("settings-general-ready-light.png"),
               let voices = try committed("settings-saved-voices-ready-light.png") else { return }
-        // These bands contain the checked boxes and exclude the sidebar icons. Native cells shade the asset hue.
-        #expect(samples(general, x0: 460, x1: 500, near: (194, 90, 25)) > 1)
+        // These bands contain the checked boxes and exclude the sidebar icons. The AccentColor asset is ink (black) in
+        // light, and nothing native is koi orange any more.
+        #expect(samples(general, x0: 460, x1: 500, near: (0, 0, 0), tolerance: 30) > 1)
+        #expect(samples(general, x0: 460, x1: 500, near: (194, 90, 25)) == 0)
         // Saved voices is a detail page: the checkbox sits in the detail column, past the sidebar.
-        #expect(samples(voices, x0: 420, x1: 520, near: (194, 90, 25)) > 1)
+        #expect(samples(voices, x0: 420, x1: 520, near: (0, 0, 0), tolerance: 30) > 1)
+        #expect(samples(voices, x0: 420, x1: 520, near: (194, 90, 25)) == 0)
     }
 
-    @Test func theNotesSidebarSitsOnPondWithAKoiSelectedRow() throws {
+    @Test func theNotesSidebarSitsOnTheTileWithATintWashSelectedRow() throws {
         guard let dark = try committed("notes-recording-dark.png"), let light = try committed("notes-recording-light.png") else { return }
-        // The sidebar column is Pond `surfaceRaised` (not the grey system material) beside the `surface` editor.
-        #expect(samples(dark, x0: 40, x1: 500, near: (26, 38, 64)) > 400)
-        #expect(samples(dark, x0: 1100, x1: 2000, near: (18, 28, 48)) > 4000)
-        // Selection uses the canonical koi container in both appearances.
-        #expect(samples(dark, x0: 40, x1: 500, near: (92, 34, 7)) > 60)
-        #expect(samples(light, x0: 40, x1: 500, near: (236, 239, 245)) > 400)
-        // The pale koi container.
-        #expect(samples(light, x0: 40, x1: 500, near: (255, 228, 212)) > 60)
+        // The sidebar column is `surfaceRaised` (not the grey system material) beside the `surface` editor.
+        #expect(samples(dark, x0: 40, x1: 500, near: (35, 35, 34), tolerance: 3) > 400)
+        #expect(samples(dark, x0: 1100, x1: 2000, near: (22, 22, 22), tolerance: 3) > 4000)
+        #expect(samples(light, x0: 40, x1: 500, near: (243, 243, 241), tolerance: 3) > 400)
+        // Selection is the tint wash composited over the sidebar (white 12% / black 7%), not the native selection grey.
+        #expect(samples(dark, x0: 40, x1: 500, near: (61, 61, 60), tolerance: 4) > 60)
+        #expect(samples(light, x0: 40, x1: 500, near: (226, 226, 224), tolerance: 4) > 60)
     }
 
-    @Test func theEmptyStateDiscIsARaisedPondSurfaceNotTheMuddyContainer() throws {
+    @Test func theEmptyStateDiscIsARaisedSurfaceInDarkAndTheTintWashInLight() throws {
         guard let dark = try committed("notes-empty-dark.png"), let light = try committed("notes-empty-light.png") else { return }
-        // In dark the glyph disc is `surfaceRaised` on the `surface` page; the koi container read as a muddy
-        // brown block at this size.
-        #expect(samples(dark, x0: 1000, x1: 1600, near: (26, 38, 64)) > 100)
-        #expect(samples(dark, x0: 1000, x1: 1600, near: (92, 34, 7), tolerance: 10) == 0)
-        // In light it keeps the pale koi disc.
-        #expect(samples(light, x0: 1000, x1: 1600, near: (255, 228, 212)) > 100)
+        // In dark the glyph disc is `surfaceRaised` on the `surface` page.
+        #expect(samples(dark, x0: 1000, x1: 1600, near: (35, 35, 34), tolerance: 3) > 100)
+        // In light it is the pale tint wash (`koiContainer`).
+        #expect(samples(light, x0: 1000, x1: 1600, near: (237, 237, 237), tolerance: 2) > 100)
     }
 
     @Test func theHearingStripWashStaysSubtleInDark() throws {
         let dark = try rep("notes-recording-live", .darkAqua)
-        // 10% koi over the surface — a quiet warm wash, not the 35% koi container that read muddy.
-        #expect(samples(dark, x0: 1100, x1: 2000, near: (42, 38, 51), tolerance: 7) > 60)
-        #expect(samples(dark, x0: 1100, x1: 2000, near: (44, 31, 34), tolerance: 6) < 10)
+        // 10% tint (white ink) over the surface: a quiet grey wash, not a solid container block.
+        #expect(samples(dark, x0: 1100, x1: 2000, near: (45, 45, 45), tolerance: 7) > 60)
+        #expect(samples(dark, x0: 1100, x1: 2000, near: (50, 50, 50), tolerance: 2) < 10)
     }
 }
 

@@ -299,10 +299,12 @@ private struct TranscriptRowView: View {
     }
 }
 
-/// The Pond 8 speaker hues, shared with iOS and Android. Index zero is koi.
+/// The 8 speaker hues, shared with iOS and Android: slots 1–7 are the category accents camel through stone, and slot 8
+/// is neutral (`inkMuted`), so an eighth speaker never looks like an AI (saffron) mark. Hues are dots and washes; the
+/// name beside them is ink.
 enum SpeakerPalette {
-    static let light: [ChirpColor.RGB] = [0xC2410C, 0x2F7A4F, 0x4F46E5, 0xA21CAF, 0x0F766E, 0x8A5A00, 0x0369A1, 0xBE123C].map(ChirpColor.hex)
-    static let dark: [ChirpColor.RGB] = [0xFF8A4C, 0x7CCB9B, 0xA5B4FC, 0xF0ABFC, 0x5EEAD4, 0xF5C566, 0x7DD3FC, 0xFDA4AF].map(ChirpColor.hex)
+    static let light: [ChirpColor.RGB] = [0xA46F3C, 0x7C1D2B, 0x5A6230, 0x2446CF, 0xD99A8A, 0x7F9B78, 0x8B8478, 0x646462].map(ChirpColor.hex)
+    static let dark: [ChirpColor.RGB] = [0xD3A271, 0xE0697A, 0xB1BA74, 0x7D95FF, 0xF0BFB1, 0xA9C3A2, 0xB8B0A3, 0x9B9B98].map(ChirpColor.hex)
     static let tint = (light: 0.12, dark: 0.18)
 
     static func color(_ index: Int) -> Color {
@@ -311,7 +313,7 @@ enum SpeakerPalette {
     }
 }
 
-/// The canonical speaker chip: a dot, tinted capsule, name in hue and trailing recognition checkmark.
+/// The canonical speaker chip: a dot and a wash in the speaker's hue, the name in ink and a trailing recognition checkmark.
 struct SpeakerChip: View {
     let name: String
     let color: Int
@@ -327,7 +329,7 @@ struct SpeakerChip: View {
             if recognised { Text("✓").accessibilityHidden(true) }
         }
         .pondFont(.caption, weight: .semibold)
-        .foregroundStyle(hue)
+        .foregroundStyle(NotesInk.primary)
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
         .background(Capsule().fill(hue.opacity(scheme == .dark ? SpeakerPalette.tint.dark : SpeakerPalette.tint.light)))

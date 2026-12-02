@@ -30,8 +30,9 @@ enum SettingsLayout {
         return (c.r, c.g, c.b, dark ? 0.28 : 1)
     }
     static let onTonal = ChirpColor.dynamic(.onKoiContainer)
-    /// Selected sidebar rows and active onboarding steps use the koi container in both themes.
-    static let selection = koiContainer
+    /// Selected sidebar rows and active onboarding steps use the tint wash in both themes, composited over the sidebar
+    /// (black 7% / white 12% over `surfaceRaised`; v2 keeps its own container).
+    static let selection = ChirpColor.wash(.koiContainer, over: .surfaceRaised)
     static let onSelection = onKoiContainer
     /// The icon tile or step number inside the selected row: a koi tile in light, a pond-ink tile in dark.
     static let selectionTile = ChirpColor.dynamic(light: .koi, dark: .onKoi)
@@ -46,7 +47,8 @@ final class SettingsPageTitle: NSTextField {
         super.init(frame: .zero)
         stringValue = text
         isEditable = false; isBordered = false; drawsBackground = false
-        font = .systemFont(ofSize: 22, weight: .semibold)
+        // The black-and-white design's page title is bold; v2 keeps its semibold.
+        font = .systemFont(ofSize: 22, weight: ChirpDesign.current == .pond ? .bold : .semibold)
         textColor = .labelColor
         setAccessibilityRole(.staticText)
     }

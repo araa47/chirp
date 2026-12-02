@@ -149,7 +149,7 @@ public final class StylePromptsEditor: NSObject, NSTextViewDelegate {
     private func refreshStatus() {
         let n = textView.string.count
         count.stringValue = "\(n) / \(limit)"
-        count.textColor = n >= limit ? .systemRed : .secondaryLabelColor
+        count.textColor = n >= limit ? ChirpColor.status(.error) : .secondaryLabelColor
         count.isHidden = catalog.source == .unavailable
         let edited = isEdited(selectedID)
         editedLabel.isHidden = !(edited || blankNeedsDefault)

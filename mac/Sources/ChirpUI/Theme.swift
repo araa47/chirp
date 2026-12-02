@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 import Observation
 
-/// Which design the app draws: Pond (koi orange, today's look) or v2 (Graphite: neutral greys and one blue accent).
+/// Which design the app draws: Pond (the default: black and white, ink as the one tint) or v2 (Graphite: neutral
+/// greys and one blue accent, a hidden dogfood flag).
 ///
 /// Read once at launch from `Preferences.designV2` (`ChirpMac/main.swift`, before `NSApplication.shared`); flipping
 /// it needs a relaunch. The dynamic colour providers below run nonisolated whenever AppKit resolves a colour, so the
@@ -28,18 +29,30 @@ public enum ChirpDesign: String, Sendable, CaseIterable {
     }
 }
 
-/// The design system's semantic tokens: the Pond table (koi-patterned bird identity) and the v2 Graphite table, with
-/// the same keys.
+/// The design system's semantic tokens: the Pond table (the black-and-white design system: warm-grey grouped surfaces,
+/// white cards, ink as the single tint and eight category accents) and the v2 Graphite table, with the same keys.
 ///
 /// Colour tokens are dynamic light/dark colours built the way `HUDColors` builds its own (an
 /// `NSColor(name:dynamicProvider:)` wrapped in `Color`), so they resolve live with the appearance and the current
 /// `ChirpDesign`. Native chrome follows the system; content uses explicit, view-owned text sizing below.
+///
+/// The token names predate the black-and-white design and stay so the call sites don't churn: `koi` is now ink (the
+/// one tint), `moon` the AI/polish saffron, `lily` green and `record` red. New code may use the aliases (`tint`,
+/// `tile`, `tintWash`, `green`, `red`).
 public enum ChirpColor {
     public typealias RGB = (r: Double, g: Double, b: Double)
     public typealias Pair = (light: RGB, dark: RGB)
 
     static func hex(_ value: UInt32) -> RGB {
         (Double((value >> 16) & 0xFF) / 255, Double((value >> 8) & 0xFF) / 255, Double(value & 0xFF) / 255)
+    }
+
+    /// The appearances a dynamic token tells apart: light or dark, and whether Increase Contrast is on (AppKit reports
+    /// it through the high-contrast appearances).
+    static func resolve(_ appearance: NSAppearance) -> (dark: Bool, increaseContrast: Bool) {
+        let match = appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua])
+        return (match == .darkAqua || match == .accessibilityHighContrastDarkAqua,
+                match == .accessibilityHighContrastAqua || match == .accessibilityHighContrastDarkAqua)
     }
 
     /// A fixed light/dark colour that ignores the design (the HUD's error red, alpha helpers).
@@ -50,11 +63,13 @@ public enum ChirpColor {
         }
     }
 
-    /// A token that follows the current design as well as the appearance.
+    /// A token that follows the current design as well as the appearance (and Increase Contrast, for the tokens that
+    /// have a high-contrast value).
     static func dynamic(_ token: Token, alpha: Double = 1) -> NSColor {
         NSColor(name: "ChirpPond") { appearance in
-            let pair = token.pair(in: ChirpDesign.current)
-            let c = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? pair.dark : pair.light
+            let (dark, contrast) = resolve(appearance)
+            let pair = token.pair(in: ChirpDesign.current, increaseContrast: contrast)
+            let c = dark ? pair.dark : pair.light
             return NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: alpha)
         }
     }
@@ -68,6 +83,39 @@ public enum ChirpColor {
         }
     }
 
+    /// The translucent form of a wash token (`border`, `inkWash`, `koiContainer`, `focus`): black at the light alpha,
+    /// white at the dark one, so it blends with whatever it sits on. The token's own value is this composited over
+    /// `surface`, for code that can't blend and for the contrast tests.
+    static func translucent(_ token: Token) -> NSColor {
+        NSColor(name: "ChirpPondWash") { appearance in
+            let (dark, contrast) = resolve(appearance)
+            guard ChirpDesign.current == .pond, let alpha = token.washAlpha(increaseContrast: contrast) else {
+                return dynamic(token).resolved(in: appearance)
+            }
+            return dark ? NSColor(white: 1, alpha: alpha.dark) : NSColor(white: 0, alpha: alpha.light)
+        }
+    }
+
+    /// A wash token composited over `base` into an opaque colour: the tint wash on the grey sidebar, where a
+    /// translucent fill would let the native list selection show through. v2 keeps the token's own value.
+    static func wash(_ token: Token, over base: Token) -> NSColor {
+        NSColor(name: "ChirpPondWashOver") { appearance in
+            let (dark, contrast) = resolve(appearance)
+            let c = washRGB(token, over: base, dark: dark, increaseContrast: contrast, in: ChirpDesign.current)
+            return NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: 1)
+        }
+    }
+
+    static func washRGB(_ token: Token, over base: Token, dark: Bool, increaseContrast: Bool = false, in design: ChirpDesign) -> RGB {
+        guard design == .pond, let alpha = token.washAlpha(increaseContrast: increaseContrast) else {
+            let pair = token.pair(in: design)
+            return dark ? pair.dark : pair.light
+        }
+        let b = dark ? base.pair(in: design).dark : base.pair(in: design).light
+        let (w, a): (Double, Double) = dark ? (1, alpha.dark) : (0, alpha.light)
+        return (w * a + b.r * (1 - a), w * a + b.g * (1 - a), w * a + b.b * (1 - a))
+    }
+
     static func color(_ token: Token) -> Color { Color(nsColor: dynamic(token)) }
     /// A fixed light/dark colour (the speaker hues), the same in both designs.
     static func color(_ light: RGB, _ dark: RGB) -> Color { Color(nsColor: dynamic(light, dark)) }
@@ -76,12 +124,37 @@ public enum ChirpColor {
     public enum Token: CaseIterable, Sendable {
         case background, surface, surfaceRaised, ink, inkMuted, koi, koiDecor, koiContainer, onKoiContainer, onKoi
         case moon, moonFill, lily, record
+        case body, faint, track, border, inkWash, segThumb, focus, onRecord, onMoonFill
+        case errorContainer, onErrorContainer, warningContainer, onWarningContainer, nativeAccent
+        case camel, oxblood, olive, cobalt, blush, sage, stone, saffron
 
         /// This token's light and dark values in `design`.
         public func pair(in design: ChirpDesign) -> Pair {
             switch design {
             case .pond: pond
             case .v2: graphite
+            }
+        }
+
+        /// The value under Increase Contrast: Pond swaps `inkMuted` and `border` for their high-contrast values; every
+        /// other token (and every Graphite token) keeps its usual one.
+        public func pair(in design: ChirpDesign, increaseContrast: Bool) -> Pair {
+            guard increaseContrast, design == .pond else { return pair(in: design) }
+            switch self {
+            case .inkMuted: return Pond.inkMutedContrast
+            case .border: return Pond.borderContrast
+            default: return pond
+            }
+        }
+
+        /// The light and dark alphas of a translucent wash token (black in light, white in dark).
+        func washAlpha(increaseContrast: Bool) -> (light: Double, dark: Double)? {
+            switch self {
+            case .border: increaseContrast ? (0.40, 0.35) : (0.12, 0.14)
+            case .inkWash: (0.06, 0.10)
+            case .koiContainer: (0.07, 0.12)
+            case .focus: (0.45, 0.55)
+            default: nil
             }
         }
 
@@ -101,6 +174,28 @@ public enum ChirpColor {
             case .moonFill: Pond.moonFill
             case .lily: Pond.lily
             case .record: Pond.record
+            case .body: Pond.body
+            case .faint: Pond.faint
+            case .track: Pond.track
+            case .border: Pond.border
+            case .inkWash: Pond.inkWash
+            case .segThumb: Pond.segThumb
+            case .focus: Pond.focus
+            case .onRecord: Pond.onRecord
+            case .onMoonFill: Pond.onMoonFill
+            case .errorContainer: Pond.errorContainer
+            case .onErrorContainer: Pond.onErrorContainer
+            case .warningContainer: Pond.warningContainer
+            case .onWarningContainer: Pond.onWarningContainer
+            case .nativeAccent: Pond.nativeAccent
+            case .camel: Pond.camel
+            case .oxblood: Pond.oxblood
+            case .olive: Pond.olive
+            case .cobalt: Pond.cobalt
+            case .blush: Pond.blush
+            case .sage: Pond.sage
+            case .stone: Pond.stone
+            case .saffron: Pond.saffron
             }
         }
 
@@ -120,45 +215,94 @@ public enum ChirpColor {
             case .moonFill: Graphite.moonFill
             case .lily: Graphite.lily
             case .record: Graphite.record
+            case .nativeAccent: Graphite.nativeAccent
+            // v2 never read the tokens added for the black-and-white design, so they carry the Pond values.
+            default: pond
             }
         }
     }
 
-    /// The Pond table: every token's light and dark values, so the tests can check contrast against them.
+    /// The Pond table: every token's light and dark values, so the tests can check contrast against them. These are
+    /// the black-and-white design system's values (issue #404 §2.2). Translucent washes are stored composited over
+    /// `surface`; `translucent(_:)` gives the blending form.
     public enum Pond {
-        /// Window and app background.
-        public static let background = (light: ChirpColor.hex(0xF6F7FA), dark: ChirpColor.hex(0x0D1526))
-        /// The editor and cards.
-        public static let surface = (light: ChirpColor.hex(0xFFFFFF), dark: ChirpColor.hex(0x121C30))
-        /// Sidebars and list containers.
-        public static let surfaceRaised = (light: ChirpColor.hex(0xECEFF5), dark: ChirpColor.hex(0x1A2640))
-        /// Primary text.
-        public static let ink = (light: ChirpColor.hex(0x1A2333), dark: ChirpColor.hex(0xE8ECF3))
-        /// Snippets and meta text.
-        public static let inkMuted = (light: ChirpColor.hex(0x5B6577), dark: ChirpColor.hex(0xA3ADBF))
-        /// The brand accent: primary buttons, selection, links, focus. Also the app accent.
-        public static let koi = (light: ChirpColor.hex(0xC2410C), dark: ChirpColor.hex(0xFF8A4C))
-        /// Ripple rings and large shapes only, never body text.
-        public static let koiDecor = (light: ChirpColor.hex(0xF26A1B), dark: ChirpColor.hex(0xFF8A4C))
-        /// Selected rows and tonal buttons.
-        public static let koiContainer = (light: ChirpColor.hex(0xFFE4D4), dark: ChirpColor.hex(0x5C2207))
-        public static let onKoiContainer = (light: ChirpColor.hex(0x7A2A08), dark: ChirpColor.hex(0xFFD9C2))
-        /// The koi fill is dark in light mode (white text on it) and light in dark mode (pond ink on it).
-        public static let onKoi = (light: ChirpColor.hex(0xFFFFFF), dark: ChirpColor.hex(0x0D1526))
-        /// AI/polish text colour (Organize, Polished, changed words)…
-        public static let moon = (light: ChirpColor.hex(0x8A5A00), dark: ChirpColor.hex(0xF5C566))
-        /// …and the golden fill those come on.
-        public static let moonFill = (light: ChirpColor.hex(0xF5C566), dark: ChirpColor.hex(0xF5C566))
-        /// Success and decisions (Connected, Decision callouts).
-        public static let lily = (light: ChirpColor.hex(0x2F7A4F), dark: ChirpColor.hex(0x7CCB9B))
-        /// The record/stop dot and errors only.
-        public static let record = (light: ChirpColor.hex(0xD93636), dark: ChirpColor.hex(0xFF6B6B))
+        /// The grouped page background: warm grey in light, true black in dark.
+        public static let background = (light: ChirpColor.hex(0xF3F3F1), dark: ChirpColor.hex(0x000000))
+        /// Cards, the editor and grouped-list surfaces.
+        public static let surface = (light: ChirpColor.hex(0xFFFFFF), dark: ChirpColor.hex(0x161616))
+        /// Inset fills, sidebars and list containers (alias `tile`).
+        public static let surfaceRaised = (light: ChirpColor.hex(0xF3F3F1), dark: ChirpColor.hex(0x232322))
+        /// Labels and primary text.
+        public static let ink = (light: ChirpColor.hex(0x000000), dark: ChirpColor.hex(0xFFFFFF))
+        /// Snippets, captions and meta text (`#646462`, darker than the reference's `#6E6E6C` so it reads on the washes).
+        public static let inkMuted = (light: ChirpColor.hex(0x646462), dark: ChirpColor.hex(0x9B9B98))
+        /// `inkMuted` under Increase Contrast.
+        public static let inkMutedContrast = (light: ChirpColor.hex(0x4A4A48), dark: ChirpColor.hex(0xB8B8B5))
+        /// Ink, the single tint (alias `tint`): primary buttons, selection, links, focus, meters. Never a status.
+        public static let koi = ink
+        /// Ripple rings: ink, drawn at no more than 35% opacity.
+        public static let koiDecor = ink
+        /// Selected content rows (alias `tintWash`): black 7% / white 12% over the card.
+        public static let koiContainer = (light: ChirpColor.hex(0xEDEDED), dark: ChirpColor.hex(0x323232))
+        public static let onKoiContainer = ink
+        /// Text on the ink fill.
+        public static let onKoi = (light: ChirpColor.hex(0xFFFFFF), dark: ChirpColor.hex(0x000000))
+        /// AI/polish text (Organize, Polished, changed words): saffron darkened to read as text…
+        public static let moon = (light: ChirpColor.hex(0x7A5200), dark: ChirpColor.hex(0xF0B74A))
+        /// …and the opaque saffron wash those come on (ink text on it: `onMoonFill`).
+        public static let moonFill = (light: ChirpColor.hex(0xEAD3A4), dark: ChirpColor.hex(0x69532A))
+        /// Success and decisions (alias `green`): Connected, Decision callouts, done checks.
+        public static let lily = (light: ChirpColor.hex(0x1B6E30), dark: ChirpColor.hex(0x5FD27A))
+        /// The record/stop dot, errors and destructive actions (alias `red`).
+        public static let record = (light: ChirpColor.hex(0xC4141F), dark: ChirpColor.hex(0xFF6B6B))
+        /// Long-form body copy and row values.
+        public static let body = (light: ChirpColor.hex(0x2B2B2B), dark: ChirpColor.hex(0xE3E3E1))
+        /// Decorative marks only: never text, never the only boundary.
+        public static let faint = (light: ChirpColor.hex(0xB3B3B0), dark: ChirpColor.hex(0x4A4A48))
+        /// Meters, the switch off-track and slider rails.
+        public static let track = (light: ChirpColor.hex(0xE6E6E3), dark: ChirpColor.hex(0x2E2E2C))
+        /// Hairlines: black 12% / white 14%.
+        public static let border = (light: ChirpColor.hex(0xE0E0E0), dark: ChirpColor.hex(0x373737))
+        /// `border` under Increase Contrast: black 40% / white 35%.
+        public static let borderContrast = (light: ChirpColor.hex(0x999999), dark: ChirpColor.hex(0x686868))
+        /// Secondary buttons, chips, the search field and segmented tracks: black 6% / white 10%.
+        public static let inkWash = (light: ChirpColor.hex(0xF0F0F0), dark: ChirpColor.hex(0x2D2D2D))
+        /// The segmented control's thumb.
+        public static let segThumb = (light: ChirpColor.hex(0xFFFFFF), dark: ChirpColor.hex(0x3C3C3A))
+        /// The focus ring on custom controls: black 45% / white 55%.
+        public static let focus = (light: ChirpColor.hex(0x8C8C8C), dark: ChirpColor.hex(0x969696))
+        /// Text and glyphs on `record`.
+        public static let onRecord = (light: ChirpColor.hex(0xFFFFFF), dark: ChirpColor.hex(0x000000))
+        /// Text on the opaque AI fill.
+        public static let onMoonFill = ink
+        /// Error banners.
+        public static let errorContainer = (light: ChirpColor.hex(0xFBE4E2), dark: ChirpColor.hex(0x3D1416))
+        public static let onErrorContainer = (light: ChirpColor.hex(0xA8101A), dark: ChirpColor.hex(0xFF8A8A))
+        /// Warnings: things that wait for a person.
+        public static let warningContainer = (light: ChirpColor.hex(0xFBECD8), dark: ChirpColor.hex(0x3A2A10))
+        public static let onWarningContainer = (light: ChirpColor.hex(0x9A4A00), dark: ChirpColor.hex(0xFFB65A))
+        /// The bundle's AccentColor asset and native-control tint. AppKit draws white labels and glyphs on the accent
+        /// (checked boxes, switches, default buttons), so dark uses `#737371` (white on it 4.75:1) instead of white ink.
+        public static let nativeAccent = (light: ChirpColor.hex(0x000000), dark: ChirpColor.hex(0x737371))
+        /// The eight category accents, in palette order. Fills only (dots, discs, bars, washes), never text.
+        public static let camel = (light: ChirpColor.hex(0xA46F3C), dark: ChirpColor.hex(0xD3A271))
+        public static let oxblood = (light: ChirpColor.hex(0x7C1D2B), dark: ChirpColor.hex(0xE0697A))
+        public static let olive = (light: ChirpColor.hex(0x5A6230), dark: ChirpColor.hex(0xB1BA74))
+        public static let cobalt = (light: ChirpColor.hex(0x2446CF), dark: ChirpColor.hex(0x7D95FF))
+        public static let blush = (light: ChirpColor.hex(0xD99A8A), dark: ChirpColor.hex(0xF0BFB1))
+        public static let sage = (light: ChirpColor.hex(0x7F9B78), dark: ChirpColor.hex(0xA9C3A2))
+        public static let stone = (light: ChirpColor.hex(0x8B8478), dark: ChirpColor.hex(0xB8B0A3))
+        /// Saffron is the AI category: as a fill only (AI text uses `moon`).
+        public static let saffron = (light: ChirpColor.hex(0xC98A10), dark: ChirpColor.hex(0xF0B74A))
+        /// The accents in palette order.
+        public static let accents: [Pair] = [camel, oxblood, olive, cobalt, blush, sage, stone, saffron]
     }
 
     /// The v2 Graphite table: the same keys as `Pond`. Hand-ported from the `graphite` entry in the v2 prototype
     /// (`prototype/src/palettes.ts`: ice, powder, sky, deep, ink, inkMuted, accent, accentInk, and the dark bg, popover
     /// and muted), as mapped in the ship plan's section 5. The keys keep their `koi` names until Pond is removed;
-    /// under Graphite "koi" is the blue accent. `ChirpThemeTests` checks every pair the way it checks Pond.
+    /// under Graphite "koi" is the blue accent. `ChirpThemeTests` checks every pair the way it checks Pond. The tokens
+    /// added with the black-and-white design read their Pond values here (v2 never used them).
     public enum Graphite {
         /// Ice / the dark page.
         public static let background = (light: ChirpColor.hex(0xEEF1F5), dark: ChirpColor.hex(0x0C111B))
@@ -185,6 +329,8 @@ public enum ChirpColor {
         public static let lily = (light: ChirpColor.hex(0x1F6B45), dark: ChirpColor.hex(0x7CCB9B))
         /// The record/stop dot and errors: Pond's red.
         public static let record = Pond.record
+        /// Native controls in v2 keep following the blue accent, as they did before `nativeAccent` existed.
+        public static let nativeAccent = koi
     }
 
     /// The current design's table, for code that needs raw values (alpha blends, CGColors).
@@ -204,19 +350,72 @@ public enum ChirpColor {
     public static let moonFill = color(.moonFill)
     public static let lily = color(.lily)
     public static let record = color(.record)
+    public static let body = color(.body)
+    public static let faint = color(.faint)
+    public static let track = color(.track)
+    public static let border = color(.border)
+    public static let inkWash = color(.inkWash)
+    public static let segThumb = color(.segThumb)
+    public static let focus = color(.focus)
+    public static let onRecord = color(.onRecord)
+    public static let onMoonFill = color(.onMoonFill)
+    public static let errorContainer = color(.errorContainer)
+    public static let onErrorContainer = color(.onErrorContainer)
+    public static let warningContainer = color(.warningContainer)
+    public static let onWarningContainer = color(.onWarningContainer)
+    /// The native-control tint (`.tint(...)` on SwiftUI containers whose system controls draw white labels on it).
+    public static let nativeAccent = color(.nativeAccent)
+    public static let camel = color(.camel)
+    public static let oxblood = color(.oxblood)
+    public static let olive = color(.olive)
+    public static let cobalt = color(.cobalt)
+    public static let blush = color(.blush)
+    public static let sage = color(.sage)
+    public static let stone = color(.stone)
+    public static let saffron = color(.saffron)
+
+    /// Aliases with the black-and-white design's role names.
+    public static var tint: Color { koi }
+    public static var tile: Color { surfaceRaised }
+    public static var tintWash: Color { koiContainer }
+    public static var green: Color { lily }
+    public static var red: Color { record }
 
     /// The accent for AppKit's custom-drawn accents (the same dynamic colour as `koi`);
     /// system controls pick the accent up from the bundle's AccentColor asset instead.
     public static let koiAccent = dynamic(.koi)
+
+    /// AppKit status colours. Pond uses the tokens (red, green, the warning ink); v2 keeps the system colours it drew
+    /// before the black-and-white design.
+    public enum Status: Sendable { case error, success, warning }
+    public static func status(_ status: Status) -> NSColor {
+        NSColor(name: "ChirpStatus") { appearance in
+            let (token, system): (Token, NSColor) = switch status {
+            case .error: (.record, .systemRed)
+            case .success: (.lily, .systemGreen)
+            case .warning: (.onWarningContainer, .systemOrange)
+            }
+            return (ChirpDesign.current == .v2 ? system : dynamic(token)).resolved(in: appearance)
+        }
+    }
+}
+
+extension NSColor {
+    /// This dynamic colour as AppKit resolves it under `appearance`.
+    func resolved(in appearance: NSAppearance) -> NSColor {
+        var out = self
+        appearance.performAsCurrentDrawingAppearance { out = self.usingColorSpace(.sRGB) ?? self }
+        return out
+    }
 }
 
 public extension Color {
-    /// The Pond tokens: `Color.chirp.koi`, `Color.chirp.inkMuted`, …
+    /// The design tokens: `Color.chirp.koi` (ink), `Color.chirp.inkMuted`, …
     static var chirp: ChirpColor.Type { ChirpColor.self }
 }
 
 public extension NSColor {
-    /// The koi accent for custom-drawn AppKit accents (dots, discs, tints).
+    /// The tint (ink in Pond) for custom-drawn AppKit accents (dots, discs, tints).
     static var chirpKoi: NSColor { ChirpColor.koiAccent }
 }
 
@@ -233,39 +432,56 @@ public enum ChirpSpacing {
     public static let gutter: CGFloat = 20
 }
 
-/// The corner radii. Pond and v2 share control, row and sheet radii; v2 rounds custom-drawn cards to 18 and panels to
-/// 24 (the v2 proposal's "controls 10 · cards 18 · panels 24"; native controls keep drawing their own corners, so
-/// `control` stays 6).
+/// The corner radii. Pond and v2 share control, row and sheet radii. Pond rounds cards and panels to 18 (the
+/// black-and-white design's card); v2 rounds cards to 18 and panels to 24 (the v2 proposal's "controls 10 · cards 18 ·
+/// panels 24"; native controls keep drawing their own corners, so `control` stays 6).
 public enum ChirpRadius {
     /// Controls and keycaps.
     public static let control: CGFloat = 6
-    /// Rows and callouts.
+    /// Rows that stand alone (the sidebar selection pill).
     public static let row: CGFloat = 10
-    /// Custom-drawn cards (Settings cards, callout blocks): 16 in Pond, 18 in v2.
+    /// Search fields, text fields and editor boxes.
+    public static let field: CGFloat = 12
+    /// Tiles, selector cards, inset blocks, callouts and banners inside a card.
+    public static let tile: CGFloat = 14
+    /// Toasts.
+    public static let toast: CGFloat = 16
+    /// Custom dialogs and alert-like sheets.
+    public static let dialog: CGFloat = 22
+    /// Custom-drawn cards (Settings cards, grouped lists, banners on the page): 18 in both designs.
     public static var card: CGFloat { card(in: ChirpDesign.current) }
-    /// The HUD and panels: 16 in Pond, 24 in v2.
+    /// The HUD and panels: 18 in Pond, 24 in v2.
     public static var panel: CGFloat { panel(in: ChirpDesign.current) }
     /// Sheets.
     public static let sheet: CGFloat = 28
 
-    public static func card(in design: ChirpDesign) -> CGFloat { design == .v2 ? 18 : 16 }
-    public static func panel(in design: ChirpDesign) -> CGFloat { design == .v2 ? 24 : 16 }
+    public static func card(in design: ChirpDesign) -> CGFloat { 18 }
+    public static func panel(in design: ChirpDesign) -> CGFloat { design == .v2 ? 24 : 18 }
 }
 
-/// The type helpers. Chrome stays native (SF Pro) in both designs; note titles and library section headers
-/// use the New York serif, and timers use tabular digits so they don't jitter as they tick.
+/// The type helpers. Chrome stays native (SF Pro) in both designs. Pond titles use the system display face in bold;
+/// v2 keeps the New York serif it had. Timers use SF Pro Rounded with tabular digits so they don't jitter as they tick.
 public enum ChirpType {
-    /// The note title's font design. Both designs keep the New York serif for v1 (the v2 plan's typography decision);
-    /// change the v2 case here to move v2 note titles to SF Pro.
+    /// The note title's font design: SF Pro in Pond, the New York serif in v2 (unchanged).
     public static func noteTitleDesign(in design: ChirpDesign) -> Font.Design {
         switch design {
-        case .pond: .serif
+        case .pond: .default
         case .v2: .serif
         }
     }
-    /// A note title: New York serif, 26 semibold by default.
+    /// The weight display titles (note titles, the library's day headers) take: bold in Pond, semibold in v2.
+    public static func displayWeight(in design: ChirpDesign) -> Font.Weight {
+        switch design {
+        case .pond: .bold
+        case .v2: .semibold
+        }
+    }
+    /// The current design's display face and weight, for `pondFont(_:weight:design:)` call sites.
+    public static var displayDesign: Font.Design { noteTitleDesign(in: ChirpDesign.current) }
+    public static var displayWeight: Font.Weight { displayWeight(in: ChirpDesign.current) }
+    /// A note title: 26 bold SF Pro in Pond (26 semibold New York in v2).
     public static func noteTitle(_ size: CGFloat = 26) -> Font {
-        .system(size: size, weight: .semibold, design: noteTitleDesign(in: ChirpDesign.current))
+        .system(size: size, weight: displayWeight, design: displayDesign)
     }
     /// A section header inside a note.
     public static let h2: Font = .system(size: 19, weight: .semibold)
@@ -276,13 +492,17 @@ public enum ChirpType {
     /// Body text; pair with `bodyLineSpacing` for the 1.5 line height.
     public static let body: Font = .system(size: 15)
     public static let bodyLineSpacing: CGFloat = 7.5
+    /// The timer's face: SF Pro Rounded in Pond, plain SF Pro in v2 (unchanged).
+    public static func timerDesign(in design: ChirpDesign) -> Font.Design { design == .pond ? .rounded : .default }
     /// Timer text with tabular digits (SwiftUI).
     public static func timer(_ size: CGFloat = 15, weight: Font.Weight = .medium) -> Font {
-        .system(size: size, weight: weight).monospacedDigit()
+        .system(size: size, weight: weight, design: timerDesign(in: ChirpDesign.current)).monospacedDigit()
     }
     /// Timer text with tabular digits (AppKit).
     public static func timerFont(_ size: CGFloat = 13, weight: NSFont.Weight = .medium) -> NSFont {
-        .monospacedDigitSystemFont(ofSize: size, weight: weight)
+        let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
+        guard ChirpDesign.current == .pond, let rounded = font.fontDescriptor.withDesign(.rounded) else { return font }
+        return NSFont(descriptor: rounded, size: size) ?? font
     }
 }
 

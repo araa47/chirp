@@ -208,7 +208,8 @@ import Testing
             } }
             return best
         }
-        let raised = Color.chirp.surfaceRaised, page = Color.chirp.surface, pill = Color.chirp.koiContainer
+        // The selected row's pill is the tint wash composited over the sidebar's `surfaceRaised`.
+        let raised = Color.chirp.surfaceRaised, page = Color.chirp.surface, pill = SelectionBackground.fill
         let cases: [(String, Color, Color, NSAppearance.Name)] = [
             ("meta on the editor, light", NotesInk.secondary, page, .aqua),
             ("meta on the editor, dark", NotesInk.secondary, page, .darkAqua),

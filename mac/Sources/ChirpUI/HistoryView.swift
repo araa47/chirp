@@ -35,7 +35,7 @@ public struct HistoryView: View {
         .toolbar { ToolbarItem(placement: .primaryAction) { TextSizeControl(size: textSize) } }
         .pondFont(.callout)
         .environment(\.chirpTextScale, textSize.factor)
-        .tint(Color.chirp.koi)
+        .tint(Color.chirp.nativeAccent)
     }
 }
 
@@ -56,7 +56,7 @@ private struct HistorySidebar: View {
                     }
                 } header: {
                     Text(group.title)
-                        .pondFont(12.5, weight: .semibold, design: .serif)
+                        .pondFont(12.5, weight: .semibold, design: ChirpType.displayDesign)
                         .foregroundStyle(NotesInk.secondary)
                         .textCase(nil)
                         .padding(.top, 4)
@@ -246,7 +246,7 @@ private struct HistoryDetail: View {
         HStack(alignment: .center, spacing: 12) {
             AppIcon(image: model.icon(entry.bundleID), size: 40)
             VStack(alignment: .leading, spacing: 3) {
-                Text(entry.appTitle).pondFont(22, weight: .semibold, design: .serif).foregroundStyle(NotesInk.primary)
+                Text(entry.appTitle).pondFont(22, weight: ChirpType.displayWeight, design: ChirpType.displayDesign).foregroundStyle(NotesInk.primary)
                 Text(HistoryText.meta(entry, now: model.now(), calendar: model.calendar))
                     .pondFont(.meta).foregroundStyle(NotesInk.secondary)
             }
@@ -323,7 +323,7 @@ private struct TextCard<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).pondFont(12.5, weight: .semibold, design: .serif).foregroundStyle(NotesInk.secondary)
+            Text(title).pondFont(12.5, weight: .semibold, design: ChirpType.displayDesign).foregroundStyle(NotesInk.secondary)
             content
                 .pondFont(.body)
                 .lineSpacing(4)
@@ -364,7 +364,7 @@ struct TeachSheet: View {
         }
         .padding(20)
         .frame(width: 460)
-        .tint(Color.chirp.koi)
+        .tint(Color.chirp.nativeAccent)
     }
 }
 

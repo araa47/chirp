@@ -90,7 +90,7 @@ public final class VoiceProfilesView: NSStackView {
         toggle.isEnabled = state.supported && !state.busy
         status.stringValue = !state.supported ? VoiceProfilesText.unsupported(local: state.localServer) : state.error ?? (state.busy ? "Updating saved voices…" : "")
         status.isHidden = status.stringValue.isEmpty
-        status.textColor = state.error == nil ? .secondaryLabelColor : .systemOrange
+        status.textColor = state.error == nil ? .secondaryLabelColor : ChirpColor.status(.warning)
         let changed = shown != state.profiles
         shown = state.profiles
         for view in list.arrangedSubviews { list.removeArrangedSubview(view); view.removeFromSuperview() }
@@ -102,7 +102,7 @@ public final class VoiceProfilesView: NSStackView {
             detail.font = MenuStyle.secondaryFont
             detail.preferredMaxLayoutWidth = contentWidth - 48
             detail.maximumNumberOfLines = 2
-            detail.textColor = profile.compatible ? .secondaryLabelColor : .systemOrange
+            detail.textColor = profile.compatible ? .secondaryLabelColor : ChirpColor.status(.warning)
             let text = NSStackView(views: [name, detail])
             text.orientation = .vertical; text.alignment = .leading; text.spacing = 2
             text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

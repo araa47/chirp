@@ -722,7 +722,8 @@ public enum HUDColors {
     /// Background of the white "DEBUG: recordings kept" badge.
     public static let badgeRGB: RGB = (0.72, 0.07, 0.07)
 
-    /// The koi accent (revised words, the word waveform's tint); the "Use raw" chip sets its own text on `koiContainer`.
+    /// The tint (`koi`, ink in Pond: revised words, the word waveform's tint); the "Use raw" chip sets its own text on
+    /// `koiContainer`. The HUD keeps its own error reds above: `record` measures under 4.5:1 on the translucent material.
     /// These are Pond's values; `actionRGB(in:)` gives either design's, and `action` follows the current one.
     public static let actionLight: RGB = ChirpColor.Pond.koi.light
     public static let actionDark: RGB = ChirpColor.Pond.koi.dark

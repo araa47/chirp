@@ -42,7 +42,7 @@ struct NotesHomeScreen: View {
             .navigationTitle("Chirp Notes")
             .frame(minWidth: NotesViewMetrics.minimumSize.width, minHeight: NotesViewMetrics.minimumSize.height)
             .onGeometryChange(for: CGSize.self, of: \.size) { library.windowResized($0) }
-            .tint(HomePalette.record)
+            .tint(Color.chirp.nativeAccent)
             .environment(\.chirpTextScale, library.textSize.factor)
     }
 }

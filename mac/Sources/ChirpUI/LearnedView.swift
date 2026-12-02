@@ -130,14 +130,14 @@ public struct LearnedView: View {
         }
         .frame(width: Self.size.width, height: Self.size.height)
         .background(Color.chirp.background)
-        .tint(Color.chirp.koi)
+        .tint(Color.chirp.nativeAccent)
     }
 
     private func groupView(_ group: LearnedGroup) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 AppIcon(image: model.icon(group.bundleID), size: 20)
-                Text(group.title).font(.system(size: 13, weight: .semibold, design: .serif)).foregroundStyle(NotesInk.primary)
+                Text(group.title).font(.system(size: 13, weight: .semibold, design: ChirpType.displayDesign)).foregroundStyle(NotesInk.primary)
                 Spacer()
                 Button("Reset") { model.onReset(group.bundleID) }
                     .controlSize(.small)
