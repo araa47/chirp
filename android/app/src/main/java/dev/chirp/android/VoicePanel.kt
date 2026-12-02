@@ -8,7 +8,6 @@ import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
 import android.text.SpannableString
@@ -28,6 +27,7 @@ import dev.chirp.android.ui.PondDark
 import dev.chirp.android.ui.PondLight
 import dev.chirp.android.ui.chirpColorScheme
 import dev.chirp.android.ui.chirpRoles
+import dev.chirp.android.ui.interTypeface
 import dev.chirp.android.ui.ripplePeriod
 import kotlin.math.max
 
@@ -35,7 +35,8 @@ internal data class VoicePalette(val background: Int, val surface: Int, val ink:
                                  val accentContainer: Int, val onAccentContainer: Int, val secondaryContainer: Int, val onSecondaryContainer: Int,
                                  val errorContainer: Int, val onErrorContainer: Int, val card: Int = background, val outline: Int = muted,
                                  val record: Int = errorContainer, val moon: Int = accent, val moonFill: Int = accentContainer,
-                                 val koiDecor: Int = accent, val surfaceHigh: Int = surface) {
+                                 val koiDecor: Int = accent, val surfaceHigh: Int = surface,
+                                 val onRecord: Int = onAccent, val onMoonFill: Int = ink) {
     companion object {
         /**
          * The panel's colours, derived from the same scheme the app uses ("App colours" →
@@ -52,7 +53,8 @@ internal data class VoicePalette(val background: Int, val surface: Int, val ink:
                     primary.toArgb(), onPrimary.toArgb(), primaryContainer.toArgb(), onPrimaryContainer.toArgb(),
                     secondaryContainer.toArgb(), onSecondaryContainer.toArgb(), errorContainer.toArgb(), onErrorContainer.toArgb(),
                     card = surface.toArgb(), outline = outlineVariant.toArgb(), record = roles.record.toArgb(), moon = roles.moon.toArgb(),
-                    moonFill = roles.moonFill.toArgb(), koiDecor = roles.koiDecor.toArgb(), surfaceHigh = surfaceContainerHigh.toArgb())
+                    moonFill = roles.moonFill.toArgb(), koiDecor = roles.koiDecor.toArgb(), surfaceHigh = surfaceContainerHigh.toArgb(),
+                    onRecord = roles.onRecord.toArgb(), onMoonFill = roles.onMoonFill.toArgb())
             }
         }
     }
@@ -66,15 +68,9 @@ internal fun MaterialButton.accent(palette: VoicePalette, filled: Boolean) {
     setTextColor(content); iconTint = content
 }
 
-/** Readable content on a fixed fill: whichever of white and pond ink contrasts more (pond ink on the dark theme's light record red). */
-private fun readableOn(fill: Int): Int {
-    val ink = 0xFF0D1526.toInt(); val white = 0xFFFFFFFF.toInt()
-    return if (ColorUtils.calculateContrast(white, fill or 0xFF000000.toInt()) >= ColorUtils.calculateContrast(ink, fill or 0xFF000000.toInt())) white else ink
-}
-
 /**
  * The floating mic panel (#167), native Views so it works in a non-focusable accessibility window. Pond: a
- * 16 dp card with the one overlay shadow, Koi for the primary action, `record` for Stop, `moon` for Polished.
+ * An 18 dp card with the one overlay shadow, Koi for the primary action, `record` for Stop, `moon` for Polished.
  * [render] draws a [PanelModel]; the service owns every transition.
  */
 @SuppressLint("ViewConstructor")
@@ -84,14 +80,14 @@ internal class VoicePanel(context: Context) : LinearLayout(context) {
     val banner = context.label("").apply { visibility = GONE }
     private val dot = View(context)
     val headline = TextView(context).apply {
-        textSize = 15f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); setTextColor(palette.ink)
+        textSize = 15f; typeface = context.interTypeface(700); setTextColor(palette.ink)
         accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE; maxLines = 2; ellipsize = TextUtils.TruncateAt.END
     }
     val polished = TextView(context).apply {
-        text = context.getString(R.string.panel_polished); textSize = 12f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        setTextColor(0xFF402D00.toInt()) // Pond's on-moon ink: the golden fill is the same in light and dark.
+        text = context.getString(R.string.panel_polished); textSize = 12f; typeface = context.interTypeface(700)
+        setTextColor(palette.onMoonFill) // `onMoonFill` (ink) on the saffron wash.
         setPadding(context.dp(10), context.dp(3), context.dp(10), context.dp(3))
-        background = GradientDrawable().apply { setColor(palette.moonFill); cornerRadius = context.dp(12).toFloat() }
+        background = GradientDrawable().apply { setColor(palette.moonFill); cornerRadius = context.dp(100).toFloat() } // capsule
         visibility = GONE
     }
     private val spacer = View(context).apply { visibility = GONE }
@@ -106,10 +102,10 @@ internal class VoicePanel(context: Context) : LinearLayout(context) {
         setPadding(context.dp(12), context.dp(6), context.dp(6), context.dp(6))
         background = GradientDrawable().apply { setColor(palette.errorContainer); cornerRadius = context.dp(12).toFloat() }
     }
-    val errorText = TextView(context).apply { textSize = 14f; setTextColor(palette.onErrorContainer) }
+    val errorText = TextView(context).apply { textSize = 14f; setTextColor(palette.onErrorContainer); typeface = context.interTypeface() }
     val fix = flat(palette.onErrorContainer, "")
     val transcript = TextView(context).apply {
-        textSize = 17f; setTextColor(palette.ink); setLineSpacing(0f, 1.15f); maxLines = 4; ellipsize = TextUtils.TruncateAt.START
+        textSize = 17f; typeface = context.interTypeface(); setTextColor(palette.ink); setLineSpacing(0f, 1.15f); maxLines = 4; ellipsize = TextUtils.TruncateAt.START
         setPadding(context.dp(14), context.dp(10), context.dp(14), context.dp(10)); minHeight = context.dp(52)
         background = GradientDrawable().apply { setColor(palette.surface); cornerRadius = context.dp(12).toFloat() }
         isSaveEnabled = false
@@ -119,7 +115,7 @@ internal class VoicePanel(context: Context) : LinearLayout(context) {
     val mic = MaterialButton(context).apply {
         text = context.getString(R.string.panel_dictate); setIconResource(R.drawable.ic_mic); iconPadding = context.dp(8)
         minHeight = context.dp(56); minWidth = context.dp(148); cornerRadius = context.dp(28)
-        insetTop = 0; insetBottom = 0; textSize = 16f
+        insetTop = 0; insetBottom = 0; textSize = 16f; typeface = context.interTypeface(600)
         contentDescription = context.getString(R.string.panel_mic)
     }
     val cancel = flat(palette.accent, context.getString(R.string.panel_cancel)).apply { contentDescription = context.getString(R.string.panel_cancel_description) }
@@ -130,7 +126,7 @@ internal class VoicePanel(context: Context) : LinearLayout(context) {
     val scratchpad = tonal(context.getString(R.string.panel_scratchpad))
     val copy = MaterialButton(context).apply {
         text = context.getString(R.string.panel_copy); setIconResource(R.drawable.ic_copy); iconPadding = context.dp(6); insetTop = 0; insetBottom = 0
-        minHeight = context.dp(44); cornerRadius = context.dp(22); accent(palette, filled = true)
+        minHeight = context.dp(44); cornerRadius = context.dp(22); accent(palette, filled = true); typeface = context.interTypeface(600)
     }
     private val rawCountdown = ActionCountdown(raw, context.getString(R.string.strip_use_raw))
     val privateChip = context.label(context.getString(R.string.strip_private), 12f).apply {
@@ -154,7 +150,7 @@ internal class VoicePanel(context: Context) : LinearLayout(context) {
         clipChildren = false
         setPadding(context.dp(16), context.dp(6), context.dp(6), context.dp(14))
         background = GradientDrawable().apply {
-            setColor(palette.card); cornerRadius = context.dp(16).toFloat(); setStroke(context.dp(1), palette.outline)
+            setColor(palette.card); cornerRadius = context.dp(18).toFloat(); setStroke(context.dp(1), palette.outline)
         }
         elevation = context.dp(3).toFloat()
         PrivateSession.observe(this) { privateChip.visibility = if (PrivateSession.enabled) VISIBLE else GONE }
@@ -192,12 +188,12 @@ internal class VoicePanel(context: Context) : LinearLayout(context) {
     private fun flat(color: Int, label: String) = MaterialButton(context).apply {
         text = label; setTextColor(color); minWidth = 0; minimumWidth = 0; insetTop = 0; insetBottom = 0
         backgroundTintList = ColorStateList.valueOf(android.graphics.Color.TRANSPARENT); elevation = 0f; stateListAnimator = null
-        setPadding(context.dp(12), 0, context.dp(12), 0); minHeight = context.dp(44)
+        setPadding(context.dp(12), 0, context.dp(12), 0); minHeight = context.dp(44); typeface = context.interTypeface(600)
         rippleColor = ColorStateList.valueOf(color and 0x00ffffff or 0x22000000)
     }
     private fun tonal(label: String) = MaterialButton(context).apply {
         text = label; insetTop = 0; insetBottom = 0; minHeight = context.dp(44); cornerRadius = context.dp(22)
-        minWidth = 0; minimumWidth = 0; setPadding(context.dp(16), 0, context.dp(16), 0)
+        minWidth = 0; minimumWidth = 0; setPadding(context.dp(16), 0, context.dp(16), 0); typeface = context.interTypeface(600)
         // A full-width button must not be the koi container (muddy brown in dark): tonal surfaceContainerHigh with a hairline.
         backgroundTintList = ColorStateList.valueOf(palette.surfaceHigh); setTextColor(palette.ink)
         strokeColor = ColorStateList.valueOf(palette.outline); strokeWidth = context.dp(1)
@@ -258,7 +254,7 @@ internal class VoicePanel(context: Context) : LinearLayout(context) {
         mic.contentDescription = if (stopping) context.getString(R.string.strip_stop) else if (state == FloatingState.FINISHING) mic.text else context.getString(R.string.panel_mic)
         if (stopping) {
             mic.backgroundTintList = ColorStateList.valueOf(palette.record)
-            val on = readableOn(palette.record); mic.setTextColor(on); mic.iconTint = ColorStateList.valueOf(on)
+            val on = palette.onRecord; mic.setTextColor(on); mic.iconTint = ColorStateList.valueOf(on)
         } else mic.accent(palette, filled = true)
         ripple.mode = when (state) {
             FloatingState.LISTENING -> RippleView.Mode.LIVE

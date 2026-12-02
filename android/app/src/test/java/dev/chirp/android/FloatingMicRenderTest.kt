@@ -155,7 +155,7 @@ class FloatingMicRenderTest {
                 assertEquals(palette.ink, button.textColors.defaultColor)
                 assertTrue(button.strokeWidth > 0)
             }
-            if (night) assertEquals(0xFF5C2207.toInt(), palette.accentContainer) // the colour the buttons used to be
+            if (night) assertEquals(0xFF323232.toInt(), palette.accentContainer) // the tint-wash: the buttons are never this fill
         }
     }
 

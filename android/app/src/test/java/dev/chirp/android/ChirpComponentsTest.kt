@@ -162,7 +162,7 @@ class ChirpComponentsTest {
         compose.setContent { ChirpTheme(dark = false) { primary = MaterialTheme.colorScheme.primary; AppColoursSettings() } }
         compose.runOnIdle { assertEquals(PondLight.primary, primary) }
         assertEquals(PondLight.primary.toArgb(), VoicePalette.of(context).accent)
-        compose.onNodeWithText("Pond").assertIsSelected()
+        compose.onNodeWithText("Black & white").assertIsSelected()
         compose.onNodeWithText("Match wallpaper").performClick()
         compose.runOnIdle { assertEquals(AppColour.DYNAMIC, SettingsStore(context).appColour); assertEquals(wallpaper, primary) }
         assertEquals(wallpaper.toArgb(), VoicePalette.of(context).accent)
@@ -178,7 +178,7 @@ class ChirpComponentsTest {
             // No full-width status card uses the koi container.
             StatusKind.values().forEach { assertNotEquals("$it", scheme.primaryContainer, statusColors(scheme, it).first) }
         }
-        assertEquals(0xFF5C2207.toInt(), PondDark.primaryContainer.toArgb()) // the colour Success used to be in dark
+        assertEquals(0xFF323232.toInt(), PondDark.primaryContainer.toArgb()) // the tint-wash: Success is never this fill
     }
 
     @Test fun `status banner announces politely and learn more opens and closes its sheet`() {

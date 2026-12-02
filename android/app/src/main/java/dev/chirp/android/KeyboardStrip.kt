@@ -22,6 +22,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import androidx.core.graphics.ColorUtils
+import dev.chirp.android.ui.interTypeface
 import androidx.core.graphics.drawable.toDrawable
 import androidx.compose.ui.graphics.toArgb
 import com.google.android.material.button.MaterialButton
@@ -35,6 +36,7 @@ internal class KeyboardStrip(context: Context, private val now: () -> Long = Sys
     private val tints = palette.tints
     /** The fixed record red (spec §C): Stop's pill colour, the same in every keyboard look. */
     private val record = chirpRoles(context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES).record.toArgb()
+    private val onRecord = chirpRoles(context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES).onRecord.toArgb()
     val status = context.label(context.getString(R.string.status_tap_mic), 14f).apply {
         maxLines = 1; ellipsize = TextUtils.TruncateAt.END
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -88,7 +90,7 @@ internal class KeyboardStrip(context: Context, private val now: () -> Long = Sys
     private var rowFill = Color.TRANSPARENT
     private var stopShape = 0f
     /** The mic's base fill colour while stopped: the fixed record red, or the keyboard's accent. */
-    private var micFill = Color.RED
+    private var micFill = record
     private var micRecord = false
     private var morph: ValueAnimator? = null
     private var morphGoal = 0f to 0
@@ -136,7 +138,7 @@ internal class KeyboardStrip(context: Context, private val now: () -> Long = Sys
         text = ""; iconPadding = 0; iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
         minWidth = 0; minimumWidth = 0; minimumHeight = 0; minHeight = 0
         insetTop = 0; insetBottom = 0; setPadding(0, 0, 0, 0)
-        contentDescription = description; isSaveEnabled = false
+        contentDescription = description; isSaveEnabled = false; typeface = context.interTypeface(600)
     }
     fun mount(parent: RelativeLayout) {
         suggestions = parent.findViewById(helium314.keyboard.latin.R.id.suggestions_strip_wrapper)
@@ -291,8 +293,8 @@ internal class KeyboardStrip(context: Context, private val now: () -> Long = Sys
         mic.cornerRadius = round + ((square - round) * progress).toInt()
         micFill = if (recordPill) record else palette.accent
         mic.backgroundTintList = ColorStateList.valueOf(ColorUtils.setAlphaComponent(micFill, (progress * 255).toInt()))
-        // On the record red the glyph flips to pond ink when the red runs light (dark theme), so Stop always reads.
-        val onFill = StripTints.readableOn(micFill or 0xFF000000.toInt(), palette.onAccent)
+        // On the record red the glyph is the fixed `onRecord` role (≥4.5:1 in both modes), so Stop always reads.
+        val onFill = if (recordPill) onRecord else StripTints.readableOn(micFill or 0xFF000000.toInt(), palette.onAccent)
         val icon = ColorUtils.blendARGB(if (muted) palette.muted else palette.highlight, onFill, progress)
         mic.iconTint = ColorStateList.valueOf(icon); mic.setTextColor(icon)
         micShape.color = palette.onAccent

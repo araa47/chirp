@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Resources
 import android.graphics.Typeface
+import dev.chirp.android.ui.interTypeface
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
@@ -219,7 +220,7 @@ internal class HistoryPanel(context: Context) : LinearLayout(context) {
     val subtitle = context.label("", 12f).apply { setTextColor(colors.muted); setPadding(context.dp(4), 0, context.dp(4), 0) }
     val manage = MaterialButton(context, null, android.R.attr.borderlessButtonStyle).apply {
         text = context.getString(R.string.keyboard_history_manage); contentDescription = context.getString(R.string.keyboard_history_manage_description); isSaveEnabled = false
-        isAllCaps = false; setTextColor(colors.accent)
+        isAllCaps = false; setTextColor(colors.accent); typeface = context.interTypeface(600)
     }
     val close = MaterialButton(context, null, android.R.attr.borderlessButtonStyle).apply {
         text = ""; setIconResource(R.drawable.ic_keyboard); iconPadding = 0; iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
@@ -257,7 +258,7 @@ internal class HistoryPanel(context: Context) : LinearLayout(context) {
     fun action(text: String, primary: Boolean, click: () -> Unit) {
         val button = if (primary) MaterialButton(context) else MaterialButton(context, null, android.R.attr.borderlessButtonStyle)
         if (!primary) button.setTextColor(colors.accent)
-        list.addView(button.apply { this.text = text; isAllCaps = false; isSaveEnabled = false; setOnClickListener { click() } },
+        list.addView(button.apply { this.text = text; isAllCaps = false; isSaveEnabled = false; typeface = context.interTypeface(600); setOnClickListener { click() } },
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 marginStart = context.dp(16); marginEnd = context.dp(16)
             })

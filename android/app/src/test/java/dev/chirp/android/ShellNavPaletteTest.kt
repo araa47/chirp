@@ -21,7 +21,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Option 1's chrome on the shell's navigation: Notes Home keeps the bottom bar on every display (cover and inner) and
- * it wears the board's dark chrome (#222522, far from Pond's blue surfaces); other destinations keep the Pond scheme
+ * it wears the Home chrome (#232322, the tile fill, against the card #161616); other destinations keep the Pond scheme
  * and adapt to the rail. Dark mode here because it separates the two palettes by more than rendering noise.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -55,23 +55,23 @@ class ShellNavPaletteTest {
         start()
         val bar = compose.onRoot().captureToImage().asAndroidBitmap()
         // Just inside the bar's start and bottom edges, clear of every tab's pill and label.
-        assertPixel(6, bar.height - 4, 0x222522, "Notes Home chrome")
+        assertPixel(6, bar.height - 4, 0x232322, "Notes Home chrome")
         compose.runOnIdle { tab.value = ShellTab.History }
         compose.waitForIdle()
-        assertPixel(6, bar.height - 4, 0x1A2640, "History Pond surfaceContainer")
+        assertPixel(6, bar.height - 4, 0x161616, "History surfaceContainer (card)")
     }
 
     private fun rail() {
         start()
         val bar = compose.onRoot().captureToImage().asAndroidBitmap()
-        // Home keeps the bottom bar even on the inner display: chrome at the bottom edge, plain Pond background (#0d1526) at the start.
-        assertPixel(6, bar.height - 4, 0x222522, "Notes Home bottom bar chrome")
-        assertPixel(4, bar.height / 2, 0x0D1526, "no rail beside Home")
+        // Home keeps the bottom bar even on the inner display: chrome at the bottom edge, plain black background at the start.
+        assertPixel(6, bar.height - 4, 0x232322, "Notes Home bottom bar chrome")
+        assertPixel(4, bar.height / 2, 0x000000, "no rail beside Home")
         compose.runOnIdle { tab.value = ShellTab.History }
         compose.waitForIdle()
-        // History adapts to the rail: Pond's rail surface (#121c30) down the start edge, and no bar across the bottom.
-        assertPixel(4, bar.height / 2, 0x121C30, "History rail Pond surface")
-        assertPixel(bar.width / 2, bar.height - 4, 0x0D1526, "no bottom bar under the rail layout")
+        // History adapts to the rail: the card surface (#161616) down the start edge, and no bar across the bottom.
+        assertPixel(4, bar.height / 2, 0x161616, "History rail surface")
+        assertPixel(bar.width / 2, bar.height - 4, 0x000000, "no bottom bar under the rail layout")
     }
 
     @Test @Config(qualifiers = "w411dp-h891dp-mdpi") fun `the bottom bar wears the board chrome on Notes Home and Pond elsewhere`() = bottomBar()

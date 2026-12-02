@@ -5,7 +5,7 @@
         <item name="colorSecondary">@color/chirp_primary</item>
         <item name="colorSurface">@color/chirp_surface</item>
         <item name="colorOnSurface">@color/chirp_on_surface</item>
-        <item name="android:fontFamily">sans</item>
+        <item name="android:fontFamily">@font/inter</item>
         <item name="android:windowLightStatusBar">@bool/chirp_light_system_bars</item>
         <item name="android:windowLightNavigationBar">@bool/chirp_light_system_bars</item>
     </style>

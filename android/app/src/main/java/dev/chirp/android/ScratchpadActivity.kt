@@ -304,8 +304,8 @@ internal fun StyleGroup(model: ScratchpadModel) {
 private fun MicButton(model: ScratchpadModel, onClick: () -> Unit) {
     val roles = LocalChirpRoles.current
     val listening = model.active && !model.stopping
-    // The record red stays fixed under dynamic colour; its content flips to pond ink when the red runs light.
-    val onRecord = if (androidx.core.graphics.ColorUtils.calculateLuminance(roles.record.toArgb()) > 0.35f) Color(0xFF0D1526) else Color.White
+    // The record red stays fixed under dynamic colour; `onRecord` is the fixed role that reads on it (≥4.5:1 in both modes).
+    val onRecord = roles.onRecord
     val micLabel = stringResource(if (model.active) R.string.scratchpad_mic_stop else R.string.scratchpad_mic_start)
     Box(Modifier.fillMaxWidth().height(168.dp), contentAlignment = Alignment.Center) {
         if (listening) Ripple(model.level.coerceIn(0.0, 1.0).toFloat(), Modifier.size(160.dp), color = roles.koiDecor)
@@ -318,7 +318,7 @@ private fun MicButton(model: ScratchpadModel, onClick: () -> Unit) {
             contentDescription = micLabel
         }, enabled = !model.stopping, shape = CircleShape,
             color = if (polishing) roles.moonFill else if (model.active) roles.record else MaterialTheme.colorScheme.primary,
-            contentColor = if (polishing) Color(0xFF402D00) else if (model.active) onRecord else MaterialTheme.colorScheme.onPrimary) {
+            contentColor = if (polishing) roles.onMoonFill else if (model.active) onRecord else MaterialTheme.colorScheme.onPrimary) {
             Box(contentAlignment = Alignment.Center) {
                 androidx.compose.material3.Icon(painterResource(if (polishing) R.drawable.ic_sparkle else if (model.active) R.drawable.ic_stop else R.drawable.ic_mic), null,
                     Modifier.size(40.dp).alpha(pulse))

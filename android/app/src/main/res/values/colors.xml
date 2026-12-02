@@ -1,6 +1,8 @@
 <resources>
-    <color name="chirp_primary">#C2410C</color>
+    <!-- Black & white design system: ink is the one tint (spec §2.2). -->
+    <color name="chirp_primary">#000000</color>
     <color name="chirp_on_primary">#FFFFFF</color>
-    <color name="chirp_surface">#F6F7FA</color>
-    <color name="chirp_on_surface">#1A2333</color>
+    <color name="chirp_surface">#F3F3F1</color>
+    <color name="chirp_on_surface">#000000</color>
+    <color name="chirp_border">#1F000000</color>
 </resources>

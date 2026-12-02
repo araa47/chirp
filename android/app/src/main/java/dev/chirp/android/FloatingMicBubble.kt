@@ -6,6 +6,7 @@ import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import dev.chirp.android.ui.interTypeface
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
@@ -63,7 +64,7 @@ internal class FloatingMicOverlay(context: Context, private val manager: WindowM
     val bubble = BubbleView(this.context, palette)
     private val ripple = RippleView(this.context).apply { color = palette.koiDecor }
     private val pill = TextView(this.context).apply {
-        textSize = 15f; setTextColor(palette.ink); maxLines = 1; ellipsize = TextUtils.TruncateAt.START
+        textSize = 15f; typeface = this.context.interTypeface(); setTextColor(palette.ink); maxLines = 1; ellipsize = TextUtils.TruncateAt.START
         setPadding(this@FloatingMicOverlay.context.dp(14), 0, this@FloatingMicOverlay.context.dp(14), 0)
         gravity = Gravity.CENTER_VERTICAL; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         background = GradientDrawable().apply {
@@ -438,7 +439,9 @@ internal class BubbleView(context: Context, private val palette: VoicePalette) :
         val cx = width / 2f; val cy = height / 2f
         val radius = context.dp(24).toFloat()
         disc.color = if (holding) palette.accent else palette.surface
-        disc.setShadowLayer(context.dp(3).toFloat(), 0f, context.dp(1).toFloat(), 0x40000000)
+        // The floating "lift" shadow (spec §3.5), scaled to a 48 dp disc: 22% black in light, 90% in dark (where the ring is the hairline).
+        val night = context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        disc.setShadowLayer(context.dp(8).toFloat(), 0f, context.dp(4).toFloat(), if (night) 0xE6000000.toInt() else 0x38000000)
         canvas.drawCircle(cx, cy, radius, disc)
         ring.color = palette.accent
         canvas.drawCircle(cx, cy, radius - ring.strokeWidth / 2f, ring)

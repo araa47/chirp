@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import dev.chirp.android.ui.interTypeface
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.ContextThemeWrapper
@@ -52,7 +53,7 @@ internal class StripMenu(private val anchor: View) {
     }
 
     private fun text(value: String, size: Float, color: Int) = TextView(context).apply {
-        text = value; textSize = size; setTextColor(color); isSaveEnabled = false
+        text = value; textSize = size; setTextColor(color); isSaveEnabled = false; typeface = context.interTypeface()
     }
     private fun row(minHeight: Int = 48) = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL

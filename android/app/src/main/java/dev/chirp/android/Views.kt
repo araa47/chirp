@@ -1,11 +1,11 @@
 package dev.chirp.android
 
 import android.content.Context
-import android.graphics.Color
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import dev.chirp.android.ui.interTypeface
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
@@ -16,7 +16,7 @@ internal fun Context.column() = LinearLayout(this).apply {
     setBackgroundColor(VoicePalette.of(this@column).background)
 }
 internal fun Context.label(value: String, size: Float = 16f) = TextView(this).apply {
-    text = value; textSize = size; setTextColor(VoicePalette.of(this@label).ink)
+    text = value; textSize = size; setTextColor(VoicePalette.of(this@label).ink); typeface = context.interTypeface()
     setPadding(dp(4), dp(5), dp(4), dp(5))
     isSaveEnabled = false
 }
@@ -26,7 +26,8 @@ internal fun LinearLayout.button(value: String, action: () -> Unit): Button = Bu
 }
 internal fun TextView.retention(show: Boolean) {
     setText(R.string.debug_retention)
-    setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(164, 24, 24))
+    val palette = VoicePalette.of(context)
+    setTextColor(palette.onRecord); setBackgroundColor(palette.record)
     visibility = if (show) View.VISIBLE else View.GONE
 }
 internal fun View.systemInsets() {

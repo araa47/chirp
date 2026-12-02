@@ -236,7 +236,7 @@
     <!-- Onboarding progress, e.g. "Step 2 of 5". -->
     <string name="setup_step">Step %1$d of %2$d</string>
     <string name="settings_colour_dynamic">Match wallpaper</string>
-    <string name="settings_colour_pond">Pond</string>
+    <string name="settings_colour_pond">Black &amp; white</string>
     <!-- %1$s: settings_colour_dynamic or settings_colour_pond. -->
     <string name="settings_summary_haptics_on">%1$s · haptic cues on</string>
     <string name="settings_summary_haptics_off">%1$s · haptic cues off</string>
