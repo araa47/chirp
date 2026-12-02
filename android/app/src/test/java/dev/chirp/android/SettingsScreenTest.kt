@@ -50,7 +50,7 @@ class SettingsScreenTest {
         null to listOf("Connection", "How you dictate", "Dictation", "Keyboard", "Feedback & look", "Notes", "Privacy & history", "About"),
         SettingsPage.Connection to listOf("Check connection", "Change pairing", "This device", "Forget pairing", "Use this phone's recogniser"),
         SettingsPage.Dictation to listOf("Clean-up", "Styles", "Stop dictation", "Keep listening until I stop", "While dictating", "Pause music while dictating", "Spoken commands",
-            "Press Send after dictating", "Learn from my edits", "Learned"),
+            "Press Send", "Learn from my edits", "Learned"),
         SettingsPage.HowYouDictate to listOf("Use Chirp Keyboard", "Keep my keyboard", "Other ways to dictate"),
         SettingsPage.Keyboard to listOf("Keyboard look", "Swipe typing", "Hardware keyboard shortcut", "Larger mic on the inner screen",
             "Layouts, languages & typing"),

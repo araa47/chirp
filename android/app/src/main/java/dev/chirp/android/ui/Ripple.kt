@@ -80,7 +80,7 @@ internal fun Ripple(
 
 /** The system's animator duration scale: 0 means the user asked for no animation (or a test). */
 @Composable
-private fun animatorScale(): Float {
+internal fun animatorScale(): Float {
     val resolver = LocalContext.current.contentResolver
     return Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
 }

@@ -1,5 +1,7 @@
 package dev.chirp.android
 
+import dev.chirp.android.ui.ChirpButton
+import dev.chirp.android.ui.ButtonKind
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
@@ -105,12 +107,12 @@ internal fun UpdateSettings(controller: UpdateController? = null) {
                 UpdateStatus.Installing -> Text(stringResource(R.string.update_installing))
                 is UpdateStatus.NeedsPermission -> {
                     Text(stringResource(R.string.update_needs_permission))
-                    OutlinedButton(updates::allowInstalls, Modifier.fillMaxWidth()) { Text(stringResource(R.string.update_allow_installs)) }
-                    Button({ updates.install(status.info) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.update_install)) }
+                    ChirpButton(updates::allowInstalls, Modifier.fillMaxWidth()) { Text(stringResource(R.string.update_allow_installs)) }
+                    ChirpButton({ updates.install(status.info) }, Modifier.fillMaxWidth(), kind = ButtonKind.Primary) { Text(stringResource(R.string.update_install)) }
                 }
                 is UpdateStatus.Available -> {
                     Text(stringResource(R.string.update_available, status.info.versionName))
-                    Button({ updates.install(status.info) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.update_install)) }
+                    ChirpButton({ updates.install(status.info) }, Modifier.fillMaxWidth(), kind = ButtonKind.Primary) { Text(stringResource(R.string.update_install)) }
                 }
                 is UpdateStatus.Failed -> Text(status.message)
             }

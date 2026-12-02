@@ -177,7 +177,7 @@ internal fun PageFrame(title: String, hero: @Composable () -> Unit, primary: Pri
             }
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Button(primary.onClick, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = primary.enabled) { Text(primary.label) }
+            ChirpButton(primary.onClick, Modifier.fillMaxWidth().heightIn(min = 56.dp), kind = ButtonKind.Primary, enabled = primary.enabled) { Text(primary.label) }
             if (skip != null) TextButton(skip.onClick, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(skip.label) }
         }
     }

@@ -211,7 +211,7 @@ class SavedVoicesRenderTest {
             assertTrue("48 dp overflow target", options.width >= 48f && options.height >= 48f)
             val refresh = compose.onNodeWithText("Refresh saved voices").fetchSemanticsNode().boundsInRoot
             val destructive = compose.onNodeWithText("Forget all voices…").fetchSemanticsNode().boundsInRoot
-            assertTrue("destructive action comes last", destructive.top > refresh.bottom)
+            assertTrue("destructive action comes last (rows now touch, divided by a hairline)", destructive.top >= refresh.bottom)
             val bitmap = notesScreenshot(compose.onNode(isRoot() and hasAnyDescendant(hasText("Saved voices"))))
             val output = File(System.getProperty("chirp.screenshots")).apply { mkdirs() }
             val size = if (fontScale == 2f) "font-200-" else ""

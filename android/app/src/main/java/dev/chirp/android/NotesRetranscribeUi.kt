@@ -1,5 +1,6 @@
 package dev.chirp.android
 
+import dev.chirp.android.ui.ChirpButton
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -61,7 +62,7 @@ internal fun RetranscribeSheet(model: NotesModel) {
                     Text(stringResource(R.string.notes_retranscribe_rebuild_detail), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (!rebuild) Text(stringResource(R.string.notes_retranscribe_rebuild_needs_cleanup), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Switch(model.rebuildChoice, null, enabled = rebuild)
+                Switch(model.rebuildChoice, null, enabled = rebuild, colors = dev.chirp.android.ui.chirpSwitchColors())
             }
             if (health?.notesRetranscribe != true) Text(stringResource(R.string.notes_retranscribe_update_chirp))
             else Button(model::startRetranscribe, Modifier.fillMaxWidth(), colors = if (health.debugRetention)
@@ -69,7 +70,7 @@ internal fun RetranscribeSheet(model: NotesModel) {
             TextButton({ model.retranscribeSheet = false }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.notes_action_cancel)) }
         }
     }
-    if (model.rebuildReview != null) AlertDialog(onDismissRequest = { model.rebuildReview = null },
+    if (model.rebuildReview != null) AlertDialog(shape = dev.chirp.android.ui.ChirpTokens.dialog, containerColor = dev.chirp.android.ui.dialogContainer(), onDismissRequest = { model.rebuildReview = null },
         title = { Text(stringResource(R.string.notes_retranscribe_replace_title)) }, text = { Column(Modifier.verticalScroll(rememberScrollState())) {
             Text(stringResource(R.string.notes_retranscribe_replace_message))
             Text(requireNotNull(model.rebuildReview))
@@ -88,7 +89,7 @@ internal fun RetranscribeBanner(model: NotesModel) {
                     Text(progress.label.text(), style = MaterialTheme.typography.bodyMedium)
                     LinearProgressIndicator(progress = { if (progress.total == 0) 0f else progress.done.toFloat() / progress.total }, modifier = Modifier.fillMaxWidth())
                 }
-                FilledTonalButton({ RetranscribeGate.owner?.cancelRetranscribe() }) { Text(stringResource(R.string.notes_action_cancel)) }
+                ChirpButton({ RetranscribeGate.owner?.cancelRetranscribe() }, small = true) { Text(stringResource(R.string.notes_action_cancel)) }
             }
         }
     }

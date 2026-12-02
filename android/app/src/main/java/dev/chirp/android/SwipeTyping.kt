@@ -1,5 +1,6 @@
 package dev.chirp.android
 
+import dev.chirp.android.ui.ChirpButton
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -171,7 +172,7 @@ internal fun SwipeTypingSettings() {
             GestureLibrary.Status.NONE -> SettingsItem {
                 Text(stringResource(R.string.swipe_none), style = MaterialTheme.typography.bodyMedium)
                 LearnMore(stringResource(R.string.swipe_title), stringResource(R.string.swipe_learn_more, abi))
-                OutlinedButton({ picker.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth(), enabled = !busy) {
+                ChirpButton({ picker.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth(), enabled = !busy) {
                     Text(stringResource(if (busy) R.string.swipe_checking else R.string.swipe_add))
                 }
             }
@@ -180,12 +181,12 @@ internal fun SwipeTypingSettings() {
     staged?.let { (check, checksum) ->
         fun dismiss() { GestureLibrary.candidate(context).apply { setWritable(true); delete() }; staged = null }
         when (check) {
-            GestureLibrary.Check.NOT_LIBRARY, GestureLibrary.Check.WRONG_ABI -> AlertDialog(onDismissRequest = ::dismiss,
+            GestureLibrary.Check.NOT_LIBRARY, GestureLibrary.Check.WRONG_ABI -> AlertDialog(shape = dev.chirp.android.ui.ChirpTokens.dialog, containerColor = dev.chirp.android.ui.dialogContainer(), onDismissRequest = ::dismiss,
                 title = { Text(stringResource(if (check == GestureLibrary.Check.WRONG_ABI) R.string.swipe_wrong_abi else R.string.swipe_not_library)) },
                 text = { Text(if (check == GestureLibrary.Check.WRONG_ABI) stringResource(R.string.swipe_wrong_abi_body, abi)
                     else stringResource(R.string.swipe_not_library_body)) },
                 confirmButton = { TextButton(::dismiss) { Text(stringResource(R.string.settings_ok)) } })
-            else -> AlertDialog(onDismissRequest = ::dismiss,
+            else -> AlertDialog(shape = dev.chirp.android.ui.ChirpTokens.dialog, containerColor = dev.chirp.android.ui.dialogContainer(), onDismissRequest = ::dismiss,
                 title = { Text(stringResource(if (check == GestureLibrary.Check.KNOWN) R.string.swipe_known else R.string.swipe_unknown)) },
                 text = { Text(if (check == GestureLibrary.Check.KNOWN) stringResource(R.string.swipe_known_body, abi)
                     else stringResource(R.string.swipe_unknown_body, checksum.take(12), abi)) },
@@ -195,7 +196,7 @@ internal fun SwipeTypingSettings() {
                 dismissButton = { TextButton(::dismiss) { Text(stringResource(R.string.settings_cancel)) } })
         }
     }
-    if (confirmRemove) AlertDialog(onDismissRequest = { confirmRemove = false },
+    if (confirmRemove) AlertDialog(shape = dev.chirp.android.ui.ChirpTokens.dialog, containerColor = dev.chirp.android.ui.dialogContainer(), onDismissRequest = { confirmRemove = false },
         title = { Text(stringResource(R.string.swipe_remove_confirm)) },
         text = { Text(stringResource(R.string.swipe_remove_confirm_body)) },
         confirmButton = { TextButton({ GestureLibrary.remove(context); confirmRemove = false; restart() }) { Text(stringResource(R.string.swipe_remove_restart)) } },
