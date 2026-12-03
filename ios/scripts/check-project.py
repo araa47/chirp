@@ -70,6 +70,7 @@ assert members('ChirpWidgets') == {'Widgets/ChirpWidgets.swift','Widgets/NotesAc
                                   'Intents/SessionIntents.swift','Intents/ChirpActivityAttributes.swift','Intents/NotesIntents.swift',
                                   'Intents/NotesActivityAttributes.swift','Shared/Sources/ChirpIOSCore/Pond.swift'}
 assert members('ChirpKeyboard') == {'Keyboard/ChirpKeyboardViewController.swift','Keyboard/KeyboardBridgeClient.swift',
+                                   'Keyboard/InKeyboardCapture.swift', 'Keyboard/KeyboardDictationServices.swift',
                                    'Keyboard/UI/KeyboardPalette.swift',
                                    'Keyboard/UI/KeyboardPreview.swift','Keyboard/UI/KeyboardRippleView.swift',
                                    'Keyboard/UI/KeyboardTopRow.swift'}
@@ -92,7 +93,7 @@ for prefix in ('App','Keyboard','Widgets'):
         assert ext['NSExtensionPointIdentifier'] == 'com.apple.keyboard-service'
         assert ext['NSExtensionPrincipalClass'] == '$(PRODUCT_MODULE_NAME).ChirpKeyboardViewController'
         assert ext['NSExtensionAttributes']['RequestsOpenAccess'] is True
-        assert 'NSMicrophoneUsageDescription' not in info and 'UIBackgroundModes' not in info
+        assert info['NSMicrophoneUsageDescription'] and 'UIBackgroundModes' not in info
     if prefix == 'Widgets':
         assert info['NSExtension']['NSExtensionPointIdentifier'] == 'com.apple.widgetkit-extension'
 

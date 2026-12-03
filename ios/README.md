@@ -268,12 +268,27 @@ says Microphone off, Ready, Connecting…, Listening…, Polishing… or Finishe
 with a timer while you speak. While a session is armed a small capsule above
 the tab bar shows **Mic on · 4:12 left** and **End**, on every tab.
 
-Honest microphone behavior: during an armed session the app keeps its capture
-engine running so it is ready when a keyboard command arrives. Idle audio is
-discarded immediately and **no audio leaves the device between utterances** —
-but iOS shows the microphone indicator throughout the armed session. That is
-expected; only **End session** turns the microphone off. Every surface (app,
-keyboard, Live Activity) exposes End session.
+On **iOS 26 and later**, the keyboard can dictate with Chirp closed: tap its mic,
+allow microphone access, speak, then tap Stop. An inline, invisible `WKWebView`
+captures 16 kHz mono audio; native code sends it through the same authenticated
+`/v1/stream` connection to the Mac already paired in Chirp (including Tailscale).
+The page loads no remote resources and receives no credentials. No hosted speech
+service or new server configuration is introduced.
+
+**Stop releases the microphone before waiting for transcription.** Cancel, hiding
+the keyboard, changing fields, loss of Full Access, capture failure and socket
+failure also release it. The page has a heartbeat watchdog and generation checks
+so a delayed permission response cannot restart a stopped recording. iOS controls
+the orange indicator; Control Center may retain a recent-use entry after capture ends.
+
+On older iOS versions, or if WebKit cannot start, use the existing app round trip.
+An app fallback session initially keeps the mic ready, discarding idle audio;
+Stop now removes its audio tap, stops AVAudioEngine and deactivates AVAudioSession.
+Its result remains available, but starting another fallback dictation requires
+Chirp in the foreground. No keep-microphone-warm mode after Stop is offered.
+
+This WebKit path is **experimental**: Apple could block it in a future iOS update
+or reject it in App Review. See the [device acceptance plan](#in-keyboard-microphone-device-acceptance).
 
 Session length (Settings → Microphone session): **5 minutes (default), 15
 minutes, 1 hour,
@@ -985,15 +1000,15 @@ ios/
   keyboard for the screen's other fields too.
 - **Personal install only.** No App Store readiness; the keyboard's URL-open
   handoff is a known App Store review risk.
-- **The keyboard has no microphone, ever** (Apple sandbox). A session must be
-  armed in the app. `extensionContext.open` always fails for keyboards, so the
+- **Native microphone APIs remain unavailable to keyboard extensions.** iOS 26 uses
+  the experimental WebKit path above; older systems and failures use the app. `extensionContext.open` always fails for keyboards, so the
   keyboard opens `chirp://session/start` through the UIApplication in its
   responder chain (works on iPadOS 26.7.1); if iOS ever refuses it, the keyboard
   says so and Chirp must be opened by hand.
 - **No automatic return** to your editor and no guaranteed cold/background
   microphone start from companion controls.
 - **"Never" session length is not forever**: iOS may suspend or terminate the
-  app; the microphone indicator stays on for the whole armed session by design.
+  app. Stop releases capture even if the logical session remains available for results.
 - **Free provisioning expires every 7 days** and App Group availability on
   free accounts is not guaranteed — verify the actual profile.
 - Editor-context quirks (short/truncated/asynchronous context windows) can stop
@@ -1021,3 +1036,42 @@ voices” and hides Remember voice. Different servers have separate libraries.
 `ios/scripts/e2e-all.sh --only speakers` includes the naming and saved-voice UI
 checks plus a live two-note name → recognise test against its throwaway server.
 The longer `say` fixture gives each synthetic person enough speech to enrol.
+
+
+### In-keyboard microphone device acceptance
+
+Build `ChirpIOS` with Xcode 26 or later and your normal personal signing settings.
+Use a physical iPhone and iPad running iOS/iPadOS 26; simulator tests cannot prove
+WebKit microphone permission, extension memory limits, or the system indicator.
+
+1. Pair the existing Mac in Chirp. Enable Chirp Keyboard and Allow Full Access.
+   Keep your existing local Mac/Tailscale endpoint; this change adds no remote default.
+2. Force-quit Chirp. Open a normal text field in Notes or Messages, select Chirp,
+   tap the mic, grant the system microphone prompt, and dictate synthetic words.
+   Confirm you remain in the host app and text appears there.
+3. Tap Stop while the Mac is still processing. Confirm active microphone use ends
+   immediately, before the final arrives. Repeat several start/stop cycles with Chirp closed.
+4. Repeat over the existing Tailscale connection. Disconnect the Mac mid-recording:
+   capture must stop, with only already-received text retained. Reconnect and retry.
+5. Cancel, switch keyboards, hide the keyboard, switch fields, revoke Full Access,
+   lock the device, and interrupt with a call. Confirm capture releases and late
+   results never alter a different field. During the permission prompt, cancel or
+   dismiss the keyboard; a later grant must not restart capture.
+6. Dictate longer than two minutes, then Stop; check ordered segment insertion,
+   raw/undo, pause-to-stop, privacy/history and learned corrections. Audio stays on
+   the paired Mac path; existing text-cleanup destination consent still applies.
+7. Deny microphone permission or test an older iOS device. Confirm the app fallback
+   remains usable, Stop releases its mic, and the next fallback start opens Chirp.
+8. If an app-owned session was already armed, confirm the keyboard retires it before
+   opening WebKit capture. Also check physical-device memory pressure and WebKit termination.
+
+Automated coverage: `node ios/scripts/test-keyboard-capture.mjs` executes the actual
+inline page with mocked media tracks, including late grants and watchdog teardown.
+`KeyboardDictationStreamTests` exercises ordered PCM, stop-before-ready, cancellation,
+connection failure and rolling segments using the real `StreamSession` with fake sockets.
+App lifecycle tests cover native Stop/rearm. Simulator live tests continue using the
+app's injected audio path, so their success is not proof of physical WebKit capture.
+
+References: [KeyboardKit report, 20 November 2026](https://keyboardkit.com/blog/2026/11/20/raycast-has-solved-keyboard-dictation-without-main-app-round-trip)
+and [Yapper's MIT capture implementation](https://github.com/justingluska/yapper/blob/main/YapperKeyboard/InKeyboardCapture.swift).
+The adapted capture source retains Yapper's license in `Keyboard/InKeyboardCapture-LICENSE.txt`.

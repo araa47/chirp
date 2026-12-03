@@ -24,6 +24,8 @@
 	<string>$(CHIRP_APP_GROUP)</string>
 	<key>ChirpKeychainAccessGroup</key>
 	<string>$(CHIRP_KEYCHAIN_ACCESS_GROUP)</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Dictate from Chirp Keyboard to your paired Mac. Stop turns the microphone off.</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionAttributes</key>

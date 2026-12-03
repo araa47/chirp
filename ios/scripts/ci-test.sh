@@ -5,6 +5,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 ./scripts/check-sources.sh
+node scripts/test-keyboard-capture.mjs
 ./Shared/scripts/test.sh
 swift test --package-path Keyboard/Policy
 # An explicit owned simulator can be supplied for shared-host runs; otherwise use the newest available iPhone.

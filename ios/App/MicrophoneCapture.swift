@@ -90,11 +90,11 @@ final class MicrophoneCapture: SessionAudio {
     }
     func cut(to stream: StreamSession) { sink.cut(to: stream) }
     func ready() { sink.ready() }
-    func finish() { sink.finish() }
-    func discard() { sink.discard() }
-    func disarm() {
+    func finish() { sink.finish(); releaseMicrophone() }
+    func discard() { sink.discard(); releaseMicrophone() }
+    func disarm() { sink.discard(); releaseMicrophone() }
+    private func releaseMicrophone() {
         if let observer { NotificationCenter.default.removeObserver(observer); self.observer = nil }
-        sink.discard()
         if tapped { engine.inputNode.removeTap(onBus: 0); tapped = false }
         engine.stop()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
