@@ -210,9 +210,7 @@ def score(manifest: dict, rows: list[dict], baseline: str | None) -> dict:
             "empty_on_speech": sorted(
                 c for c in speech if not chirp_normalize(hyp[(cfg, mode, c)])
             ),
-            "nonempty_negatives": sorted(
-                c for c in negatives if chirp_normalize(hyp[(cfg, mode, c)])
-            ),
+            "nonempty_negatives": sorted(c for c in negatives if hyp[(cfg, mode, c)].strip()),
             "missing_clips": sorted(set(manifest) - {k[2] for k in hyp if k[:2] == (cfg, mode)}),
             "nondeterministic_clips": sorted(
                 k[2] for k, v in nvariants.items() if k[:2] == (cfg, mode) and v > 1
