@@ -110,3 +110,24 @@ per-clip warm medians, with real-time factor equal to decode time divided by cli
 The loopback scorer uses the same per-clip convention. With three short clips and one long clip,
 the JSONL is also suitable for reporting p50 and p95 directly over the nine short and three long
 stop observations. State which convention you use.
+
+## December 2026 results
+
+Mainframe was an Apple M5 Pro with 64 GiB of unified memory. The Contabo KVM exposed four AMD EPYC vCPUs, AVX2, 7.8 GiB of memory and no GPU. The remote benchmark used two vCPUs and a 3,000 MiB memory limit alongside the live service. Both hosts decoded the same 214 public or stock-voice clips. Accuracy uses pooled normalized word edits. The [aggregate results](results-2026-12.json) include model revisions, runtime versions, word counts, memory peaks and cold-start observations for each configuration.
+
+| Warm engine | Short WER | Long WER | Short batch p50 | Long batch p50 | Client short stop to final |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| M5 Pro · Parakeet v2 MLX fp16 | 2.10% | 3.52% | 35 ms | 290 ms | 138 ms |
+| M5 Pro · Granite TurboCTC Q8 + Silero 100 ms | 1.97% | 3.03% | 37 ms | 239 ms | 76 ms |
+| Contabo · Parakeet v2 ONNX int8 | 2.35% | 4.85% | 922 ms | 8,236 ms | 1,571 ms |
+| Contabo · Granite TurboCTC Q8 + Silero 100 ms | 2.00% | 3.03% | 1,465 ms | 10,904 ms | 5,776 ms |
+
+Short and long WER cover 201 and seven clips respectively. The other six are edge and negative controls. Within each machine, the batch p50 uses three warm repeats per timing clip (27 short on Mac, 32 short on the VM, seven long on both). The client column compares the same three short recordings streamed in 50 ms frames, three times each, on warm WebSockets. Mac measurements used loopback. Contabo measurements include the SSH tunnel from the Mac to a disposable Chirp service. Correction was disabled. The long 30.04 s clip took 325 ms after release on Mac Parakeet and 6,226 ms on remote Parakeet. Connection setup and app text insertion were outside these clocks.
+
+**Use Mac-local Parakeet for everyday dictation.** Its first visible preview took 174 ms, versus 777 ms with gated Granite. Granite lowered final wait by 62 ms and made four fewer normalized word errors out of 2,899 short reference words (paired 95% interval for the difference in WER, −0.54 to +0.25 percentage points). On the 48 synthetic dictation clips alone, Parakeet made four edits and Granite made six. Parakeet capitalized and punctuated all 48, while raw Granite output was lowercase without terminal punctuation. In separate one-word tests Granite returned eight blanks in 30 attempts, compared with one for Parakeet. Granite supplies text-only previews and finals. Live Notes uses its untimed speaker fallback.
+
+**Experimental Mac option.** For 2–10 s English dictation where the final words matter more than early previews or formatting, see the [Granite installation and rollback instructions](../../../server/README.md#granite-turboctc-on-apple-silicon). Select it with `--engine granite`. Return to the usual command or pass `--engine mlx` to roll back. Existing defaults are preserved.
+
+**Contabo.** Gated Granite was the sole complete CPU profile observed to meet both Mac baseline WERs and suppress both negative controls. The incumbent ONNX int8 was faster in batch and missed the Mac accuracy target. Prefer Mac-local routing when available. Linux Granite was tested using a research adapter. No production Linux engine change is proposed.
+
+The Mac sweep covered 20 configurations. Seven CPU configurations supplied full-corpus accuracy; Canary's third timing pass was interrupted. Distil-Whisper CT2 produced a partial 71-clip sample, excluded from ranking. Cold starts used fresh processes with the OS file cache as observed. Granite’s research harness load excludes the production CLI’s checksum read. A 1,218-test server suite and disposable native smoke covered the optional engine. No private recordings, transcripts from live traffic, model weights or audio files are part of these results.
