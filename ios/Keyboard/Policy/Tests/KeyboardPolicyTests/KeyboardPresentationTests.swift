@@ -347,10 +347,16 @@ private func inputs(_ phase: KeyboardPhase? = .armed, access: Bool = true, lease
         #expect(screen(nil).phaseText == "No session")
     }
 
+    @Test func releasedFallbackMicrophoneOffersAppWhileFinalControlsRemain() {
+        #expect(screen(.finished) { $0.needsAppToStart = true }.primary.kind == .openChirp)
+        #expect(screen(.armed) { $0.needsAppToStart = true }.primary.kind == .openChirp)
+        #expect(screen(.listening) { $0.needsAppToStart = true }.primary.kind == .stop)
+    }
+
     @Test func theFixLivesBehindTheInfoButton() {
         let failed = screen(.failed) { $0.errorCode = .unreachable }
         #expect(failed.detail == KeyboardError.unreachable.guidance && failed.phaseText.count < failed.detail!.count)
-        #expect(screen(.armed).detail == "Microphone stays active in Chirp. Idle audio is discarded. End session turns it off.")
+        #expect(screen(.armed).detail == "Stop turns the microphone off. A fallback session keeps it ready until Stop or End; idle audio is discarded.")
     }
 
     @Test func everyErrorHasAShortCause() {

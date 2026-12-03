@@ -6,6 +6,7 @@ public enum KeyboardPhase: String, Sendable, CaseIterable { case idle, armed, co
 /// Everything the screen depends on, mirrored from bridge state and the adapter's local flags.
 public struct KeyboardInputs: Equatable, Sendable {
     public var hasFullAccess = false
+    public var needsAppToStart = false
     public var phase: KeyboardPhase?
     public var leaseUntil: Date?
     public var sessionExpiresAt: Date?
@@ -244,6 +245,7 @@ public enum KeyboardPresenter {
             return PrimaryAction(kind: .polishing, style: .moon, title: "Polishing…", accessibilityLabel: "Polishing",
                                  rowTitle: nil, symbol: "sparkles", hint: "Chirp is cleaning up the text.", isEnabled: false)
         case .armed, .finished:
+            if i.needsAppToStart { return open }
             let title = i.startPending ? "Starting…" : "Start dictation"
             return PrimaryAction(kind: .start, style: .koi, title: title, accessibilityLabel: title, rowTitle: nil, symbol: "mic.fill",
                                  hint: "Starts dictating at the cursor.", isEnabled: !i.startPending)
@@ -270,7 +272,7 @@ public enum KeyboardPresenter {
             return Line(label: "No session", glyph: .idle,
                         detail: "Tap the button to open Chirp and tap Start keyboard session, then come back here with the app switcher.")
         }
-        let idle = "Microphone stays active in Chirp. Idle audio is discarded. End session turns it off."
+        let idle = "Stop turns the microphone off. A fallback session keeps it ready until Stop or End; idle audio is discarded."
         let error = i.errorCode
         switch phase {
         case .connecting: return Line(label: "Connecting…", glyph: .ripple, detail: "Tap Stop when you are done.")

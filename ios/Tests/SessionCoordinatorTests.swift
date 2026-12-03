@@ -135,9 +135,25 @@ struct SessionCoordinatorTests {
         try await eventually { f.model.phase == .finished }
         #expect(f.values.copied.isEmpty)
         #expect(try f.stores.history.entries().isEmpty)
-        #expect(f.audio.armed)
+        #expect(!f.audio.armed)
         f.model.copy()
         #expect(f.values.copied == ["Raw words."])
+    }
+
+    @Test func stopReleasesMicBeforeServerAndForegroundStartRearms() async throws {
+        let f = try await fixture(); defer { f.clean() }
+        try await f.model.begin(); try await ready(f)
+        f.model.stopDictation()
+        #expect(!f.audio.armed && f.model.microphoneReleased)
+        f.transport.push(#"{"type":"final","text":"Done."}"#)
+        try await eventually { f.model.phase == .finished }
+        #expect(try keyboardView(f).state()?.microphoneReleased == true)
+        f.values.active = false
+        await #expect(throws: SessionFailure.expired) { try await f.model.begin(source: .keyboard) }
+        #expect(!f.audio.armed)
+        f.values.active = true
+        try await f.model.begin()
+        #expect(f.audio.armed && !f.model.microphoneReleased)
     }
 
     @Test func stopBeforeReadyAndRepeatedStopIntentsResolveTogether() async throws {

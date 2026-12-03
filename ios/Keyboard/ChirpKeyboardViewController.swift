@@ -10,7 +10,7 @@ private final class ClickInputView: UIInputView, UIInputViewAudioFeedback {
 }
 
 /// Keyboard extension entry class: a full typing keyboard (KeyboardKit's system-style keys, see `KeyboardTyping`)
-/// under Chirp's one top row. Capture and network remain in the app. All Chirp screen decisions live in `KeyboardPresenter`
+/// under Chirp's one top row. iOS 26 can capture through local WebKit and stream to the paired Mac. All Chirp screen decisions live in `KeyboardPresenter`
 /// (KeyboardPolicy package); this class only gathers inputs and applies the result.
 @MainActor
 final class ChirpKeyboardViewController: KeyboardInputViewController {
@@ -21,6 +21,22 @@ final class ChirpKeyboardViewController: KeyboardInputViewController {
     private var autocomplete: ChirpAutocompleteService?
     private var style: UIButton { overlay.style }
     private var bridge: KeyboardBridgeClient?
+    private var directServices: KeyboardDictationServices?
+    private var direct: KeyboardDictationStream?
+    private var capture: InKeyboardCapture?
+    private var preparation: Task<Void, Never>?
+    private var directDisabled = false
+    private var directGeneration = UUID()
+    private var directHistoryID: UUID?
+    private var directAvailable: Bool {
+        #if targetEnvironment(simulator)
+        // Simulator live tests inject audio in the app; physical WebKit capture is a device gate.
+        return false
+        #else
+        if #available(iOS 26, *) { return hasFullAccess && !directDisabled && directServices != nil }
+        return false
+        #endif
+    }
     private var bridgeState: BridgeState?
     private var policy = OwnedInsertion()
     private var timer: Timer?
@@ -115,6 +131,8 @@ final class ChirpKeyboardViewController: KeyboardInputViewController {
         cancelOwnedActiveUtterance()
         bridge = nil; bridgeState = nil
         visible = true
+        directDisabled = false
+        directServices = hasFullAccess ? try? KeyboardDictationServices() : nil
         invalidateOwnership()
         if hasFullAccess {
             do {
@@ -140,6 +158,7 @@ final class ChirpKeyboardViewController: KeyboardInputViewController {
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         finishWatch()
+        cancelDirect()
         cancelOwnedActiveUtterance()
         setInfo(open: false)
         visible = false
@@ -221,6 +240,8 @@ final class ChirpKeyboardViewController: KeyboardInputViewController {
     }
 
     private func invalidateOwnership() {
+        // A cursor/field change or host edit also ends keyboard-owned capture.
+        if direct?.active == true || preparation != nil { cancelDirect() }
         policy.invalidate(); rawUntil = nil; rawRequested = false; startPending = false; pendingUntil = nil; kept = false
     }
 
@@ -236,6 +257,9 @@ final class ChirpKeyboardViewController: KeyboardInputViewController {
     private func reconcile() {
         guard visible else { return }
         observeWatch()
+        if !hasFullAccess { cancelDirect() }
+        if let direct, hasFullAccess { bridgeState = direct.state; render(); return }
+        if preparation != nil { render(); return }
         guard hasFullAccess else {
             invalidateOwnership(); bridge = nil; bridgeState = nil; render(); return
         }
@@ -248,7 +272,15 @@ final class ChirpKeyboardViewController: KeyboardInputViewController {
             if current?.generation != bridgeState?.generation { invalidateOwnership() }
             bridgeState = current
             guard let current, current.leaseUntil > Date() else {
-                invalidateOwnership(); render(); return
+                if directAvailable {
+                    fallback = nil
+                    if bridgeState?.generation != directGeneration { invalidateOwnership() }
+                    let prefs = try directServices?.preferences.load() ?? IOSPreferences()
+                    bridgeState = BridgeState(generation: directGeneration, phase: .armed, leaseUntil: .distantFuture,
+                                              privacyMode: prefs.privacyMode, styleID: prefs.styleID, availableStyleIDs: [],
+                                              spokenCommands: prefs.spokenCommands, autoEnter: prefs.autoEnter)
+                } else { invalidateOwnership() }
+                render(); return
             }
             fallback = nil
             if startPending && Date() >= (pendingUntil ?? .distantPast) { invalidateOwnership() }
@@ -282,7 +314,10 @@ final class ChirpKeyboardViewController: KeyboardInputViewController {
                               kind: kind, text: result.text, sequence: result.sequence,
                               createdAt: result.createdAt, expiresAt: result.expiresAt, segment: result.segment ?? 0)
         guard let plan = policy.plan(event, context: context(), now: Date(), leaseUntil: leaseUntil,
-                                     rawRequested: rawRequested, commands: bridgeState?.spokenCommands == true) else { return }
+                                     rawRequested: rawRequested, commands: bridgeState?.spokenCommands == true) else {
+            if policy.requiresRecovery, direct?.active == true { cancelDirect(); render() }
+            return
+        }
         startPending = false
         guard execute(plan), policy.didApply(plan, observed: context(), now: Date()) else {
             invalidateOwnership(); return
@@ -359,6 +394,82 @@ final class ChirpKeyboardViewController: KeyboardInputViewController {
         render()
     }
 
+    private func cancelDirect() {
+        preparation?.cancel(); preparation = nil
+        direct?.cancel(); direct = nil
+        capture?.detach(); capture = nil
+        directHistoryID = nil
+    }
+
+    private func beginDirect() {
+        guard let services = directServices else { openTapped(); return }
+        finishWatch(); cancelDirect()
+        let utterance = UUID(), generation = UUID()
+        guard policy.begin(generation: generation, utteranceID: utterance, context: context(), now: Date()) else { return }
+        rawUntil = nil; rawRequested = false; startPending = true; tick()
+        let oldState = try? bridge?.state()
+        bridgeState = BridgeState(generation: generation, phase: .connecting, utteranceID: utterance, leaseUntil: .distantFuture)
+        render()
+        preparation = Task { [weak self] in
+            guard let self else { return }
+            do {
+                // Retire an older app-owned warm session before taking the mic. Never overlap two owners.
+                if let oldState, oldState.leaseUntil > Date(), oldState.microphoneReleased != true {
+                    try self.bridge?.send(.end, state: oldState)
+                    // A force-quit app cannot acknowledge End; its eight-second lease expiring
+                    // is also enough to proceed without an unnecessary foreground round trip.
+                    for _ in 0..<90 {
+                        try Task.checkCancellation()
+                        if try self.bridge?.state() == nil { break }
+                        try await Task.sleep(for: .milliseconds(100))
+                    }
+                    guard try self.bridge?.state() == nil else { throw CoreError.unavailable }
+                }
+                let stream = try await services.make(generation: generation, utterance: utterance)
+                try Task.checkCancellation()
+                guard self.visible, self.hasFullAccess else { return }
+                self.preparation = nil; self.direct = stream
+                let mic = InKeyboardCapture(); self.capture = mic
+                stream.startCapture = { [weak self, weak mic, weak stream] in
+                    guard let self, self.visible, self.hasFullAccess else { stream?.cancel(); return }
+                    mic?.attach(to: self.view); mic?.start()
+                }
+                stream.releaseCapture = { [weak mic] in mic?.detach() }
+                mic.onStarted = { [weak stream] in stream?.startedCapture() }
+                mic.onSamples = { [weak stream] in stream?.samples($0) }
+                mic.onFailed = { [weak self, weak stream] _ in
+                    guard let self, let stream else { return }
+                    if stream.state.phase == .connecting { self.directFailed() }
+                    else { stream.fail() }
+                }
+                stream.onChange = { [weak self, weak stream] in
+                    guard let self, let stream else { return }
+                    self.bridgeState = stream.state; self.startPending = false; self.render()
+                }
+                stream.onResult = { [weak self, weak stream] result in
+                    guard let self, let stream, self.visible, self.hasFullAccess else { return }
+                    self.bridgeState = stream.state
+                    if result.kind == .final, result.segment == stream.lastSegmentIndex, stream.state.phase == .finished, !stream.state.privacyMode,
+                       (try? services.preferences.load().privacyMode) == false {
+                        self.directHistoryID = try? services.history.record(text: stream.transcript, raw: stream.rawTranscript,
+                                                                           corrected: stream.transcript != stream.rawTranscript)?.id
+                    }
+                    self.apply(result, leaseUntil: .distantFuture); self.render()
+                }
+                stream.open()
+            } catch is CancellationError { return }
+            catch { if !Task.isCancelled { self.directFailed() } }
+        }
+    }
+
+    private func directFailed() {
+        cancelDirect(); directDisabled = true
+        invalidateOwnership(); startPending = false
+        fallback = "In-keyboard capture unavailable. Open Chirp to start dictation, then return here."
+        bridgeState = nil; render()
+        openTapped()
+    }
+
     // MARK: Actions
 
     /// Light feedback on start/stop. Keyboards without Full Access may not use haptics, so skip them.
@@ -391,6 +502,10 @@ final class ChirpKeyboardViewController: KeyboardInputViewController {
     @objc private func primaryTapped() {
         guard hasFullAccess else { render(); return }
         reconcile()
+        if preparation != nil { cancelDirect(); invalidateOwnership(); reconcile(); return }
+        if let direct, direct.active { tick(); direct.stop(); return }
+        if directAvailable, bridgeState?.phase != .connecting, bridgeState?.phase != .listening,
+           bridgeState?.phase != .correcting { beginDirect(); return }
         guard let bridgeState, bridgeState.leaseUntil > Date() else { openTapped(); return }
         switch bridgeState.phase {
         case .connecting, .listening:
@@ -398,6 +513,7 @@ final class ChirpKeyboardViewController: KeyboardInputViewController {
         case .correcting:
             break
         case .armed, .finished:
+            if bridgeState.microphoneReleased == true { openTapped(); return }
             guard !startPending else { return }
             // A new dictation ends the last one's window: what the user fixed so far is learned.
             finishWatch()
@@ -416,12 +532,14 @@ final class ChirpKeyboardViewController: KeyboardInputViewController {
     @objc private func cancelTapped() {
         if policy.canUndo(now: Date()) { undo(); return }
         guard !policy.isFinal else { return }
+        let wasDirect = direct != nil || preparation != nil
+        cancelDirect()
         let utterance = policy.utteranceID ?? bridgeState?.utteranceID
         if let plan = policy.cancel(context: context()) {
             if execute(plan) { policy = OwnedInsertion() } else { invalidateOwnership() }
         }
         rawUntil = nil; rawRequested = false; startPending = false; pendingUntil = nil
-        send(.cancel, utteranceID: utterance)
+        if wasDirect { reconcile() } else { send(.cancel, utteranceID: utterance) }
     }
     /// Auto-Enter: after the last segment's final, wait for the host to settle, then type Return only if the editor
     /// still shows exactly what we left (a cursor move or edit cancels it).
@@ -456,10 +574,22 @@ final class ChirpKeyboardViewController: KeyboardInputViewController {
     @objc private func rawTapped() {
         guard let rawUntil, Date() < rawUntil, policy.isFinal, !rawRequested else { return }
         rawRequested = true
+        if let direct {
+            direct.useRaw()
+            if let id = directHistoryID { _ = try? directServices?.history.useRaw(id: id) }
+            return
+        }
         send(.useRaw, utteranceID: policy.utteranceID)
     }
-    @objc private func endTapped() { setInfo(open: false); send(.end); invalidateOwnership() }
+    @objc private func endTapped() {
+        setInfo(open: false)
+        let local = direct != nil || preparation != nil || bridgeState?.generation == directGeneration
+        cancelDirect()
+        if !local { send(.end) }
+        invalidateOwnership(); reconcile()
+    }
     @objc private func openTapped() {
+        cancelDirect()
         fallback = "Open Chirp manually if iOS refuses. Return here using Back to app or the app switcher."
         render()
         guard let url = URL(string: "chirp://session/start") else { return }
@@ -506,6 +636,7 @@ final class ChirpKeyboardViewController: KeyboardInputViewController {
             i.phase = KeyboardPhase(rawValue: bridgeState.phase.rawValue)
             i.leaseUntil = bridgeState.leaseUntil; i.sessionExpiresAt = bridgeState.sessionExpiresAt
             i.styleID = bridgeState.styleID; i.availableStyleIDs = bridgeState.availableStyleIDs
+            i.needsAppToStart = bridgeState.microphoneReleased == true && !directAvailable
             i.debugRetention = bridgeState.debugRetention; i.privacyMode = bridgeState.privacyMode
             i.errorCode = bridgeState.errorCode.flatMap { KeyboardError(rawValue: $0.rawValue) }
         }
@@ -533,7 +664,9 @@ final class ChirpKeyboardViewController: KeyboardInputViewController {
         #if DEBUG && targetEnvironment(simulator)
         if KeyboardPreview.preset != nil { setInfo(open: KeyboardPreview.opensInfo) }
         #endif
-        overlay.detail.text = screen.detail
+        overlay.detail.text = directAvailable || direct != nil
+            ? "Dictate here to your paired Mac. Stop turns the microphone off. If capture is unavailable, open Chirp to start a session."
+            : screen.detail
         overlay.remaining.text = screen.remaining
         overlay.remaining.isHidden = screen.remaining == nil
         // ⋯ is only in the idle and not-ready rows; dictating or finishing closes its panel.

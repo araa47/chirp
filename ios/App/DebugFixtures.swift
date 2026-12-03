@@ -123,8 +123,8 @@ final class SyntheticAudio: SessionAudio {
     }
     func cut(to stream: StreamSession) { self.stream = stream }
     func ready() { stream?.sendAudio(Data(count: 1600)) }
-    func finish() { finishCount += 1; stream?.sendAudio(Data(count: 640)) }
-    func discard() { stream = nil }
+    func finish() { armed = false; finishCount += 1; stream?.sendAudio(Data(count: 640)) }
+    func discard() { armed = false; stream = nil }
     func disarm() { armed = false; stream = nil }
 }
 
@@ -221,10 +221,13 @@ final class SimulatorFileAudio: SessionAudio {
     }
     func cut(to stream: StreamSession) { sink.cut(to: stream) }
     func ready() { sink.ready() }
-    func finish() { feeder?.cancel(); feeder = nil; sink.finish() }
-    func discard() { feeder?.cancel(); feeder = nil; sink.discard() }
+    func finish() { feeder?.cancel(); feeder = nil; sink.finish(); releasePlayback() }
+    func discard() { feeder?.cancel(); feeder = nil; sink.discard(); releasePlayback() }
     func disarm() {
-        discard(); player.stop(); keepAlive.stop()
+        discard()
+    }
+    private func releasePlayback() {
+        player.stop(); keepAlive.stop()
         if player.engine != nil { keepAlive.detach(player) }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }

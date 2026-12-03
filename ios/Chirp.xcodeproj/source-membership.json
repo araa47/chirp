@@ -41,7 +41,9 @@
   ],
   "ChirpKeyboard": [
     "Keyboard/ChirpKeyboardViewController.swift",
+    "Keyboard/InKeyboardCapture.swift",
     "Keyboard/KeyboardBridgeClient.swift",
+    "Keyboard/KeyboardDictationServices.swift",
     "Keyboard/UI/KeyboardPalette.swift",
     "Keyboard/UI/KeyboardPreview.swift",
     "Keyboard/UI/KeyboardRippleView.swift",

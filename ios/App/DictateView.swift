@@ -287,7 +287,7 @@ struct DictateView: View {
                             .buttonStyle(.pondTonal).disabled(!model.paired || model.working)
                             .accessibilityIdentifier("chirp.session.start")
                         LearnMore(title: "Keyboard session") {
-                            Text("A keyboard session keeps the microphone ready so Chirp Keyboard can dictate in other apps. Idle audio is discarded immediately; audio goes to your paired computer only while you dictate.")
+                            Text("On iOS 26, Chirp Keyboard can record directly. This fallback session keeps the microphone ready until Stop or End. Audio goes to your paired computer only while you dictate.")
                             Text("The session ends by itself after the length set in Settings, or when you tap End.")
                             OtherAppsGuide()
                         }

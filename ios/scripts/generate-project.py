@@ -107,6 +107,10 @@ for name, paths in memberships.items():
         assets = file('App/Assets.xcassets', 'folder.assetcatalog')
         if assets not in all_files: all_files.append(assets)
         resources.append(add(f'resource:AppAssets:{name}', isa='PBXBuildFile', fileRef=assets))
+    if name == 'ChirpKeyboard':
+        license = file('Keyboard/InKeyboardCapture-LICENSE.txt', 'text')
+        if license not in all_files: all_files.append(license)
+        resources.append(add('resource:CaptureLicense', isa='PBXBuildFile', fileRef=license))
     phases.append(add('resources:' + name, isa='PBXResourcesBuildPhase', buildActionMask=2147483647, files=resources, runOnlyForDeploymentPostprocessing=0))
     dependencies = []
     if name == 'ChirpIOS':

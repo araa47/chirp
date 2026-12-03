@@ -68,7 +68,7 @@ final class ChirpLiveServerUITests: XCTestCase {
     @MainActor func forgetPairing(_ app: XCUIApplication) {
         // The Form builds only visible rows: below the fold the button is not in the tree yet.
         let forget = app.buttons["chirp.pair.forget"]
-        guard forget.waitForExistence(timeout: 2) else { return }
+        guard app.buttons["chirp.connection.check"].waitForExistence(timeout: 2) else { return }
         for _ in 0..<4 where !(forget.exists && forget.isHittable) { app.swipeUp() }
         guard forget.exists else { XCTFail("Forget pairing is not reachable"); return }
         forget.tap()
@@ -82,12 +82,11 @@ final class ChirpLiveServerUITests: XCTestCase {
         app.openConnection()
         endSession(app)
         forgetPairing(app)
-        let banner = app.descendants(matching: .any).matching(identifier: "chirp.connection.banner").firstMatch
-        XCTAssertFalse(banner.waitForExistence(timeout: 2))
+        XCTAssertFalse(app.buttons["chirp.connection.check"].exists)
         XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: link)))
         let open = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]
         if open.waitForExistence(timeout: 5) { open.tap() }
-        XCTAssertTrue(banner.waitForExistence(timeout: 15), "Deep-link pairing failed")
+        XCTAssertTrue(app.buttons["chirp.connection.check"].waitForExistence(timeout: 15), "Deep-link pairing failed")
     }
 
     /// The first words survive: speech that starts the moment dictation does (buffered until the server is ready), and
@@ -241,7 +240,10 @@ final class ChirpLiveServerUITests: XCTestCase {
         screenshot("Keyboard partial in Messages", messages)
         primary.tap()
         XCTAssertTrue(waitFor(field, "value ENDSWITH 'design group.'"), String(describing: field.value))
-        let expectedStart = typed + "so, um, schedule"
+        XCTAssertTrue(waitFor(primary, "label == 'Open Chirp to start a session'", timeout: 20),
+                      "Stop must finish and offer a foreground fallback start")
+        // The live cleanup stand-in removes fillers before the final is inserted.
+        let expectedStart = typed + "so, schedule"
         XCTAssertTrue((field.value as? String ?? "").hasPrefix(expectedStart), "Mid-sentence casing: \(String(describing: field.value))")
         screenshot("Keyboard final in Messages", messages)
         // The final's row (Use raw, Undo) gives way to the idle row after a few seconds; ⋯ is there again then.
@@ -379,8 +381,8 @@ final class ChirpLiveServerUITests: XCTestCase {
                       "The second segment never reached Messages: \(String(describing: field.value))")
         screenshot("Long dictation, second segment live", messages)
         primary.tap()
-        // The final's row (Finished · Use raw · Undo) lasts a few seconds, then the mic is back.
-        XCTAssertTrue(waitFor(primary, "label == 'Start dictation'", timeout: 30))
+        // Stop released the fallback mic; its next start needs the app in front.
+        XCTAssertTrue(waitFor(primary, "label == 'Open Chirp to start a session'", timeout: 30))
         let value = field.value as? String ?? ""
         XCTAssertTrue(value.hasPrefix("Here is the plan"), value)
         XCTAssertTrue(value.contains("progress. Finally"), "Segments must join with exactly one space: \(value)")

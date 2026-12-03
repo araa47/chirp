@@ -266,6 +266,7 @@ struct SessionCapsule: ViewModifier {
     }
 
     private func label(at date: Date) -> String {
+        if model.microphoneReleased { return "Microphone off" }
         guard let end = model.expiresAt else { return "Mic on" }
         return "Mic on · \(DictateView.clock(end.timeIntervalSince(date))) left"
     }

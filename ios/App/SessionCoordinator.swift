@@ -31,12 +31,13 @@ struct AppServices {
     }
 }
 
-/// Single app-process owner, reused by App Intents. Neither extension captures or streams audio.
+/// App-process capture owner, reused by App Intents. iOS 26 keyboards can also own a WebKit capture.
 @MainActor
 final class SessionCoordinator: ObservableObject {
     static let shared = SessionCoordinator()
     @Published private(set) var phase: SessionPhase = .idle
     @Published private(set) var armed = false
+    @Published private(set) var microphoneReleased = false
     @Published private(set) var working = false
     @Published private(set) var text = ""
     @Published private(set) var raw = ""
@@ -311,7 +312,19 @@ final class SessionCoordinator: ObservableObject {
 
     func armSession() async throws {
         guard !otherCaptureActive() else { throw SessionFailure.notesRecording }
-        if armed { try reconcileOrThrow(); return }
+        if armed {
+            try reconcileOrThrow()
+            if microphoneReleased {
+                guard appActive() else { throw SessionFailure.expired }
+                let ticket = lifecycle
+                try audio.arm { [weak self] in Task { @MainActor in
+                    guard let self, self.lifecycle == ticket else { return }
+                    self.endSession(code: .interrupted)
+                } }
+                microphoneReleased = false
+            }
+            return
+        }
         guard !working else { throw SessionFailure.busy }
         guard let config, services != nil else { throw SessionFailure.setup }
         working = true
@@ -331,6 +344,7 @@ final class SessionCoordinator: ObservableObject {
                 self.endSession(code: .interrupted)
             } }
         } catch { await activityEnd(); throw SessionFailure.audio }
+        microphoneReleased = false
         armed = true; generation = UUID(); expiresAt = preferences.sessionDuration.seconds.map { now().addingTimeInterval($0) }
         setPhase(.armed)
         guard armed else { throw SessionFailure.storage }
@@ -388,7 +402,7 @@ final class SessionCoordinator: ObservableObject {
             return try await begin(source: source, id: id, autoStop: autoStop)
         }
         guard stream == nil, let config else { throw SessionFailure.setup }
-        clearUtterance()
+        clearUtterance(releaseMicrophone: false)
         lastError = nil
         utterance = id; companion = source == .companion ? id : nil; utteranceSource = source
         keepListening = preferences.continuousListening
@@ -540,6 +554,7 @@ final class SessionCoordinator: ObservableObject {
     func stopDictation() {
         guard let stream, !stopRequested else { return }
         stopRequested = true; timer?.stopped(now())
+        microphoneReleased = true
         audio.finish() // serialized against tap conversion; trailing PCM is queued before stream.stop.
         utteranceLimit?.cancel()
         if ready { Task { await stream.stop() } }
@@ -691,7 +706,7 @@ final class SessionCoordinator: ObservableObject {
     /// The live (last) segment finished; it completes once every earlier segment has landed.
     private func finishLive(_ result: FinalResult, id: UUID, kept: Bool = false) {
         guard finishing.isEmpty else {
-            liveFinal = (result, kept); audio.discard(); deadline?.cancel(); utteranceLimit?.cancel(); return
+            liveFinal = (result, kept); microphoneReleased = true; audio.discard(); deadline?.cancel(); utteranceLimit?.cancel(); return
         }
         complete(result, id: id, kept: kept)
     }
@@ -703,6 +718,7 @@ final class SessionCoordinator: ObservableObject {
             finishTiming(.empty); cancelDictation(); notice = SessionFailure.noResult.localizedDescription; return
         }
         finishTiming(kept ? .kept : .final, error: kept ? lastError : nil)
+        microphoneReleased = true
         audio.discard(); deadline?.cancel(); utteranceLimit?.cancel()
         let finishedStream = stream; stream = nil
         if let finishedStream { Task { await finishedStream.close() } }
@@ -746,10 +762,11 @@ final class SessionCoordinator: ObservableObject {
             } else { self.keepHeard(id: id ?? UUID(), code: .timeout, reason: SessionFailure.timeout.localizedDescription) }
         }
     }
-    private func clearUtterance(error: Error = SessionFailure.cancelled) {
+    private func clearUtterance(error: Error = SessionFailure.cancelled, releaseMicrophone: Bool = true) {
         eventTask?.cancel(); eventTask = nil; deadline?.cancel(); deadline = nil
         utteranceLimit?.cancel(); utteranceLimit = nil; rawExpiry?.cancel(); rawExpiry = nil
-        audio.discard(); stream = nil; utterance = nil; companion = nil; typedByKeyboard = nil; utteranceSource = nil
+        if releaseMicrophone { microphoneReleased = true; audio.discard() }
+        stream = nil; utterance = nil; companion = nil; typedByKeyboard = nil; utteranceSource = nil
         text = ""; raw = ""; words = []; canUseRaw = false; ready = false; stopRequested = false
         sequence = 0; lastServerSequence = -1; historyID = nil
         for segment in finishing { segment.cancel() }
@@ -836,7 +853,7 @@ final class SessionCoordinator: ObservableObject {
                 privacyMode: preferences.privacyMode, styleID: preferences.styleID,
                 availableStyleIDs: profiles.isEmpty ? ["default"] : profiles.map(\.id), errorCode: lastError,
                 spokenCommands: preferences.spokenCommands == true ? true : nil, autoEnter: preferences.autoEnter,
-                adoptable: adoptable ? true : nil))
+                adoptable: adoptable ? true : nil, microphoneReleased: microphoneReleased))
             signal.post()
         } catch { endSession(code: .storage) }
     }
