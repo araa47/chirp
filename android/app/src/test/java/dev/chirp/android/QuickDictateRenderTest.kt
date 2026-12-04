@@ -13,8 +13,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -75,6 +77,27 @@ class QuickDictateRenderTest {
     }
     @Test fun `cover light and dark entry surfaces`() = render("cover")
     @Test @Config(qualifiers = "w720dp-h840dp-mdpi") fun `inner light and dark entry surfaces`() = render("inner")
+    @Test fun `a capture frame changes the waveform before the server sends words`() {
+        android.provider.Settings.Global.putFloat(app.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        val rig = QuickRig(app)
+        compose.setContent { ChirpTheme { QuickDictateScreen(rig.model) } }
+        fun frame(): Bitmap {
+            // The native window buffer can lag behind a draw-only change in Robolectric.
+            val view = (compose.onRoot().fetchSemanticsNode().root as ViewRootForTest).view
+            return compose.runOnIdle {
+                Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+            }
+        }
+        compose.runOnIdle { rig.model.start(); rig.wire.ready() }
+        val baseline = frame()
+        compose.runOnIdle { listOf(.15, .3, .7, .93, .55).forEach(rig.level) }
+        val speech = frame()
+        write(baseline, "quick-dictate-waveform-baseline-light")
+        write(speech, "quick-dictate-waveform-before-words-light")
+        assertFalse("Speech changes the waveform with no transcript", baseline.sameAs(speech))
+        compose.runOnIdle { rig.model.cancel() }
+    }
+
     @Test fun `canceling auto close removes the countdown from the retained raw action`() {
         android.provider.Settings.Global.putFloat(app.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
         val rig = QuickRig(app)

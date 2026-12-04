@@ -6,6 +6,7 @@ import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import dev.chirp.android.ui.VoiceWaveformView
 import dev.chirp.android.ui.interTypeface
 import android.graphics.Paint
 import android.graphics.PixelFormat
@@ -38,7 +39,7 @@ import kotlin.math.roundToInt
  */
 @SuppressLint("ClickableViewAccessibility")
 internal class FloatingMicOverlay(context: Context, private val manager: WindowManager, private val store: SettingsStore,
-                                  private val host: Host) {
+                                  private val host: Host, private val voiceLevel: VoiceLevel) {
     interface Host {
         fun tap()
         fun holdStart()
@@ -62,7 +63,7 @@ internal class FloatingMicOverlay(context: Context, private val manager: WindowM
     /** The IME's top from the overlay's own insets, when Android hands them over (the #167 spike); else null. */
     private var rootImeTop: Int? = null
     val bubble = BubbleView(this.context, palette)
-    private val ripple = RippleView(this.context).apply { color = palette.koiDecor }
+    private val waveform = VoiceWaveformView(this.context).apply { color = palette.koiDecor; source = voiceLevel }
     private val pill = TextView(this.context).apply {
         textSize = 15f; typeface = this.context.interTypeface(); setTextColor(palette.ink); maxLines = 1; ellipsize = TextUtils.TruncateAt.START
         setPadding(this@FloatingMicOverlay.context.dp(14), 0, this@FloatingMicOverlay.context.dp(14), 0)
@@ -76,7 +77,7 @@ internal class FloatingMicOverlay(context: Context, private val manager: WindowM
     var panel: VoicePanel? = null
         private set
     val bubbleShown get() = bubbleRoot != null && leaving == null
-    val holding get() = ripple.parent != null
+    val holding get() = waveform.parent != null
     val edge get() = at?.edge ?: BubbleEdge.RIGHT
 
     init {
@@ -300,7 +301,7 @@ internal class FloatingMicOverlay(context: Context, private val manager: WindowM
 
     // ---- Hold to talk ----------------------------------------------------------------------------------------
 
-    /** Hold to talk: the Ripple around the bubble and a one-line partials pill beside it, instead of the panel. */
+    /** Hold to talk: a meter by the bubble and a one-line partials pill beside it. */
     fun enterHold() {
         val root = bubbleRoot ?: return
         val place = at ?: return
@@ -311,7 +312,14 @@ internal class FloatingMicOverlay(context: Context, private val manager: WindowM
         val top = (place.y - (height - m.size) / 2).coerceIn(0, m.height - height)
         val inner = if (place.edge == BubbleEdge.LEFT) Gravity.START else Gravity.END
         bubble.layoutParams = FrameLayout.LayoutParams(m.size, m.size, inner or Gravity.TOP).apply { topMargin = place.y - top }
-        root.addView(ripple, 0, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        val meterWidth = context.dp(44)
+        val meterHeight = context.dp(16)
+        val bubbleTop = place.y - top
+        root.addView(waveform, FrameLayout.LayoutParams(meterWidth, meterHeight, inner or Gravity.TOP).apply {
+            topMargin = if (bubbleTop >= meterHeight) bubbleTop - meterHeight else bubbleTop + m.size
+            val inset = (m.size - meterWidth) / 2
+            if (place.edge == BubbleEdge.LEFT) marginStart = inset else marginEnd = inset
+        })
         root.addView(pill, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, context.dp(40), inner or Gravity.TOP).apply {
             topMargin = place.y - top + (m.size - context.dp(40)) / 2
             marginStart = if (place.edge == BubbleEdge.LEFT) m.size + context.dp(20) else context.dp(8)
@@ -319,29 +327,22 @@ internal class FloatingMicOverlay(context: Context, private val manager: WindowM
         })
         bubble.holding = true
         manager.updateViewLayout(root, params(width, height, left, top))
-        root.post { anchorRipple() }
     }
-    private fun anchorRipple() {
-        val inset = context.dp(4).toFloat()
-        ripple.anchor(bubble.left + inset, bubble.top + inset, bubble.right - inset, bubble.bottom - inset)
-    }
-    /** Updates the hold pill; [ring] is the Ripple's mode, [touchable] false once the finger is up. */
-    fun hold(text: String, ring: RippleView.Mode, level: Double, touchable: Boolean = true) {
+    /** Updates the hold pill; [touchable] is false once the finger is up. */
+    fun hold(text: String, listening: Boolean, touchable: Boolean = true) {
         if (!holding) return
         pill.text = text
-        ripple.mode = ring; ripple.level = level.toFloat(); anchorRipple()
+        waveform.visibility = if (listening) View.VISIBLE else View.INVISIBLE
         val root = bubbleRoot ?: return
         val params = root.layoutParams as? WindowManager.LayoutParams ?: return
         val flag = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         val wanted = if (touchable) params.flags and flag.inv() else params.flags or flag
         if (wanted != params.flags) { params.flags = wanted; manager.updateViewLayout(root, params) }
     }
-    fun level(value: Double) { if (holding) ripple.level = value.toFloat() }
     fun leaveHold() {
         val root = bubbleRoot
         if (!holding) return
-        root?.removeView(ripple); root?.removeView(pill)
-        ripple.mode = RippleView.Mode.OFF
+        root?.removeView(waveform); root?.removeView(pill)
         bubble.holding = false
         val size = context.dp(56)
         bubble.layoutParams = FrameLayout.LayoutParams(size, size, Gravity.TOP or Gravity.START)
@@ -355,7 +356,7 @@ internal class FloatingMicOverlay(context: Context, private val manager: WindowM
     fun openPanel(): VoicePanel {
         panelRoot?.let(::remove)
         if (holding) leaveHold()
-        val view = VoicePanel(context)
+        val view = VoicePanel(context, voiceLevel)
         val root = FrameLayout(context).apply {
             clipChildren = false; clipToPadding = false
             setPadding(context.dp(6), context.dp(6), context.dp(6), context.dp(6))
@@ -390,7 +391,7 @@ internal class FloatingMicOverlay(context: Context, private val manager: WindowM
         handler.removeCallbacksAndMessages(null)
         snap?.cancel(); snap = null; leaving?.cancel(); leaving = null
         gesture.cancel()
-        if (holding) { bubbleRoot?.removeView(ripple); bubbleRoot?.removeView(pill); bubble.holding = false }
+        if (holding) { bubbleRoot?.removeView(waveform); bubbleRoot?.removeView(pill); bubble.holding = false }
         listOfNotNull(bubbleRoot, panelRoot, targetRoot).forEach(::remove)
         bubbleRoot = null; panelRoot = null; targetRoot = null; panel = null
         (bubble.parent as? ViewGroup)?.removeView(bubble)

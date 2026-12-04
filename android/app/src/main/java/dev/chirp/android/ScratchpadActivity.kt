@@ -54,7 +54,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.chirp.android.ui.LocalChirpRoles
-import dev.chirp.android.ui.Ripple
+import dev.chirp.android.ui.VoiceWaveform
 import dev.chirp.android.ui.StatusBanner
 import dev.chirp.android.ui.StatusKind
 import androidx.lifecycle.viewmodel.initializer
@@ -299,7 +299,7 @@ internal fun StyleGroup(model: ScratchpadModel) {
     }
 }
 
-/** A large mic with the Pond Ripple while listening; Stop in the fixed `record` colour. */
+/** A large mic with a waveform while listening; Stop in the fixed `record` colour. */
 @Composable
 private fun MicButton(model: ScratchpadModel, onClick: () -> Unit) {
     val roles = LocalChirpRoles.current
@@ -308,7 +308,7 @@ private fun MicButton(model: ScratchpadModel, onClick: () -> Unit) {
     val onRecord = roles.onRecord
     val micLabel = stringResource(if (model.active) R.string.scratchpad_mic_stop else R.string.scratchpad_mic_start)
     Box(Modifier.fillMaxWidth().height(168.dp), contentAlignment = Alignment.Center) {
-        if (listening) Ripple(model.level.coerceIn(0.0, 1.0).toFloat(), Modifier.size(160.dp), color = roles.koiDecor)
+        if (listening) VoiceWaveform(model.voiceLevel, Modifier.align(Alignment.TopCenter).padding(top = 4.dp).size(48.dp, 24.dp))
         // Polishing: the gold moon disc with pulsing sparkles, as iOS Dictate.
         val polishing = model.polishing
         val pulse = if (polishing) androidx.compose.animation.core.rememberInfiniteTransition(label = "polish").animateFloat(1f, .45f,

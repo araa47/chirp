@@ -18,9 +18,13 @@ import java.time.Duration
 internal class QuickRig(context: Context, mic: Boolean = true, paired: Boolean = true, historyOn: Boolean = false, io: (() -> Unit) -> Unit = { it() }) {
     lateinit var wire: Wire
     lateinit var capture: ChirpImeServiceTest.FakeCapture
+    lateinit var level: (Double) -> Unit
     val history = DictationHistory(context, SoftwareHistoryKeys()).also { if (historyOn) it.enable() else it.disable() }
     val model = QuickDictateModel(context, history = history,
-        captureFactory = { _, frame, _, done -> ChirpImeServiceTest.FakeCapture(frame, done, mutableListOf()).also { capture = it } },
+        captureFactory = { _, frame, displayLevel, done ->
+            level = displayLevel
+            ChirpImeServiceTest.FakeCapture(frame, done, mutableListOf()).also { capture = it }
+        },
         transportFactory = { _, _, event, failure -> Wire(event, failure).also { wire = it } },
         micGranted = { mic }, pairing = { if (paired) Pairing.from("https://speech.example.test/chirp", "synthetic") else null }, io = io)
     fun finish(corrected: Boolean = true) {

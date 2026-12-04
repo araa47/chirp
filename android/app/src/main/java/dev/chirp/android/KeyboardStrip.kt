@@ -6,10 +6,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
@@ -18,7 +15,6 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.animation.PathInterpolator
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import androidx.core.graphics.ColorUtils
@@ -26,8 +22,8 @@ import dev.chirp.android.ui.interTypeface
 import androidx.core.graphics.drawable.toDrawable
 import androidx.compose.ui.graphics.toArgb
 import com.google.android.material.button.MaterialButton
+import dev.chirp.android.ui.VoiceWaveformView
 import dev.chirp.android.ui.chirpRoles
-import dev.chirp.android.ui.ripplePeriod
 
 /** Shares HeliBoard's suggestion row: idle mic at the end, status replaces suggestions. */
 @SuppressLint("ViewConstructor")
@@ -79,12 +75,12 @@ internal class KeyboardStrip(context: Context, private val now: () -> Long = Sys
     }
     private val handler = Handler(Looper.getMainLooper())
     private var pulse: ValueAnimator? = null
-    private var pulsingPolish = false
     private var stage = ""
     private var kind = StripKind.IDLE
-    private val levels = RippleArcs(context).apply { color = palette.highlight }
-    private val busy = ImageView(context).apply { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO; visibility = GONE }
-    private val busyShape = LoadingDrawable(context.dp(24), palette.highlight).also { busy.setImageDrawable(it) }
+    private val levels = VoiceWaveformView(context).apply {
+        color = palette.highlight
+        contentDescription = context.getString(R.string.strip_level)
+    }
     private val micShape = LoadingDrawable(context.dp(24), palette.onAccent)
     private val rowTint = Color.TRANSPARENT.toDrawable()
     private var rowFill = Color.TRANSPARENT
@@ -121,7 +117,6 @@ internal class KeyboardStrip(context: Context, private val now: () -> Long = Sys
         addView(privateChip, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         addView(cancel, LayoutParams(context.dp(48), LayoutParams.MATCH_PARENT))
         addView(levels, LayoutParams(context.dp(72), LayoutParams.MATCH_PARENT))
-        addView(busy, LayoutParams(context.dp(40), LayoutParams.MATCH_PARENT))
         addView(status, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { status.gravity = Gravity.CENTER_VERTICAL })
         addView(timer, LayoutParams(LayoutParams.WRAP_CONTENT, context.dp(28)).apply { marginEnd = context.dp(4) })
         addView(style, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = context.dp(4) })
@@ -208,8 +203,7 @@ internal class KeyboardStrip(context: Context, private val now: () -> Long = Sys
         history.visibility = if (full) GONE else VISIBLE
         options.visibility = if (full) GONE else VISIBLE
         cancel.isEnabled = active || undo || undoable || error
-        levels.visibility = if (kind == StripKind.LISTENING) VISIBLE else GONE
-        busy.visibility = if (kind == StripKind.CONNECTING) VISIBLE else GONE
+        levels.visibility = if (kind == StripKind.LISTENING || kind == StripKind.CONNECTING) VISIBLE else GONE
         raw.visibility = if (undo) VISIBLE else GONE
         revert.visibility = if (undoable && !active) VISIBLE else GONE
         rawCountdown.show(undo, actionUntil)
@@ -223,30 +217,25 @@ internal class KeyboardStrip(context: Context, private val now: () -> Long = Sys
         this.style.visibility = if (polishing || phone != null) VISIBLE else GONE
         colourChips(tint, kind == StripKind.ERROR)
         elapsed(kind, countdown, tint)
-        val animateState = active && (!finishing || polishing)
+        val animateState = polishing
         val motion = motionAllowed()
-        if (pulse != null && pulsingPolish != polishing) { pulse?.cancel(); pulse = null; status.alpha = 1f; mic.alpha = 1f }
         if (animateState && motion && pulse == null) {
-            pulsingPolish = polishing
             pulse = ValueAnimator.ofFloat(.55f, 1f).apply {
                 duration = 1000; repeatCount = ValueAnimator.INFINITE
                 repeatMode = ValueAnimator.REVERSE
                 addUpdateListener {
                     val value = it.animatedValue as Float
-                    if (pulsingPolish) {
-                        val highlight = palette.highlight
-                        val width = status.width.coerceAtLeast(1).toFloat()
-                        status.paint.shader = android.graphics.LinearGradient(-width, 0f, width, 0f,
-                            intArrayOf(ink, highlight, ink), floatArrayOf(0f, .5f, 1f), android.graphics.Shader.TileMode.CLAMP).apply {
-                            setLocalMatrix(android.graphics.Matrix().apply { setTranslate((value - .55f) / .45f * width * 2, 0f) })
-                        }
-                        status.invalidate()
-                    } else mic.alpha = .75f + value * .25f
+                    val highlight = palette.highlight
+                    val width = status.width.coerceAtLeast(1).toFloat()
+                    status.paint.shader = android.graphics.LinearGradient(-width, 0f, width, 0f,
+                        intArrayOf(ink, highlight, ink), floatArrayOf(0f, .5f, 1f), android.graphics.Shader.TileMode.CLAMP).apply {
+                        setLocalMatrix(android.graphics.Matrix().apply { setTranslate((value - .55f) / .45f * width * 2, 0f) })
+                    }
+                    status.invalidate()
                 }; start()
             }
         } else if (!animateState || !motion) { pulse?.cancel(); pulse = null; status.alpha = 1f; mic.alpha = 1f }
         if (!polishing || !motion) { status.paint.shader = null; status.invalidate() }
-        busyShape.running = kind == StripKind.CONNECTING && motion
         micShape.running = polishing && motion
         mic.text = ""
         when {
@@ -260,7 +249,6 @@ internal class KeyboardStrip(context: Context, private val now: () -> Long = Sys
             else if (offline) context.getString(R.string.status_offline_description) else context.getString(R.string.strip_mic_idle)
         // Stop is a filled record pill while it stops something; polishing keeps the accent (it isn't a stop control).
         transition(if (active) 1f else 0f, tint, offline && !active, active && !polishing)
-        if (!active || finishing) level(0.0)
     }
     /** Circle → record pill, the row tint and the stop fill share one 200 ms emphasised curve; instant when animations are off. */
     private fun transition(shape: Float, tint: StripTint?, muted: Boolean, recordPill: Boolean) {
@@ -337,7 +325,6 @@ internal class KeyboardStrip(context: Context, private val now: () -> Long = Sys
         timer.setCompoundDrawablesRelative(warning, null, null, null)
         if (live) updateTimer()
         levels.color = tint?.accent ?: palette.highlight
-        busyShape.color = tint?.accent ?: palette.highlight
     }
     /** A long dictation moved on to its next segment: the timer shows which one. */
     fun nextSegment() { segment++; if (listenStart >= 0) updateTimer() }
@@ -357,7 +344,7 @@ internal class KeyboardStrip(context: Context, private val now: () -> Long = Sys
     private fun motionAllowed() = ValueAnimator.areAnimatorsEnabled() &&
         android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
     /** True while any strip animation is running; with animations off this must stay false. */
-    internal val animating get() = morph != null || pulse != null || busyShape.running || micShape.running
+    internal val animating get() = morph != null || pulse != null || micShape.running
     internal val tintColor get() = rowFill
     internal val stripKind get() = kind
     override fun onAttachedToWindow() {
@@ -366,10 +353,10 @@ internal class KeyboardStrip(context: Context, private val now: () -> Long = Sys
     }
     override fun onDetachedFromWindow() {
         pulse?.cancel(); pulse = null; status.alpha = 1f; mic.alpha = 1f; status.paint.shader = null
-        morph?.cancel(); morph = null; busyShape.running = false; micShape.running = false; handler.removeCallbacks(tick)
+        morph?.cancel(); morph = null; micShape.running = false; handler.removeCallbacks(tick)
         super.onDetachedFromWindow()
     }
-    fun level(value: Double) { levels.push(value.coerceIn(0.0, 1.0)) }
+    fun setVoiceLevel(level: VoiceLevel?) { levels.source = level }
     fun historyOpen(open: Boolean) {
         history.isActivated = open
         // A tonal fill from the keyboard's own accent with a legible icon; closed it is just the icon.
@@ -383,66 +370,5 @@ internal class KeyboardStrip(context: Context, private val now: () -> Long = Sys
     private fun idleWidth() = context.dp(48 + OPTIONS_WIDTH + if (PrivateSession.enabled) 76 else 0) + micWidth
     private companion object {
         const val OPTIONS_WIDTH = 36
-    }
-}
-
-/**
- * The Pond Ripple as the strip's meter (spec §D): three arcs stepping off the mic, each expanding and fading,
- * staggered by a third, with the level-driven period of [ripplePeriod]. Reduces (animator scale 0) to one static
- * arc whose stroke follows the level. Only invalidates while listening: a GONE view's draw loop stops itself.
- */
-private class RippleArcs(context: Context) : View(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
-    private val oval = RectF()
-    private val phases = FloatArray(3) { it / 3f }
-    private var last = 0L
-    private var animate = true
-    var color: Int
-        get() = paint.color
-        set(value) { if (paint.color != value) { paint.color = value; invalidate() } }
-    var level = 0f
-        set(value) { field = value.coerceIn(0f, 1f); invalidate() }
-
-    init { contentDescription = context.getString(R.string.strip_level); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
-
-    fun push(value: Double) {
-        animate = android.provider.Settings.Global.getFloat(context.contentResolver,
-            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
-        level = value.toFloat()
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val now = SystemClock.uptimeMillis()
-        val dt = if (last == 0L) 0f else (now - last) / 1000f
-        last = now
-        val cy = height / 2f
-        val stroke = maxOf(context.dp(3).toFloat(), height * 0.10f)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = stroke
-        // Arcs radiate from the mic at the row's end: centres on the right edge, bulging left over the status.
-        val centreX = width.toFloat() + stroke
-        // The meter is much wider than it is tall. A width-sized radius
-        // puts the left side of every steady arc outside this short viewport.
-        val span = minOf(width * .45f, height * .44f)
-        if (animate) {
-            val period = ripplePeriod(level)
-            for (index in 0..2) {
-                val phase = (phases[index] + dt / period) % 1f
-                phases[index] = phase
-                val radius = span * (0.30f + 0.70f * phase)
-                oval.set(centreX - 2 * radius, cy - radius, centreX + 2 * radius, cy + radius)
-                paint.alpha = (255 * 0.55f * (1f - phase)).toInt()
-                canvas.drawArc(oval, 125f, 110f, false, paint)
-            }
-            postInvalidateOnAnimation()
-        } else {
-            // Reduce Motion: one steady arc whose stroke weight answers the level instead.
-            paint.strokeWidth = stroke + height * 0.16f * level
-            val radius = span * 0.5f
-            oval.set(centreX - 2 * radius, cy - radius, centreX + 2 * radius, cy + radius)
-            paint.alpha = 200
-            canvas.drawArc(oval, 125f, 110f, false, paint)
-        }
     }
 }

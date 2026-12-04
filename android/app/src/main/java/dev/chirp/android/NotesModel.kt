@@ -272,7 +272,7 @@ internal class NotesModel(
 
     /** Edit by voice: the Command button and the notification action. */
     private val voiceEdit = NotesVoiceEdit(recorder, streams,
-        microphone = { sink, ended -> captureFactory({ bytes, _ -> sink(bytes) }, {}, ended).also { it.start() } },
+        microphone = { sink, level, ended -> captureFactory({ bytes, _ -> sink(bytes) }, level, ended) },
         selection = { field.selection.takeIf { !it.collapsed }?.let { it.min to it.max } }, scope = scope).also { it.onChange = ::sync }
     /** A press that is still down ended its command on release; one already listening (latched) ends on the next press. */
     private var commandDown = false
@@ -328,7 +328,8 @@ internal class NotesModel(
     val document get() = revision.let { recorder.document }
     val structuring get() = revision.let { recorder.structuring }
     val reorganizing get() = revision.let { recorder.reorganizeStatus }
-    val level get() = revision.let { recorder.level }
+    val voiceLevel get() = recorder.voiceLevel
+    val commandVoiceLevel get() = if (recording) voiceLevel else voiceEdit.voiceLevel
     val retained get() = revision.let { recorder.debugRetention } || health?.debugRetention == true
     val recording get() = state.capturing
     val busy get() = state == NotesRecorder.State.STOPPING
@@ -791,7 +792,7 @@ internal class NotesModel(
     private fun updateQuiet() {
         val now = !visible && store.notesBatterySaver
         if (now == quiet) return
-        quiet = now; recorder.quiet = now; counter?.quiet(now)
+        quiet = now; recorder.quiet = now; voiceEdit.voiceLevel.suspended = now; counter?.quiet(now)
         // Out of sight: nothing more to do. Back: the editor, partial line and clock catch up at once.
         if (!now) sync()
         retick()

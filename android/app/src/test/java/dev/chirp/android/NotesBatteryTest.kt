@@ -3,6 +3,9 @@ package dev.chirp.android
 import android.app.Notification
 import android.app.NotificationManager
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,6 +58,38 @@ class NotesBatteryTest {
         assertTrue("skipped ${timing.skipped}", timing.skipped > 0)
         assertTrue(timing.passes >= 1)
         assertFalse(NotesTimingLog(context).summary().contains("words"))
+    }
+
+    @Test fun `the Notes meter resumes at baseline after screen off and rejects old frames after pausing`() {
+        val rig = NotesModelRig(context)
+        rig.model.visible(true)
+        var drawn: List<Float>? = null
+        val observing = CoroutineScope(Dispatchers.Unconfined).launch { rig.model.voiceLevel.observe(true) { drawn = it } }
+        try {
+            rig.model.toggle(); rig.wire.ready(); rig.idle()
+            val first = rig.captures.single()
+            first.level(.8)
+            assertEquals(.8f, drawn!!.last(), 0f)
+            rig.model.visible(false)
+            first.level(1.0)
+            val baseline = List(VoiceLevel.BAR_COUNT) { 0f }
+            assertEquals(baseline, drawn)
+            rig.model.visible(true)
+            assertEquals(baseline, drawn)
+            first.level(.5)
+            assertEquals(.5f, drawn!!.last(), 0f)
+
+            rig.model.togglePause()
+            assertNull(drawn)
+            rig.model.togglePause(); rig.wire.ready(); rig.idle()
+            first.level(1.0)
+            assertEquals(baseline, drawn)
+            rig.captures.last().level(.4)
+            assertEquals(.4f, drawn!!.last(), 0f)
+            rig.model.toggle()
+        } finally {
+            observing.cancel()
+        }
     }
 
     @Test fun `with the saver off the screen keeps updating out of sight`() {

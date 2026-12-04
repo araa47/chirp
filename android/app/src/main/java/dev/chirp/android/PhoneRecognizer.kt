@@ -38,6 +38,7 @@ internal interface PhoneRecognizer {
         fun partial(text: String)
         fun final(text: String)
         fun level(value: Double)
+        fun endOfSpeech() {}
         fun error(code: Int)
     }
     /** [pauseMs] null: the recogniser should not end the utterance at a pause; [PhoneDictation] restarts it if it does. */
@@ -53,12 +54,15 @@ internal class AndroidPhoneRecognizer(private val context: Context) : PhoneRecog
     override fun start(listener: PhoneRecognizer.Listener, pauseMs: Long?) {
         val created = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
         recognizer = created
+        val cadence = RecognizerLevelCadence()
         created.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) = Unit
             override fun onBeginningOfSpeech() = Unit
-            override fun onRmsChanged(rmsdB: Float) = listener.level(((rmsdB + 2f) / 12f).toDouble())
+            override fun onRmsChanged(rmsdB: Float) {
+                if (recognizer === created) cadence.sample(rmsdB, SystemClock.uptimeMillis())?.let(listener::level)
+            }
             override fun onBufferReceived(buffer: ByteArray?) = Unit
-            override fun onEndOfSpeech() = Unit
+            override fun onEndOfSpeech() { if (recognizer === created) listener.endOfSpeech() }
             override fun onError(error: Int) { if (recognizer === created) { release(); listener.error(error) } }
             override fun onResults(results: Bundle?) { if (recognizer === created) { release(); listener.final(best(results)) } }
             override fun onPartialResults(partialResults: Bundle?) { if (recognizer === created) listener.partial(best(partialResults)) }
@@ -92,7 +96,7 @@ internal class AndroidPhoneRecognizer(private val context: Context) : PhoneRecog
 internal class PhoneDictation(
     private val recognizer: PhoneRecognizer,
     private val changed: (DictationStatus, ServerEvent.Partial?) -> Unit,
-    private val level: (Double) -> Unit,
+    private val voiceLevel: VoiceLevel,
     private val final: (ServerEvent.Final) -> Unit,
     private val kept: (String, DictationStatus) -> Unit,
     private val ended: () -> Unit,
@@ -113,19 +117,23 @@ internal class PhoneDictation(
     private val timeout = Runnable { fail(SpeechRecognizer.ERROR_CLIENT) }
     private val restart = Runnable { if (live && !stopping) listen() }
     private var pauseMs: Long? = null
-    private val listener = object : PhoneRecognizer.Listener {
+    private var meter: VoiceLevel.Session? = null
+    private fun listener(round: VoiceLevel.Session) = object : PhoneRecognizer.Listener {
         override fun partial(text: String) {
-            if (live && listeningNow && text.isNotBlank() && text != heard) { heard = text; show(if (stopping) StatusLine.PHONE_FINISHING else listening, text) }
+            if (live && meter === round && listeningNow && text.isNotBlank() && text != heard) { heard = text; show(if (stopping) StatusLine.PHONE_FINISHING else listening, text) }
         }
         override fun final(text: String) {
-            if (!live || !listeningNow) return
+            if (!live || meter !== round || !listeningNow) return
+            round.end()
             listeningNow = false
             if (restarts && !stopping) { landed = join(landed, text); heard = null; if (text.isNotBlank()) show(listening, ""); again(0); return }
             finish(join(landed, text))
         }
-        override fun level(value: Double) { if (live && !stopping) this@PhoneDictation.level(value) }
+        override fun level(value: Double) = round.sample(value)
+        override fun endOfSpeech() = round.end()
         override fun error(code: Int) {
-            if (!live || !listeningNow) return
+            if (!live || meter !== round || !listeningNow) return
+            round.end()
             listeningNow = false
             val quiet = code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
             // A quiet stretch: keep listening, or finish with what earlier rounds heard once Stop was asked for.
@@ -141,12 +149,18 @@ internal class PhoneDictation(
         changed(status, null)
         listen()
     }
-    private fun listen() { listeningNow = true; roundAt = SystemClock.uptimeMillis(); recognizer.start(listener, pauseMs) }
+    private fun listen() {
+        listeningNow = true; roundAt = SystemClock.uptimeMillis()
+        val round = voiceLevel.Session()
+        meter = round
+        round.start()
+        recognizer.start(listener(round), pauseMs)
+    }
     private fun again(delay: Long) { handler.removeCallbacks(restart); handler.postDelayed(restart, delay) }
     private fun show(status: DictationStatus, current: String) = changed(status, ServerEvent.Partial(++sequence, join(landed, current), ""))
     override fun stop() {
         if (!live || stopping) return
-        stopping = true; changed(StatusLine.PHONE_FINISHING, null)
+        stopping = true; meter?.end(); changed(StatusLine.PHONE_FINISHING, null)
         // Between rounds nothing is listening: what earlier rounds heard is the result.
         if (!listeningNow) { handler.removeCallbacks(restart); finish(landed); return }
         recognizer.stop(); handler.postDelayed(timeout, FINISH_MS)
@@ -163,6 +177,7 @@ internal class PhoneDictation(
         try { if (partial != null) kept(partial, reason(code)) else changed(reason(code), null) } finally { ended() }
     }
     private fun close(cancel: Boolean) {
+        meter?.end(); meter = null
         live = false; listeningNow = false; heard = null; landed = ""
         handler.removeCallbacks(timeout); handler.removeCallbacks(restart)
         if (cancel) recognizer.cancel()
@@ -193,8 +208,8 @@ internal class PhoneFallback(
     fun usable() = enabled() && available()
     /** A Mac attempt that failed for a reachability reason, with nothing heard, hands the next utterance to the phone. TLS means the Mac answered. */
     fun handsOver(kind: ConnectionFailure.Kind?, moved: Boolean) = kind != null && kind != ConnectionFailure.Kind.TLS && !moved && usable()
-    fun session(changed: (DictationStatus, ServerEvent.Partial?) -> Unit, level: (Double) -> Unit, final: (ServerEvent.Final) -> Unit,
-                kept: (String, DictationStatus) -> Unit, ended: () -> Unit) = PhoneDictation(recognizer(), changed, level, final, kept, ended)
+    fun session(changed: (DictationStatus, ServerEvent.Partial?) -> Unit, voiceLevel: VoiceLevel, final: (ServerEvent.Final) -> Unit,
+                kept: (String, DictationStatus) -> Unit, ended: () -> Unit) = PhoneDictation(recognizer(), changed, voiceLevel, final, kept, ended)
     /** TalkBack's description of the "on phone" chip; never claims the Mac's engine. */
     fun disclosure(resources: Resources) = resources.getString(R.string.phone_disclosure, provider ?: resources.getString(R.string.phone_generic))
     companion object {

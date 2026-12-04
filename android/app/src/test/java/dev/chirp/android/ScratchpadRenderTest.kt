@@ -24,7 +24,7 @@ class ScratchpadRenderTest {
 
     @Test fun `render scratchpad idle listening and edited text in light and dark`() {
         val output = File(System.getProperty("chirp.screenshots")).apply { mkdirs() }
-        // Settle Ripple without advancing the stream's connection deadline while capturing.
+        // Render the steady recording mark with system animations off.
         android.provider.Settings.Global.putFloat(RuntimeEnvironment.getApplication().contentResolver,
             android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
         val rig = Rig(RuntimeEnvironment.getApplication())

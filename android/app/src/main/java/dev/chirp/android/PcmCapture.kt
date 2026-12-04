@@ -69,7 +69,7 @@ internal class PcmCapture(
             try {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
                 synchronized(lock) { if (running.get()) input.start() }
-                var silentSamples = 0; var total = 0L; var signalled = false; var frames = 0; var announced = 0
+                var silentSamples = 0; var total = 0L; var signalled = false; var announced = 0
                 val detector = pauseSeconds?.let(::AutoStopDetector)
                 while (running.get()) {
                     var count = 0
@@ -85,14 +85,15 @@ internal class PcmCapture(
                     // Exact zeros before any signal mean no microphone; after it, a gated or silenced mic is a pause (#381).
                     if (silentSamples >= 24000 && !signalled) { error = StatusLine.NO_SIGNAL; break }
                     if (peak > 0) signalled = true
-                    if (++frames % 5 == 0) level(sqrt(energy / count) / 32768.0)
+                    val rms = sqrt(energy / count) / 32768.0
+                    level(VoiceLevel.fromPcm(rms))
                     if (signalled) {
                         val bytes = ByteArray(count * 2)
                         for (i in samples.indices) { bytes[i * 2] = samples[i].toByte(); bytes[i * 2 + 1] = (samples[i].toInt() shr 8).toByte() }
                         if (!frame(bytes)) { error = ConnectionFailure.Kind.OTHER; break }
                     }
                     total += count
-                    if (detector?.feed((sqrt(energy / count) / 32768.0).toFloat(), total / 16000.0) == true) break
+                    if (detector?.feed(rms.toFloat(), total / 16000.0) == true) break
                     val seconds = (total / 16000).toInt()
                     if (limitSeconds == CaptureLimit.UNLIMITED) continue
                     if (seconds >= limitSeconds - CaptureLimit.COUNTDOWN_SECONDS && seconds != announced) { announced = seconds; countdown?.invoke(limitSeconds - seconds) }

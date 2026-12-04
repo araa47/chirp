@@ -12,6 +12,9 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import java.io.File
 import java.time.Duration
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -44,7 +47,7 @@ private class VoiceRig(health: Health? = notesMac) {
     val rig = NotesRig(health)
     val recorder get() = rig.recorder
     val voice = NotesVoiceEdit(rig.recorder, { event, failure -> NotesWire(event, failure).also { rig.wires += it } },
-        microphone = { sink, ended -> FakeNotesCapture({ bytes, _ -> sink(bytes) }, ended).also { rig.captures += it; it.start() } })
+        microphone = { sink, level, ended -> FakeNotesCapture({ bytes, _ -> sink(bytes) }, ended, level).also { rig.captures += it } })
     val outcomes = mutableListOf<NotesEditOutcome>()
 
     /** Recording, with [NOTES] typed in and 3 s spoken whose final is still to come. Returns that segment's socket. */
@@ -402,6 +405,33 @@ class NotesVoiceEditModelTest {
         command.final(words); idle()
         wires.filter { it !== command && it.stops > 0 && it.finals == 0 }.forEach { it.final("earlier words") }
         idle()
+    }
+
+    @Test fun `edit by voice shows the microphone that is capturing the command`() {
+        val rig = recording()
+        val notesMic = rig.captures.single()
+        rig.model.command()
+        assertSame(rig.model.voiceLevel, rig.model.commandVoiceLevel)
+        rig.model.cancelCommand(); rig.idle()
+
+        rig.model.pause(); rig.idle()
+        rig.model.command(); rig.idle()
+        assertTrue(rig.model.listeningForCommand)
+        assertNotSame(rig.model.voiceLevel, rig.model.commandVoiceLevel)
+        val commandMic = rig.captures.last()
+        var drawn: List<Float>? = null
+        val observing = CoroutineScope(Dispatchers.Unconfined).launch { rig.model.commandVoiceLevel.observe(true) { drawn = it } }
+        try {
+            notesMic.level(.9)
+            assertEquals(0f, drawn!!.last(), 0f)
+            commandMic.level(.6)
+            assertEquals(.6f, drawn!!.last(), 0f)
+            rig.model.cancelCommand(); rig.idle()
+            commandMic.level(1.0)
+            assertNull(drawn)
+        } finally {
+            observing.cancel()
+        }
     }
 
     @Test fun `with the screen off the edit still runs, applies at once in the document and reaches the editor when it is back`() {

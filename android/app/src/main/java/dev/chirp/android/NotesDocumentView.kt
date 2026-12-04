@@ -1,10 +1,5 @@
 package dev.chirp.android
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,7 +14,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -44,6 +38,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import dev.chirp.android.ui.VoiceWaveform
 
 /** The notes' reading width: a comfortable line on an unfolded Fold or a tablet. */
 internal val NOTES_READING_WIDTH = 680.dp
@@ -153,17 +148,16 @@ private fun TaskBox(checked: Boolean) {
     }
 }
 
-/** What is being said and not yet in the notes: quiet, italic, at the end of the page, with a breathing dot while the mic is open. */
+/** What is being said and not yet in the notes: quiet, italic, at the end of the page, with a meter while the mic is open. */
 @Composable
-internal fun HearingLine(text: String, listening: Boolean, modifier: Modifier = Modifier) {
+internal fun HearingLine(text: String, level: VoiceLevel?, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val description = stringResource(R.string.notes_hearing_description, text)
     Row(modifier.testTag("notes-hearing").padding(vertical = 8.dp).semantics(mergeDescendants = true) { contentDescription = description },
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        val pulse = if (listening) rememberInfiniteTransition(label = "hearing").animateFloat(.35f, 1f,
-            infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "dot").value else .35f
         Box(Modifier.height(with(LocalDensity.current) { NotesType.body.lineHeight.toDp() }), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(8.dp).alpha(pulse).clip(CircleShape).background(scheme.primary))
+            if (level != null) VoiceWaveform(level, Modifier.size(20.dp, 14.dp))
+            else Box(Modifier.size(8.dp).clip(CircleShape).background(scheme.primary.copy(alpha = .35f)))
         }
         Text(text, style = NotesType.body, fontStyle = FontStyle.Italic, color = scheme.onSurfaceVariant, maxLines = 4)
     }

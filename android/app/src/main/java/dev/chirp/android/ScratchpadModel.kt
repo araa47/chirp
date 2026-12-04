@@ -122,8 +122,7 @@ internal class ScratchpadModel(
         private set
     var polishing by mutableStateOf(false)
         private set
-    var level by mutableDoubleStateOf(0.0)
-        private set
+    val voiceLevel = VoiceLevel()
     var retained by mutableStateOf(false)
         private set
     private var health by mutableStateOf(store.health)
@@ -180,11 +179,13 @@ internal class ScratchpadModel(
         val paired = pairing().also { this.paired = it != null } ?: run { status = StatusLine.NOT_PAIRED; return }
         privateUtterance = PrivateSession.enabled
         val chosen = style
-        partial = ""; level = 0.0
+        partial = ""
         val stream = dictation(store.continuousListening,
             deadlines = store.health?.operationDeadlines ?: OperationDeadlines(),
             transportFactory = { event, failed -> transportFactory(http(), paired, event, failed) },
-            captureFactory = { frame, lvl, done -> captureFactory(app, frame, lvl, done) },
+            captureFactory = { frame, _, done ->
+                voiceLevel.wrapCapture(done) { meter, ended -> captureFactory(app, frame, meter, ended) }
+            },
             changed = { text, event ->
                 // A failed connection to a tailnet Mac usually means Tailscale is off; say that instead.
                 status = if (text == ConnectionFailure.Kind.OTHER) tailscaleStatus(paired) ?: text else text
@@ -192,7 +193,7 @@ internal class ScratchpadModel(
                 sync()
                 if (text == StatusLine.LISTENING && listeningSince == null) listeningSince = android.os.SystemClock.elapsedRealtime()
             },
-            level = { level = it },
+            level = {},
             retention = { retained = it; store.health = store.health?.copy(debugRetention = it) },
             final = { result ->
                 val base = field
@@ -209,7 +210,7 @@ internal class ScratchpadModel(
                 beforeCleanup = result.raw.takeIf { polished }
                 status = if (result.correctionError != null) StatusLine.PAD_KEPT else if (polished) StatusLine.PAD_POLISHED else StatusLine.PAD_FINISHED
             },
-            ended = { session = null; partial = ""; level = 0.0; sync(); client?.let(ChirpNetwork::release) },
+            ended = { session = null; partial = ""; sync(); client?.let(ChirpNetwork::release) },
         )
         session = stream; sync()
         stream.start(cleanup && cleanupAvailable, chosen.id, prompt = store.promptEdits[chosen.id])
@@ -217,7 +218,7 @@ internal class ScratchpadModel(
 
     fun cancel(message: DictationStatus = StatusLine.PAD_IDLE) {
         val old = session; session = null; old?.cancel()
-        partial = ""; level = 0.0; sync(); status = message
+        partial = ""; sync(); status = message
     }
 
     /** Leaving the screen discards a live utterance; one already being finished keeps going into the text. */

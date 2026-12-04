@@ -7,9 +7,7 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
-import android.os.SystemClock
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextUtils
@@ -27,9 +25,8 @@ import dev.chirp.android.ui.PondDark
 import dev.chirp.android.ui.PondLight
 import dev.chirp.android.ui.chirpColorScheme
 import dev.chirp.android.ui.chirpRoles
+import dev.chirp.android.ui.VoiceWaveformView
 import dev.chirp.android.ui.interTypeface
-import dev.chirp.android.ui.ripplePeriod
-import kotlin.math.max
 
 internal data class VoicePalette(val background: Int, val surface: Int, val ink: Int, val muted: Int, val accent: Int, val onAccent: Int,
                                  val accentContainer: Int, val onAccentContainer: Int, val secondaryContainer: Int, val onSecondaryContainer: Int,
@@ -74,7 +71,7 @@ internal fun MaterialButton.accent(palette: VoicePalette, filled: Boolean) {
  * [render] draws a [PanelModel]; the service owns every transition.
  */
 @SuppressLint("ViewConstructor")
-internal class VoicePanel(context: Context) : LinearLayout(context) {
+internal class VoicePanel(context: Context, voiceLevel: VoiceLevel? = null) : LinearLayout(context) {
     private val largeText = context.resources.configuration.fontScale >= 1.5f
     private val palette = VoicePalette.of(context)
     val banner = context.label("").apply { visibility = GONE }
@@ -110,7 +107,7 @@ internal class VoicePanel(context: Context) : LinearLayout(context) {
         background = GradientDrawable().apply { setColor(palette.surface); cornerRadius = context.dp(12).toFloat() }
         isSaveEnabled = false
     }
-    private val ripple = RippleView(context).apply { color = palette.koiDecor }
+    private val waveform = VoiceWaveformView(context).apply { color = palette.koiDecor; source = voiceLevel }
     /** The panel's mic keeps [MicGesture]: start on down, a short release toggles, a long release stops. */
     val mic = MaterialButton(context).apply {
         text = context.getString(R.string.panel_dictate); setIconResource(R.drawable.ic_mic); iconPadding = context.dp(8)
@@ -176,7 +173,7 @@ internal class VoicePanel(context: Context) : LinearLayout(context) {
         error.addView(fix, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         inner.addView(error, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(8) })
         inner.addView(transcript, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        micRow.addView(ripple, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        micRow.addView(waveform, FrameLayout.LayoutParams(context.dp(48), context.dp(20), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         if (!largeText) micRow.addView(cancel, FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, context.dp(44), Gravity.START or Gravity.CENTER_VERTICAL))
         micRow.addView(mic, FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         inner.addView(micRow, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(96)))
@@ -243,7 +240,7 @@ internal class VoicePanel(context: Context) : LinearLayout(context) {
             else -> ""
         }
         transcript.setTextColor(if (text.isEmpty()) palette.muted else palette.ink)
-        // The mic row: Dictate (koi) → Stop (record pill) → Finishing (disabled), with the Ripple only while listening.
+        // The mic row: Dictate (koi) → Stop (record pill) → Finishing (disabled), with a waveform while capturing.
         val micShown = state == FloatingState.IDLE || model.active
         micRow.visibility = if (micShown) VISIBLE else GONE
         cancel.visibility = if (state == FloatingState.CONNECTING || state == FloatingState.LISTENING) VISIBLE else GONE
@@ -256,12 +253,7 @@ internal class VoicePanel(context: Context) : LinearLayout(context) {
             mic.backgroundTintList = ColorStateList.valueOf(palette.record)
             val on = palette.onRecord; mic.setTextColor(on); mic.iconTint = ColorStateList.valueOf(on)
         } else mic.accent(palette, filled = true)
-        ripple.mode = when (state) {
-            FloatingState.LISTENING -> RippleView.Mode.LIVE
-            FloatingState.CONNECTING, FloatingState.FINISHING -> RippleView.Mode.STATIC
-            else -> RippleView.Mode.OFF
-        }
-        ripple.level = if (state == FloatingState.LISTENING) model.level.toFloat() else 0f
+        waveform.visibility = if (stopping) VISIBLE else INVISIBLE
         countdown.visibility = if (state == FloatingState.POLISHED) VISIBLE else GONE
         if (state != FloatingState.POLISHED) countdown.stop()
         rawCountdown.show(state == FloatingState.POLISHED, actionUntil)
@@ -293,12 +285,6 @@ internal class VoicePanel(context: Context) : LinearLayout(context) {
         }
         actions.visibility = if (buttons.isEmpty()) GONE else VISIBLE
     }
-    /** The pill sits centred in [micRow]; the Ripple rings grow from its outline. */
-    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        super.onLayout(changed, l, t, r, b)
-        ripple.anchor(mic.left.toFloat(), mic.top.toFloat(), mic.right.toFloat(), mic.bottom.toFloat())
-    }
-    fun level(value: Double) { ripple.level = value.toFloat() }
 }
 
 /** The Use raw window: a thin linear bar that empties over 5 s (it stays full with animations off). */
@@ -323,61 +309,5 @@ internal class Countdown(context: Context, private val fill: Int, private val tr
         val r = height / 2f
         paint.color = track; canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), r, r, paint)
         paint.color = fill; canvas.drawRoundRect(0f, 0f, width * fraction, height.toFloat(), r, r, paint)
-    }
-}
-
-/**
- * The Pond Ripple for View surfaces (the floating mic's bubble and panel): three rings growing out of an anchor
- * outline (a circle for the bubble, a pill for Stop), each expanding by 0.8 of its half-height while fading
- * 0.5 → 0, staggered by a third, with [ripplePeriod]'s level-driven cycle. With animator scale 0 it draws one
- * static ring whose stroke follows the level. Only redraws while [Mode.LIVE] and attached: nothing idles.
- */
-internal class RippleView(context: Context) : View(context) {
-    enum class Mode { OFF, STATIC, LIVE }
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val anchor = RectF()
-    private val ring = RectF()
-    private var phase = 0f
-    private var last = 0L
-    var color = 0
-    var mode = Mode.OFF
-        set(value) { if (field != value) { field = value; last = 0L; invalidate() } }
-    var level = 0f
-        set(value) { field = value.coerceIn(0f, 1f); invalidate() }
-
-    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
-
-    fun anchor(left: Float, top: Float, right: Float, bottom: Float) {
-        anchor.set(left, top, right, bottom); invalidate()
-    }
-    private fun motion() = ValueAnimator.areAnimatorsEnabled()
-
-    override fun onDetachedFromWindow() { last = 0L; super.onDetachedFromWindow() }
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        if (mode == Mode.OFF || anchor.isEmpty) return
-        val half = anchor.height() / 2f
-        val stroke = max(context.dp(2).toFloat(), half / 9f)
-        if (mode == Mode.LIVE && motion()) {
-            val now = SystemClock.uptimeMillis()
-            if (last != 0L) phase = (phase + (now - last) / (ripplePeriod(level) * 1000f)) % 1f
-            last = now
-            repeat(3) { index ->
-                val p = (phase + index / 3f) % 1f
-                draw(canvas, half * 0.8f * p, stroke * (1f - 0.35f * p), (255 * 0.5f * (1f - p)).toInt())
-            }
-            postInvalidateOnAnimation()
-        } else {
-            // Static koi ring: steady while connecting or finishing; with animations off its stroke follows the level.
-            val weight = stroke + if (mode == Mode.LIVE) half / 3f * level else 0f
-            draw(canvas, context.dp(4).toFloat() + weight / 2f, weight, if (mode == Mode.LIVE) 220 else 110)
-        }
-    }
-    private fun draw(canvas: Canvas, grow: Float, width: Float, alpha: Int) {
-        paint.color = color; paint.alpha = alpha; paint.strokeWidth = width
-        ring.set(anchor.left - grow, anchor.top - grow, anchor.right + grow, anchor.bottom + grow)
-        val radius = ring.height() / 2f
-        canvas.drawRoundRect(ring, radius, radius, paint)
     }
 }

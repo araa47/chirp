@@ -70,7 +70,7 @@ open class ChirpAccessibilityService : AccessibilityService(), FloatingMicOverla
     private var copyMode = false
     private var polishing = false
     private var raw: String? = null
-    private var level = 0.0
+    private val voiceLevel = VoiceLevel()
     private var retained = false
     private var committing = false
     /** "Hide here": the app the bubble is hidden in until it leaves the foreground. Session only, never persisted. */
@@ -95,7 +95,7 @@ open class ChirpAccessibilityService : AccessibilityService(), FloatingMicOverla
     private val insertedDone = Runnable { if (state == FloatingState.INSERTED) collapse() }
     private val keptExpiry = Runnable { if (state == FloatingState.READY_TO_COPY || state == FloatingState.ERROR) { clearKept(); collapse() } }
 
-    private fun overlay() = overlay ?: FloatingMicOverlay(this, manager, store, this).also { overlay = it }
+    private fun overlay() = overlay ?: FloatingMicOverlay(this, manager, store, this, voiceLevel).also { overlay = it }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
@@ -294,7 +294,7 @@ open class ChirpAccessibilityService : AccessibilityService(), FloatingMicOverla
         historyId = null
         target = FocusedInsertion.from(focused)
         copyMode = target == null
-        partial = ""; stable = ""; polishing = false; level = 0.0; status = null
+        partial = ""; stable = ""; polishing = false; status = null
         state = FloatingState.CONNECTING
         pendingStart = true; pendingStop = false
         try {
@@ -335,9 +335,11 @@ open class ChirpAccessibilityService : AccessibilityService(), FloatingMicOverla
             val session = dictation(store.continuousListening,
                 deadlines = store.health?.operationDeadlines ?: OperationDeadlines(),
                 transportFactory = { event, failure -> createTransport(network, paired, event, failure) },
-                captureFactory = ::createCapture,
+                captureFactory = { frame, _, done ->
+                    voiceLevel.wrapCapture(done) { level, ended -> createCapture(frame, level, ended) }
+                },
                 changed = { text, event -> changed(text, event, paired) },
-                level = { value -> level = value; overlay?.panel?.level(value); overlay?.level(value) },
+                level = {},
                 retention = { retained = it; store.health = store.health?.copy(debugRetention = it); render() },
                 correcting = { polishing = true; render() },
                 kept = { heard, reason -> keep(heard, FloatingState.ERROR, reason) },
@@ -444,7 +446,7 @@ open class ChirpAccessibilityService : AccessibilityService(), FloatingMicOverla
         client?.let(ChirpNetwork::dispose); client = null
         stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
         forgetUndo(); target?.forget(); target = null
-        partial = ""; stable = ""; polishing = false; level = 0.0
+        partial = ""; stable = ""; polishing = false
         if (state != FloatingState.READY_TO_COPY && state != FloatingState.ERROR) state = FloatingState.IDLE
         render()
     }
@@ -509,7 +511,7 @@ open class ChirpAccessibilityService : AccessibilityService(), FloatingMicOverla
     private fun render() {
         val model = PanelModel(state, status,
             text = if (state == FloatingState.READY_TO_COPY || state == FloatingState.ERROR) kept else partial,
-            stable = stable, polishing = polishing, copyMode = copyMode, level = level,
+            stable = stable, polishing = polishing, copyMode = copyMode,
             retention = retained || store.health?.debugRetention == true)
         when (surface) {
             Surface.PANEL -> overlay?.panel?.let { panel ->
@@ -526,11 +528,7 @@ open class ChirpAccessibilityService : AccessibilityService(), FloatingMicOverla
                     FloatingState.INSERTED -> getString(R.string.bubble_inserted)
                     else -> ""
                 },
-                when (state) {
-                    FloatingState.LISTENING -> RippleView.Mode.LIVE
-                    FloatingState.CONNECTING, FloatingState.FINISHING -> RippleView.Mode.STATIC
-                    else -> RippleView.Mode.OFF
-                }, level, touchable = !pendingStop)
+                listening = state == FloatingState.CONNECTING || state == FloatingState.LISTENING, touchable = !pendingStop)
             Surface.BUBBLE -> Unit
         }
     }

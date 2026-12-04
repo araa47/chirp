@@ -61,7 +61,7 @@ internal class NotesModelRig(context: Context, health: Health? = notesMac, paire
         val store = SettingsStore(context)
         if (health != null) store.health = health
         model = NotesModel(context, store,
-            captureFactory = { frame, _, done -> FakeNotesCapture(frame, done).also { captures += it } },
+            captureFactory = { frame, level, done -> FakeNotesCapture(frame, done, level).also { captures += it } },
             transportFactory = { _, _, event, failure -> NotesWire(event, failure).also { wires += it } },
             apiFactory = { _, _ -> api }, micGranted = { mic },
             pairing = { if (paired) Pairing.from("https://$server/chirp", "synthetic") else null },

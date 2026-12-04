@@ -27,7 +27,6 @@ internal class NotesCapture(
             try {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
                 synchronized(lock) { if (running.get()) input.start() }
-                var frames = 0
                 while (running.get()) {
                     var count = 0
                     while (count < samples.size && running.get()) {
@@ -44,7 +43,7 @@ internal class NotesCapture(
                         bytes[i * 2] = sample.toByte(); bytes[i * 2 + 1] = (sample shr 8).toByte()
                     }
                     val rms = sqrt(energy / count) / 32768.0
-                    if (++frames % 5 == 0) level(rms)
+                    level(VoiceLevel.fromPcm(rms))
                     frame(bytes, rms.toFloat())
                 }
             } catch (_: Exception) {
