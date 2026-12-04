@@ -267,12 +267,13 @@ internal class JoinedDictation(
     // Why the dictation ended early (a failed segment), reported with the words already landed.
     private var reason: DictationStatus? = null
     private var sequence = 0L
+    private var currentPartial: ServerEvent.Partial? = null
     private val rolling = RollingDictation(transportFactory, captureFactory, ::relay, level, retention,
-        final = { texts += it.text; raws += it.raw; corrected = corrected || it.corrected; correctionError = correctionError ?: it.correctionError },
+        final = { texts += it.text; raws += it.raw; currentPartial = null; corrected = corrected || it.corrected; correctionError = correctionError ?: it.correctionError },
         ended = ::finish, handler = handler,
-        correcting = { correcting(it.copy(raw = join(texts + it.raw))) },
-        kept = { heard, why -> texts += heard; raws += heard; reason = why },
-        pauseSeconds = pauseSeconds, countdown = countdown, limitSeconds = limitSeconds, deadlines = deadlines, timing = timing, next = next, rewriteAllowed = rewriteAllowed, failed = failed)
+        correcting = { currentPartial = ServerEvent.Partial(it.seq, it.raw, ""); correcting(it.copy(raw = join(texts + it.raw))) },
+        kept = { heard, why -> texts += heard; raws += heard; currentPartial = null; reason = why },
+        pauseSeconds = pauseSeconds, countdown = countdown, limitSeconds = limitSeconds, deadlines = deadlines, timing = timing, next = { currentPartial = null; next() }, rewriteAllowed = rewriteAllowed, failed = failed)
     override val stopping get() = rolling.stopping
     override val polishing get() = rewriting || rolling.polishing
 
@@ -283,7 +284,12 @@ internal class JoinedDictation(
 
     private fun relay(status: DictationStatus, partial: ServerEvent.Partial?) {
         if (partial == null && status.error && texts.isNotEmpty()) { if (status != StatusLine.NO_SPEECH) reason = reason ?: status; return }
-        changed(status, partial?.let { ServerEvent.Partial(++sequence, join(texts + it.text), join(texts + it.stable)) })
+        if (partial != null) currentPartial = partial
+        val live = currentPartial
+        // A silent following segment still shows the prefix that has now finalized. Status-only changes keep its live tail.
+        val joined = if (live != null || texts.isNotEmpty()) ServerEvent.Partial(++sequence,
+            join(texts + listOfNotNull(live?.text)), join(texts + listOfNotNull(live?.stable))) else null
+        changed(status, joined)
     }
     private fun finish() {
         val text = join(texts)
