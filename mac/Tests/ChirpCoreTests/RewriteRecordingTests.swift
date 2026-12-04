@@ -305,6 +305,7 @@ private func historyDirectory() -> URL {
         await history.usedRaw(original.id)
         let raw = try #require(history.entries.first { $0.id == original.id })
         #expect(raw.text == original.raw && raw.rewritten == "Ship it Friday.")
+        #expect(raw.previousInsertion == original.text)
     }
 
     /// The History model: the action is hidden without a permit, and runs once at a time.

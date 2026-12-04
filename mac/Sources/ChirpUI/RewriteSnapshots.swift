@@ -8,11 +8,12 @@ import SwiftUI
 @MainActor
 extension Snapshots {
     private static let rewriteSaid = "okay so um the thing is we should probably move the launch to Friday because QA needs two more days and uh the docs aren't ready either"
-    private static let rewriteText = "We should move the launch to Friday: QA needs two more days, and the docs aren't ready yet."
+    private static let rewriteText = "QA needs two more days, and the docs aren't ready. We should probably move the launch to Friday."
 
     public static var rewriteScenarios: [Scenario] {
         func recording(_ m: HUDModel, on: Bool) {
             m.status = HUDStatus.listening
+            m.beginCapture()
             m.levels = .demo(peak: 0.7)
             m.pulsePhase = 0.4
             m.stable = "okay so the thing is we should probably move the launch to Friday"

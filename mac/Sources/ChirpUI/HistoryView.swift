@@ -232,6 +232,9 @@ private struct HistoryDetail: View {
                             }
                         }
                     }
+                    if let previous = entry.previousInsertion, previous != entry.rewritten {
+                        TextCard(title: "Before Use raw", copy: { model.copy(text: previous) }) { Text(previous) }
+                    }
                     if let rewritten = entry.rewritten {
                         TextCard(title: HistoryText.rewritten, copy: { model.copy(text: rewritten) },
                                  copyTitle: HistoryText.copyRewrite) { Text(rewritten) }

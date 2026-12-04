@@ -21,6 +21,8 @@ public struct DictationEntry: Codable, Sendable, Equatable, Identifiable, Custom
     public var style: String?
     /// History's "Rewrite this" result (#417), kept beside `text` and never in its place. Absent from older entries.
     public var rewritten: String?
+    /// The previous insertion when the user chose Use raw, which puts the original words back in the field.
+    public var previousInsertion: String?
     /// How `text` was produced (`literal` Transcribe or `organize` Rewrite), by its wire name so a value this version
     /// does not know never stops a day's entries from loading. Use `mode`.
     public var cleanupMode: String?
@@ -394,7 +396,7 @@ public actor DictationHistoryStore {
 
 public enum HistorySearch {
     public static func matches(_ entry: DictationEntry, _ query: String) -> Bool {
-        [entry.text, entry.raw ?? "", entry.rewritten ?? "", entry.appTitle].contains {
+        [entry.text, entry.raw ?? "", entry.previousInsertion ?? "", entry.rewritten ?? "", entry.appTitle].contains {
             $0.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
         }
     }
@@ -464,6 +466,7 @@ public enum HistoryRewriteFailure: Equatable, Sendable {
     public func usedRaw(_ id: UUID) async {
         _ = try? await store.update(id) { entry in
             guard let raw = entry.raw else { return }
+            entry.previousInsertion = entry.text
             entry.text = raw
             entry.raw = nil
             entry.mode = nil
