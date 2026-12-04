@@ -73,3 +73,12 @@
 {"id": "terms-notes-negative", "profile": "notes", "raw": "uh the cat clawed the sofa", "expected": "The cat clawed the sofa.", "must_keep": ["The cat clawed the sofa"], "must_drop": ["uh", "Claude"]}
 {"id": "terms-live-clawed", "profile": "live_notes", "raw": "we asked clawed code, um, to fix it", "expected": "We asked Claude Code to fix it.", "must_keep": ["We asked Claude Code to fix it"], "must_drop": ["um", "clawed"]}
 {"id": "terms-live-negative", "profile": "live_notes", "raw": "the cat clawed the sofa, um, and the bear clawed the door", "expected": "The cat clawed the sofa and the bear clawed the door.", "must_keep": ["The cat clawed the sofa", "the bear clawed the door"], "must_drop": ["Claude", "um"]}
+{"id": "spelled-repeated-name", "raw": "send it to Smith S M I T H", "expected": "Send it to Smith.", "must_keep": ["send it to Smith"], "must_drop": ["s m i t h"], "max_error_rate": 0}
+{"id": "spelled-name-cue", "raw": "my name is Z A R A", "expected": "My name is Zara.", "must_keep": ["my name is Zara"], "must_drop": ["z a r a"], "max_error_rate": 0}
+{"id": "spelled-word-cue", "raw": "the word is O R C H I D", "expected": "The word is orchid.", "must_keep": ["the word is orchid"], "must_drop": ["o r c h i d"], "max_error_rate": 0}
+{"id": "spelled-initialism", "raw": "Check the A P I docs.", "expected": "Check the A P I docs.", "must_keep": ["the A P I docs"], "must_drop": ["API"], "max_error_rate": 0}
+{"id": "spelled-mismatch", "raw": "Send it to Smith S M Y T H.", "expected": "Send it to Smith S M Y T H.", "must_keep": ["Smith S M Y T H"], "must_drop": ["Smyth"], "max_error_rate": 0}
+{"id": "spelled-uncued", "raw": "I wrote O R C H I D.", "expected": "I wrote O R C H I D.", "must_keep": ["O R C H I D"], "must_drop": ["orchid"], "max_error_rate": 0}
+{"id": "spelled-quoted", "raw": "Write 'Smith S M I T H' on the sign.", "expected": "Write 'Smith S M I T H' on the sign.", "must_keep": ["Smith S M I T H"], "must_drop": [], "max_error_rate": 0}
+{"id": "spelled-restart", "raw": "I went, I went to the store.", "expected": "I went, I went to the store.", "must_keep": ["I went I went to the store"], "must_drop": [], "max_error_rate": 0}
+{"id": "spelled-code-identifier", "profile": "code", "raw": "run git rebase dash i on branch a b c", "expected": "run git rebase -i on branch a b c", "alternatives": ["run git rebase dash i on branch a b c"], "must_keep": ["branch a b c"], "must_drop": ["abc"], "max_error_rate": 0}

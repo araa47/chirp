@@ -11,6 +11,7 @@ import httpx
 
 from .cleanup_worker import REWRITE_MAX_OUTPUT
 from .config import CorrectionConfig
+from .dictation_spelling import SPELLING_RULE, spelling_edits
 from .known_terms import respell
 from .learned import Learned
 from .managed_cleanup import ManagedCleanup
@@ -69,7 +70,7 @@ def rejected(raw: str, text: str, finish, profile=None, user_terms=(), *, litera
     if invalid_completion(raw, text, finish):
         return True
     # A known-term respelling ("clawed code" -> "Claude Code"), or one of the user's own exact
-    # heard -> term respellings, is the one licensed substitution.
+    # heard -> term respellings, is checked with the same guard.
     fixed = respell(raw, user_terms)
     return not (
         _guard(raw, text, profile, literal)
@@ -115,8 +116,8 @@ def same_value_kind(before: str, after: str) -> bool:
     )
 
 
-def faithful(raw: str, text: str) -> bool:
-    """Accept only ordered source words, with narrowly licensed deletions.
+def faithful(raw: str, text: str, *, allow_spelling: bool = True) -> bool:
+    """Accept ordered source words with licensed deletions and explicit spellings.
 
     Unlike a percentage cutoff this catches a single missing 'not' in a long input.
     No semantic guarantee is possible for arbitrary punctuation or ambiguous speech.
@@ -164,8 +165,16 @@ def faithful(raw: str, text: str) -> bool:
 
     # Optional words may also be retained. Alignment preserves order and multiplicity;
     # a set-overlap guard cannot distinguish 'I do not agree' from 'I do agree'.
+    # A spelling transition emits one word and skips exactly its licensed input span.
+    edits = spelling_edits(raw, matches) if allow_spelling else {}
+    pending: dict[int, set[int]] = {}
     reachable = {0}
     for i, word in enumerate(source):
+        if i in edits:
+            end, replacement = edits[i]
+            joined = {j + 1 for j in reachable if j < len(target) and target[j] == replacement}
+            if joined:
+                pending.setdefault(end, set()).update(joined)
         reachable = {
             following
             for j in reachable
@@ -174,7 +183,8 @@ def faithful(raw: str, text: str) -> bool:
                 + ([j + 1] if j < len(target) and word == target[j] else [])
             )
         }
-        if not reachable:
+        reachable.update(pending.pop(i + 1, ()))
+        if not reachable and not pending:
             return False
     if len(target) not in reachable:
         return False
@@ -421,7 +431,7 @@ def rewrite_faithful(raw: str, text: str) -> bool:
         return False  # No novel words: this includes invented facts and answers.
     if any(word not in REWRITE_OPTIONAL for word in source - target):
         # Keep bounded conservative repairs available without broadly licensing deletion.
-        return faithful(raw, text)
+        return faithful(raw, text, allow_spelling=False)
     if sum(target.values()) < max(1, sum(source.values()) * 0.5):
         return False
     # Keep substantive content in source order: reassigning an action to another
@@ -515,9 +525,12 @@ def code_faithful(raw: str, text: str) -> bool:
         r"\b\w+(?:[./_]\w+)+|(?<!\w)-[A-Za-z]\b|\b\w+\([^()]*\)", converted
     )
     if not (
-        (faithful(raw, text) and not (Counter(WORD.findall(text)) - Counter(WORD.findall(raw))))
+        (
+            faithful(raw, text, allow_spelling=False)
+            and not (Counter(WORD.findall(text)) - Counter(WORD.findall(raw)))
+        )
         or (
-            faithful(converted, text)
+            faithful(converted, text, allow_spelling=False)
             and not (Counter(WORD.findall(text)) - Counter(WORD.findall(converted)))
             and all(part in text for part in converted_fragments)
         )
@@ -656,6 +669,12 @@ class Corrector:
             return await self._process_notes(raw, prompt, selected, context)
         prompt = system_prompt(selected, instructions, correction_prompt, learned, literal=literal)
         user_terms = learned.terms if learned else ()
+        if (
+            selected.id != "code"
+            and not selected.rewrites
+            and spelling_edits(raw, list(WORD.finditer(raw)))
+        ):
+            prompt += "\n\n" + SPELLING_RULE
         try:
             async with asyncio.timeout(self.config.timeout):
                 text, finish = await self.complete(
