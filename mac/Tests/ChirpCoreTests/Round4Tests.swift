@@ -280,13 +280,60 @@ import Testing
         #expect(h.samples.allSatisfy { $0 == 0 })
     }
 
+    @Test func voiceBarsFollowTheMicrophoneBeforeAnyWordsArrive() throws {
+        let m = HUDModel()
+        m.status = HUDStatus.connecting
+        #expect(m.voiceBarSamples == nil)
+        m.beginCapture()
+        let silence = try #require(m.voiceBarSamples)
+        #expect(silence.count == 5 && silence.allSatisfy { $0 == 0 })
+
+        m.pushLevel(0.012)
+        m.pushLevel(0.15)
+        let speaking = try #require(m.voiceBarSamples)
+        #expect(m.stable.isEmpty && m.unstable.isEmpty)
+        #expect(Array(speaking.suffix(2)) == [0.012, 0.15].map { LevelHistory.normalize(rms: $0) })
+
+        m.pushLevel(0)
+        let falling = try #require(m.voiceBarSamples?.last)
+        let loud = try #require(speaking.last)
+        #expect(falling > 0 && falling < loud)
+        for _ in 0..<30 { m.pushLevel(0) }
+        #expect(m.voiceBarSamples?.allSatisfy { $0 < 0.01 } == true)
+
+        m.endCapture()
+        m.pushLevel(0.9)
+        #expect(m.voiceBarSamples == nil && m.levels.samples.allSatisfy { $0 == 0 })
+        m.beginCapture()
+        #expect(m.voiceBarSamples == silence)
+    }
+
+    @Test func reduceMotionKeepsTheListeningMarkSteadyAndRecordsWordLevels() {
+        let m = HUDModel()
+        m.reduceMotion = true
+        m.wordWaveform = true
+        m.beginCapture()
+        let initialHistory = m.levels
+        m.pushLevel(0.15)
+        #expect(m.isCapturing && m.voiceBarSamples == nil && m.levels == initialHistory)
+        #expect(!m.utterance.isEmpty)
+
+        let spoken = m.utterance.samples
+        m.endCapture()
+        m.pushLevel(0.5)
+        #expect(m.utterance.samples.count == spoken.count + 1)
+        #expect(m.voiceBarSamples == nil && m.levels == initialHistory)
+    }
+
     @Test func modelPushesAndResets() {
         let m = HUDModel()
+        m.beginCapture()
         m.pushLevel(0.3)
         m.status = HUDStatus.listening; m.indicator = .warning; m.cleaned = true
         #expect(m.levels.samples.last ?? 0 > 0)
         m.reset()
-        #expect(m.levels.samples.allSatisfy { $0 == 0 } && m.indicator == .waveform && !m.cleaned && m.status.isEmpty)
+        #expect(!m.isCapturing && m.levels.samples.allSatisfy { $0 == 0 })
+        #expect(m.indicator == .waveform && !m.cleaned && m.status.isEmpty)
     }
 
     @Test func statusWordingIsConcise() {
@@ -308,10 +355,11 @@ import Testing
             return NSHostingViewSize.of(HUDView(model: m))
         }
         let base = size { _ in }
-        // The HUD is a fixed full-length panel, whatever the indicator's width.
+        // The voice bars and the steady listening mark both fit the existing slot.
         #expect(base.height > 40 && base.width == HUDViewMetrics.width)
-        #expect(size { $0.reduceMotion = true } == base)
-        #expect(size { $0.increaseContrast = true } == base)
+        #expect(size { $0.beginCapture(); $0.pushLevel(0.15) } == base)
+        #expect(size { $0.beginCapture(); $0.reduceMotion = true } == base)
+        #expect(size { $0.beginCapture(); $0.increaseContrast = true } == base)
     }
 
     @Test func theHUDKeepsAFixedWidthAndWrapsInsteadOfGrowing() {

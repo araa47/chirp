@@ -154,6 +154,7 @@ private func timings(_ text: String, pace: Double = 0.3, length: Double = 0.25, 
 
     @Test func offByDefaultNothingChanges() {
         let m = HUDModel()
+        m.beginCapture()
         m.pushLevel(0.2)
         m.showWords(text: text, words: timings(text))
         #expect(!m.showsWordWaveform && m.wordCells.isEmpty && m.utterance.isEmpty)

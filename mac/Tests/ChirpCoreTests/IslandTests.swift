@@ -147,6 +147,36 @@ import Testing
         #expect(polishing.state == .polishing && polishing.body == .polishing("hello there") && polishing.style == "Chat")
     }
 
+    @Test func voiceBarsOccupyTheStatusSlotOnlyDuringCapture() {
+        let m = HUDModel()
+        m.status = HUDStatus.connecting
+        let connecting = IslandPresentation.of(m)
+        m.beginCapture()
+        m.pushLevel(0.02)
+        m.pushLevel(0.2)
+        let capturing = IslandPresentation.of(m)
+        #expect(capturing.glyph == .voiceBars && capturing.body == .none)
+        #expect(capturing.accessibilityLabel == connecting.accessibilityLabel)
+        for mode in [IslandMode.notch, .floating] {
+            #expect(IslandMetrics.size(for: capturing, mode: mode) == IslandMetrics.size(for: connecting, mode: mode))
+        }
+
+        m.status = HUDStatus.listening
+        m.stable = "Move the rehearsal"
+        let live = IslandPresentation.of(m)
+        #expect(live.glyph == .voiceBars && live.body == .transcript(stable: m.stable, unstable: ""))
+
+        m.reduceMotion = true
+        #expect(IslandPresentation.of(m) == live && m.voiceBarSamples == nil)
+
+        m.endCapture()
+        m.status = HUDStatus.finishing
+        m.pushLevel(0.5)
+        let finishing = IslandPresentation.of(m)
+        #expect(finishing.glyph != .voiceBars && finishing.body == live.body)
+        #expect(m.voiceBarSamples == nil && m.levels.samples.allSatisfy { $0 == 0 })
+    }
+
     @Test func rollingDictationKeepsTheNewestWords() {
         let m = HUDModel()
         m.status = HUDStatus.listening

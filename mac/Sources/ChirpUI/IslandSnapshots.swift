@@ -37,10 +37,17 @@ extension Snapshots {
         return [
             s("idle") { _ in },
             s("connecting") { $0.status = HUDStatus.connecting; $0.duration = nil },
-            s("listening") { $0.status = HUDStatus.listening; $0.levels = .demo(peak: 0.6) },
-            s("live") { $0.status = HUDStatus.listening; $0.levels = .demo(peak: 0.8); $0.stable = stable; $0.unstable = tail },
+            s("connecting-capturing") { $0.status = HUDStatus.connecting; demoCapture($0, peak: 0.85) },
+            s("listening-silence") { $0.status = HUDStatus.listening; $0.beginCapture() },
+            s("reduce-motion-live") {
+                $0.reduceMotion = true; $0.status = HUDStatus.listening; $0.stable = islandSentence
+                demoCapture($0, peak: 0.6)
+            },
+            s("listening") { $0.status = HUDStatus.listening; demoCapture($0, peak: 0.6) },
+            s("live") { $0.status = HUDStatus.listening; demoCapture($0, peak: 0.8); $0.stable = stable; $0.unstable = tail },
             s("overflow") {
                 $0.status = HUDStatus.listening
+                demoCapture($0, peak: 0.6)
                 $0.stable = "First paragraph\nSecond paragraph\n" + String(repeating: "W", count: 48)
                 $0.unstable = "\nLatest words"
             },
@@ -61,10 +68,15 @@ extension Snapshots {
         let corrected = FinalResult(text: islandCleaned, raw: islandRaw, corrected: true)
         let long = Array(repeating: "and then we should also check the rollout plan with the whole team", count: 4).joined(separator: ", ")
         let notchOnly: [Scenario] = [
-            island("rolling") { $0.status = HUDStatus.listening; $0.duration = "2:01 / 10:00"; $0.stable = long; $0.unstable = " and finally"; $0.levels = .demo(peak: 0.8) },
-            island("private") { $0.status = HUDStatus.listening; $0.privateSession = true; $0.stable = islandSentence; $0.levels = .demo(peak: 0.6) },
+            island("rolling") { $0.status = HUDStatus.listening; $0.duration = "2:01 / 10:00"; $0.stable = long; $0.unstable = " and finally"; demoCapture($0, peak: 0.8) },
+            island("private") { $0.status = HUDStatus.listening; $0.privateSession = true; $0.stable = islandSentence; demoCapture($0, peak: 0.6) },
             island("duration-limit") { $0.status = HUDStatus.finishing; $0.duration = "10:00 / 10:00"; $0.stable = islandSentence },
-            island("finishing") { $0.status = HUDStatus.finishing; $0.stable = islandSentence },
+            island("finishing") {
+                demoCapture($0, peak: 0.85)
+                $0.endCapture()
+                $0.status = HUDStatus.finishing
+                $0.stable = islandSentence
+            },
             island("inserting") { $0.status = HUDStatus.inserting; $0.stable = islandCleaned; $0.duration = nil },
             island("done-cleaned") { islandOutcome(.inserted(.ax), final: corrected, to: $0) },
             island("done-return-sent") { islandOutcome(.inserted(.ax), final: FinalResult(text: islandCleaned), to: $0); $0.status += HUDStatus.returnSent },
@@ -80,19 +92,18 @@ extension Snapshots {
             island("learned") { $0.status = "Learned: Kubernetes"; $0.indicator = .sparkle; $0.duration = nil },
             island("keep-ready-hint") { $0.status = KeepLoadedHint.message; $0.indicator = .sparkle; $0.duration = nil },
             island("debug-idle") { $0.debugRetention = true },
-            island("debug-listening") { $0.status = HUDStatus.listening; $0.debugRetention = true; $0.privateSession = true; $0.stable = islandSentence; $0.levels = .demo(peak: 0.5) },
+            island("debug-listening") { $0.status = HUDStatus.listening; $0.debugRetention = true; $0.privateSession = true; $0.stable = islandSentence; demoCapture($0, peak: 0.5) },
             island("debug-done") { islandOutcome(.inserted(.ax), final: corrected, showChanges: true, to: $0); $0.debugRetention = true },
-            island("reduce-motion-live") { $0.reduceMotion = true; $0.status = HUDStatus.listening; $0.stable = islandSentence; $0.levels = .demo(peak: 0.6) },
             island("reduce-motion-polishing") { $0.reduceMotion = true; $0.beginPolishing(raw: islandRaw, style: "Chat") },
-            island("contrast-live") { $0.increaseContrast = true; $0.status = HUDStatus.listening; $0.stable = islandSentence; $0.unstable = " about"; $0.levels = .demo(peak: 0.6) },
+            island("contrast-live") { $0.increaseContrast = true; $0.status = HUDStatus.listening; $0.stable = islandSentence; $0.unstable = " about"; demoCapture($0, peak: 0.6) },
             island("contrast-done") { $0.increaseContrast = true; islandOutcome(.inserted(.ax), final: corrected, showChanges: true, to: $0) },
-            island("wide-notch", notch: CGSize(width: 236, height: 38)) { $0.status = HUDStatus.listening; $0.stable = islandSentence; $0.levels = .demo(peak: 0.6) },
+            island("wide-notch", notch: CGSize(width: 236, height: 38)) { $0.status = HUDStatus.listening; $0.stable = islandSentence; demoCapture($0, peak: 0.6) },
         ]
         let floatingExtra: [Scenario] = [
-            island("private", mode: .floating) { $0.status = HUDStatus.listening; $0.privateSession = true; $0.stable = islandSentence; $0.levels = .demo(peak: 0.6) },
-            island("debug-listening", mode: .floating) { $0.status = HUDStatus.listening; $0.debugRetention = true; $0.stable = islandSentence; $0.levels = .demo(peak: 0.5) },
+            island("private", mode: .floating) { $0.status = HUDStatus.listening; $0.privateSession = true; $0.stable = islandSentence; demoCapture($0, peak: 0.6) },
+            island("debug-listening", mode: .floating) { $0.status = HUDStatus.listening; $0.debugRetention = true; $0.stable = islandSentence; demoCapture($0, peak: 0.5) },
             island("copied", mode: .floating) { islandOutcome(.copied, final: FinalResult(text: islandCleaned), to: $0) },
-            island("contrast-live", mode: .floating) { $0.increaseContrast = true; $0.status = HUDStatus.listening; $0.stable = islandSentence; $0.levels = .demo(peak: 0.6) },
+            island("contrast-live", mode: .floating) { $0.increaseContrast = true; $0.status = HUDStatus.listening; $0.stable = islandSentence; demoCapture($0, peak: 0.6) },
         ]
         return islandStates(.notch) + notchOnly + islandStates(.floating) + floatingExtra
     }
