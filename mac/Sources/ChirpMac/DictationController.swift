@@ -59,7 +59,10 @@ final class DictationController {
             guard let self else { return }
             if self.privateSession.isActive {
                 self.learning?.watcher.cancel()
-                if self.machine.state.isActive { self.privateDictation = true }
+                self.recoveryPrivacyChanged(discardAll: true)
+                if self.machine.state.isActive {
+                    self.privateDictation = true
+                }
             }
             self.hud.model.privateSession = self.privateSession.isActive || (self.machine.state.isActive && self.privateDictation)
             self.onChange?()
@@ -74,6 +77,11 @@ final class DictationController {
     }
 
     private var session: RollingDictationSession?
+    private var recoveryCapture: RecoveryAudioCapture?
+    private var pendingRecovery: [UUID: (capture: RecoveryAudioCapture, bundleID: String?)] = [:]
+    private var latestPartial = ""
+    /// Retry must never take over the HUD or write the clipboard after another dictation has started.
+    var recoveryPresentationEpoch: Int { epoch }
     private var eventTask: Task<Void, Never>?
     private var epoch = 0
     private var pendingFinal: FinalResult?
@@ -368,6 +376,11 @@ final class DictationController {
         case .finalize: finalize()
         case .cancel: teardown(cancelServer: true); hud.hide(); inserter.forgetUndo()
         case .abort(let message):
+            let accidentalHold = message == DictationMachine.holdHint
+            if !accidentalHold {
+                stopCapture()
+                persistFailedAudio(status: pendingFinal?.correctionError == "segment" ? .partlyDelivered : .failed)
+            }
             teardown(cancelServer: true)
             inserter.forgetUndo()
             hud.model.status = message
@@ -384,6 +397,7 @@ final class DictationController {
     private func begin() {
         epoch += 1
         let myEpoch = epoch
+        latestPartial = ""
         pendingFinal = nil
         polishingRaw = nil
         rawInsertTask = nil
@@ -402,6 +416,12 @@ final class DictationController {
         captureStartedAt = nil
         capturedSeconds = 0
         privateDictation = privateSession.isActive
+        let bundleID = target.bundleID
+        if let history, !privateDictation, !SystemInsertion.focusedFieldIsSecure(), Self.allowsRecovery(for: bundleID) {
+            recoveryCapture = RecoveryAudioCapture(directory: history.store.directory) {
+                Self.allowsRecovery(for: bundleID) && !IsSecureEventInputEnabled()
+            }
+        }
         hud.model.privateSession = privateDictation
         continuous = settings.continuousListening
         machine.continuous = continuous
@@ -468,32 +488,24 @@ final class DictationController {
                 return StreamSession(config: config, options: segment)
             })
         self.session = session
+        let collector = recoveryCapture
         let sink = DictationCaptureSink(mode: machine.mode, continuous: continuous, autoStopSilence: settings.autoStopSilence,
-                                        send: { session.sendAudio($0) }) { [weak self] level, elapsed in
+                                        send: { session.sendAudio($0) },
+                                        captureRecovery: { frame in collector?.append(frame) },
+                                        onLevel: { [weak self] level, elapsed in
             Task { @MainActor in
                 guard let self, self.epoch == myEpoch else { return }
                 self.hud.model.pushLevel(level.rms)
                 let duration = DictationCaptureSink.durationLabel(elapsed, continuous: continuous)
                 if self.hud.model.duration != duration { self.hud.model.duration = duration }
             }
-        } onSilence: { [weak self] in
-            Task { @MainActor in
-                guard let self, self.epoch == myEpoch, self.machine.state.isActive else { return }
-                self.send(.failed("No microphone signal"))
-            }
-        } onAutoStop: { [weak self] in
-            Task { @MainActor in
-                guard let self, self.epoch == myEpoch else { return }
-                self.send(.silence)
-            }
-        } onLimit: { [weak self] in
-            // The whole dictation, across ordered rolling sockets, is limited to ten minutes.
-            Task { @MainActor in
-                guard let self, self.epoch == myEpoch, self.machine.state == .listening else { return }
-                chirpLog.info("dictation limit reached seconds=\(Int(DictationCaptureSink.limitSeconds), privacy: .public)")
-                self.send(.toggle)
-            }
-        }
+        }, onSilence: { [weak self] in
+            Task { @MainActor in guard let self, self.epoch == myEpoch, self.machine.state.isActive else { return }; self.send(.failed("No microphone signal")) }
+        }, onAutoStop: { [weak self] in
+            Task { @MainActor in guard let self, self.epoch == myEpoch else { return }; self.send(.silence) }
+        }, onLimit: { [weak self] in
+            Task { @MainActor in guard let self, self.epoch == myEpoch, self.machine.state == .listening else { return }; self.send(.toggle) }
+        })
         do { try mic.open() } catch {
             mic.close()
             // Called from `begin`, inside `send`: report the failure after it returns.
@@ -521,6 +533,62 @@ final class DictationController {
         }
     }
 
+    private nonisolated static func allowsRecovery(for bundleID: String?) -> Bool {
+        HistoryPolicy.shouldRetainFailureAudio(historyEnabled: settings.historyEnabled, isPrivate: false, secureField: false,
+                                               bundleID: bundleID, excluded: settings.historyExcludedApps)
+    }
+
+    func recoveryPrivacyChanged(discardAll: Bool = false) {
+        if discardAll || !Self.allowsRecovery(for: target.bundleID) {
+            recoveryCapture?.discard()
+            recoveryCapture = nil
+        }
+        for pending in pendingRecovery.values where discardAll || !Self.allowsRecovery(for: pending.bundleID) {
+            pending.capture.discard()
+        }
+    }
+
+    /// Stop the mic before sealing, then detach this capture before any task can start another dictation.
+    private func persistFailedAudio(status: DictationDeliveryStatus) {
+        guard let capture = recoveryCapture else { return }
+        recoveryCapture = nil
+        guard let history, !privateDictation, !privateSession.isActive, !SystemInsertion.focusedFieldIsSecure(),
+              Self.allowsRecovery(for: target.bundleID) else { capture.discard(); return }
+        let audio: StagedRecoveryAudio
+        do {
+            guard let sealed = try capture.finish() else { return }
+            audio = sealed
+        } catch {
+            chirpLog.info("dictation recovery staging failed")
+            return
+        }
+        let failureText = [pendingFinal?.text, polishingRaw, latestPartial].compactMap { $0 }.first { !$0.isEmpty } ?? ""
+        var entry = DictationEntry(id: capture.rowID, date: Date(), text: failureText, raw: pendingFinal?.raw,
+                                   bundleID: target.bundleID, appName: target.name,
+                                   duration: Double(audio.byteCount / 2) / PCMConverter.sampleRate,
+                                   style: startOptions.correction || rewriteOn ? startOptions.correctionProfile : nil,
+                                   deliveryStatus: status)
+        entry.mode = rewriteOn ? .organize : .literal
+        let presentationEpoch = epoch + 1   // abort tears down synchronously before this task starts
+        pendingRecovery[entry.id] = (capture, entry.bundleID)
+        Task { [weak self] in
+            guard let self else { capture.discard(); return }
+            defer { self.pendingRecovery[entry.id] = nil }
+            if self.privateSession.isActive || SystemInsertion.focusedFieldIsSecure() { capture.discard() }
+            do {
+                guard try await history.store.recordFailure(entry, audio: audio) else { return }
+                await history.reload()
+                guard self.epoch == presentationEpoch, case .error = self.machine.state else { return }
+                let message = "Audio saved — Retry from the menu or History"
+                self.hud.model.status = message
+                self.hud.announce(message)
+                self.hud.hide(after: 3.5)
+            } catch {
+                chirpLog.info("recovery audio save failed")
+            }
+        }
+    }
+
     private func handle(_ event: StreamEvent) {
         switch event {
         case .message(.ready(_, _, let debug)):
@@ -528,6 +596,7 @@ final class DictationController {
             send(.serverReady)
         case .message(.partial(_, let text, let stable, let words)):
             guard [.connecting, .listening, .finalizing].contains(machine.state) else { return }
+            latestPartial = text
             let (s, u) = splitPartial(text: text, stable: stable)
             hud.model.stable = s
             hud.model.unstable = u
@@ -541,6 +610,11 @@ final class DictationController {
             guard machine.state == .finalizing else { return }
             beginPolishing(raw: raw, profile: profile, words: words)
         case .message(.final(let f)):
+            if f.correctionError == "segment" {
+                pendingFinal = f
+                send(.failed("Dictation was only partly delivered"))
+                return
+            }
             if machine.state == .listening || machine.state == .connecting { send(.toggle) }
             if machine.state == .correcting { endPolishWait() }
             pendingFinal = f
@@ -629,6 +703,9 @@ final class DictationController {
     }
 
     private func teardown(cancelServer: Bool) {
+        recoveryCapture?.discard()
+        recoveryCapture = nil
+        latestPartial = ""
         epoch += 1   // invalidates every in-flight callback of the old session
         autoEnterTarget = nil
         hud.model.rewriteOffered = false
@@ -650,6 +727,9 @@ final class DictationController {
 
     private func insert() {
         // Consume the final: nothing but the inserter's short-lived undo state may outlive this insertion.
+        recoveryCapture?.discard()
+        recoveryCapture = nil
+        latestPartial = ""
         guard let final = pendingFinal else { send(.insertionFinished); return }
         pendingFinal = nil
         polishingRaw = nil
@@ -972,7 +1052,7 @@ extension DictationController {
 
 extension DictationController {
     /// The newest dictation's text: this run's (`lastDictation`), else history's newest entry.
-    func lastDictationText() -> String? { lastDictation?.text ?? history?.recent(1).first?.text }
+    func lastDictationText() -> String? { lastDictation?.text ?? history?.entries.first(where: { !$0.isRecoverableFailure })?.text }
 
     /// Paste Last Dictation (⌃⌥V by default, and the menu): the newest dictation into the focused field again, through
     /// `insert` (History's Insert Again, which first steps Chirp aside when its own window is in front). With none, a

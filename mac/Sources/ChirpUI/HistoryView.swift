@@ -71,12 +71,19 @@ private struct HistorySidebar: View {
     }
 
     @ViewBuilder private func menu(_ entry: DictationEntry) -> some View {
-        Button(HistoryText.insertAgain) { model.onInsertAgain(entry) }
-        Button(HistoryText.copy) { model.copy(entry) }
-        if entry.cleaned { Button(HistoryText.copyRaw) { model.copy(entry, raw: true) } }
-        Button(HistoryText.addToNotes) { model.onAddToNotes(entry) }
-        if model.canTeach { Button(HistoryText.teach) { model.beginTeaching(entry) } }
-        Divider()
+        if entry.isRecoverableFailure {
+            if model.canRetry(entry) {
+                Button(HistoryText.retry) { model.onRetry(entry) }.disabled(model.retryingID != nil)
+            }
+            if !entry.text.isEmpty { Button(HistoryText.copy) { model.copy(entry) } }
+        } else {
+            Button(HistoryText.insertAgain) { model.insertAgain(entry) }
+            Button(HistoryText.copy) { model.copy(entry) }
+            if entry.cleaned { Button(HistoryText.copyRaw) { model.copy(entry, raw: true) } }
+            Button(HistoryText.addToNotes) { model.onAddToNotes(entry) }
+            if model.canTeach { Button(HistoryText.teach) { model.beginTeaching(entry) } }
+            Divider()
+        }
         Button(HistoryText.delete, role: .destructive) { model.delete(entry.id) }
     }
 
@@ -132,7 +139,10 @@ private struct HistoryRow: View {
                         .pondFont(12, weight: .semibold)
                         .foregroundStyle(ink.title)
                         .lineLimit(1)
-                    if entry.cleaned { PolishedBadge() }
+                    if entry.isRecoverableFailure {
+                        Text(entry.deliveryStatus == .partlyDelivered ? HistoryText.partlyDelivered : HistoryText.failed)
+                            .pondFont(11, weight: .semibold).foregroundStyle(NotesInk.secondary)
+                    } else if entry.cleaned { PolishedBadge() }
                     if textScale <= 1.3 { Spacer(minLength: 4) }
                     Text(HistoryText.time(entry.date, calendar: model.calendar))
                         .pondFont(12)
@@ -140,7 +150,7 @@ private struct HistoryRow: View {
                         .monospacedDigit()
                         .fixedSize()
                 }
-                Text(entry.text.split(whereSeparator: \.isNewline).joined(separator: " "))
+                Text(entry.text.isEmpty && model.hasRetryAudio(entry) ? "Audio saved for Retry" : entry.text.split(whereSeparator: \.isNewline).joined(separator: " "))
                     .pondFont(12.5)
                     .foregroundStyle(ink.snippet)
                     .lineLimit(2)
@@ -215,8 +225,24 @@ private struct HistoryDetail: View {
                 VStack(alignment: .leading, spacing: 18) {
                     header(entry)
                     actions(entry)
-                    TextCard(title: entry.mode == .organize ? HistoryText.insertedRewrite : HistoryText.inserted,
-                             copy: { model.copy(text: entry.text) }) { Text(entry.text) }
+                    if let feedback = model.retryFeedback {
+                        Text(feedback).font(.callout).foregroundStyle(.secondary)
+                    }
+                    if entry.isRecoverableFailure {
+                        TextCard(title: entry.deliveryStatus == .partlyDelivered ? HistoryText.partlyDelivered : HistoryText.failed) {
+                            if model.canRetry(entry) {
+                                Text("The captured audio is encrypted on this Mac for up to 24 hours. Retry copies the result to the clipboard.")
+                            } else if model.hasRetryAudio(entry) {
+                                Text("Turn on History to retry this dictation.")
+                            } else {
+                                Text(HistoryText.retryUnavailable)
+                            }
+                        }
+                        if !entry.text.isEmpty { TextCard(title: "Captured transcript") { Text(entry.text) } }
+                    } else {
+                        TextCard(title: entry.mode == .organize ? HistoryText.insertedRewrite : HistoryText.inserted,
+                                 copy: { model.copy(text: entry.text) }) { Text(entry.text) }
+                    }
                     if let raw = entry.raw, entry.mode == .organize {
                         // A Rewrite is not a word-for-word edit, so what was said shows whole rather than as a diff.
                         TextCard(title: HistoryText.said, copy: { model.copy(text: raw) }) { Text(raw) }
@@ -277,8 +303,19 @@ private struct HistoryDetail: View {
     }
 
     @ViewBuilder private func actionButtons(_ entry: DictationEntry) -> some View {
+        if entry.isRecoverableFailure {
+            if model.canRetry(entry) {
+                Button { model.onRetry(entry) } label: {
+                    Label(model.retryingID == entry.id ? "Retrying…" : HistoryText.retry, systemImage: "arrow.clockwise")
+                }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.retryingID != nil)
+                    .fixedSize()
+            }
+            if !entry.text.isEmpty { Button(HistoryText.copy) { model.copy(entry) }.fixedSize() }
+        } else {
             Button {
-                model.onInsertAgain(entry)
+                model.insertAgain(entry)
             } label: {
                 Label(HistoryText.insertAgain, systemImage: "text.insert")
             }
@@ -323,14 +360,15 @@ private struct HistoryDetail: View {
                         if !Task.isCancelled { model.flash = nil }
                     }
             }
-            Button(role: .destructive) {
-                model.delete(entry.id)
-            } label: {
-                Image(systemName: "trash")
-            }
-            .fixedSize()
-            .accessibilityLabel(HistoryText.delete)
-            .help("Deletes this dictation from the history (Undo brings it back)")
+        }
+        Button(role: .destructive) {
+            model.delete(entry.id)
+        } label: {
+            Image(systemName: "trash")
+        }
+        .fixedSize()
+        .accessibilityLabel(HistoryText.delete)
+        .help("Deletes this dictation from the history (Undo brings it back)")
     }
 }
 

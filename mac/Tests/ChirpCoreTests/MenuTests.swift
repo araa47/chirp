@@ -697,6 +697,19 @@ import Testing
         #expect(MenuAction.insertDictation("id1").payload == "id1")
     }
 
+    @Test func failedDictationRetryIsOfferedOnlyWhenAvailableAndDisabledWhileBusy() {
+        let title = "Retry Last Failed Dictation"
+        #expect(entry(inputs(), title) == nil)
+        #expect(entry(inputs { $0.hasRetryableFailure = true }, title)?.action == .retryLastFailure)
+        #expect(entry(inputs { $0.hasRetryableFailure = true; $0.historyEnabled = false }, title) == nil)
+        let dictating = inputs { $0.hasRetryableFailure = true; $0.state = .listening }
+        #expect(entry(dictating, title)?.isEnabled == false)
+        let privateSession = inputs { $0.hasRetryableFailure = true; $0.privateSession = true }
+        #expect(entry(privateSession, title)?.isEnabled == false)
+        let retrying = inputs { $0.hasRetryableFailure = true; $0.retryingRecovery = true }
+        #expect(entry(retrying, "Retrying Failed Dictation…")?.isEnabled == false)
+    }
+
     @Test func emptyOffAndBusyStates() throws {
         #expect(entry(inputs(), "Recent Dictations")?.submenu?.map(\.title) == ["No dictations yet"])
         #expect(entry(inputs { $0.historyEnabled = false }, "Recent Dictations")?.submenu?.map(\.title) == ["History is off"])

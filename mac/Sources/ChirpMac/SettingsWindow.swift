@@ -9,6 +9,7 @@ import SwiftUI
 final class SettingsWindowController: NSObject, NSTextFieldDelegate {
     /// Called after the hotkey preset changes so the app can re-register it.
     var onHotkeyChange: (() -> Void)?
+    var onHistoryPrivacyChange: (() -> Void)?
     /// One of the shortcut recorders started or stopped listening.
     var onRecordingChanged: ((Bool) -> Void)?
     /// Start/Stop Notes, Open Notes or Use raw changed (recorded or reset).
@@ -444,7 +445,10 @@ final class SettingsWindowController: NSObject, NSTextFieldDelegate {
         form.openHistory.action = #selector(openHistory)
         form.clearHistory.target = self
         form.clearHistory.action = #selector(clearHistory)
-        form.historyApps.onChange = { settings.historyExcludedApps = $0 }
+        form.historyApps.onChange = { [weak self] in
+            settings.historyExcludedApps = $0
+            self?.onHistoryPrivacyChange?()
+        }
         form.learnFromEdits.target = self
         form.learnFromEdits.action = #selector(toggleLearning(_:))
         form.showLearned.target = self
@@ -869,9 +873,9 @@ final class SettingsWindowController: NSObject, NSTextFieldDelegate {
 
     /// On keeps new dictations at once. Off asks whether to delete what is already kept (Cancel leaves it on).
     @objc private func toggleHistory(_ sender: NSControl) {
-        guard !sender.isToggleOn else { settings.historyEnabled = true; refresh(); return }
+        guard !sender.isToggleOn else { settings.historyEnabled = true; onHistoryPrivacyChange?(); refresh(); return }
         let count = history?.entries.count ?? 0
-        guard count > 0, let window else { settings.historyEnabled = false; refresh(); return }
+        guard count > 0, let window else { settings.historyEnabled = false; onHistoryPrivacyChange?(); refresh(); return }
         let alert = NSAlert()
         alert.messageText = HistorySettingsText.turnOffTitle
         alert.informativeText = HistorySettingsText.turnOffDetail(count)
@@ -884,9 +888,11 @@ final class SettingsWindowController: NSObject, NSTextFieldDelegate {
             switch response {
             case .alertFirstButtonReturn:
                 settings.historyEnabled = false
+                self.onHistoryPrivacyChange?()
                 Task { await self.history?.clear(); self.refresh() }
             case .alertSecondButtonReturn:
                 settings.historyEnabled = false
+                self.onHistoryPrivacyChange?()
             default:
                 break
             }

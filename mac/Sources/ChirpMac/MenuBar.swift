@@ -47,6 +47,9 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         var lastDictation: () -> LastDictation? = { nil }
         var pasteLast: () -> Void = {}
         var copyLast: () -> Void = {}
+        var hasRetryableFailure: () -> Bool = { false }
+        var retryingRecovery: () -> Bool = { false }
+        var retryLastFailure: () -> Void = {}
         var pasteLastShortcut: () -> String? = { nil }
         var historyShortcut: () -> String? = { nil }
     }
@@ -161,6 +164,11 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     // MARK: menu
 
+    func refresh() {
+        refreshIcon()
+        if let menu = item.menu, NSApp.isActive { build(menu) }
+    }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         Task { await controller.refreshHealth() }
         build(menu)
@@ -200,6 +208,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         inputs.historyEnabled = actions.historyEnabled()
         inputs.recentDictations = actions.recentDictations()
         inputs.lastDictation = actions.lastDictation()
+        inputs.hasRetryableFailure = actions.hasRetryableFailure()
+        inputs.retryingRecovery = actions.retryingRecovery()
         inputs.pasteLastShortcut = actions.pasteLastShortcut()
         inputs.historyShortcut = actions.historyShortcut()
         inputs.now = Date()
@@ -296,6 +306,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         case .toggleShowInNotch: #selector(toggleShowInNotch)
         case .pasteLast: #selector(pasteLast)
         case .copyLast: #selector(copyLast)
+        case .retryLastFailure: #selector(retryLastFailure)
         }
     }
 
@@ -326,6 +337,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func showHistory() { actions.showHistory(nil) }
     @objc private func pasteLast() { actions.pasteLast() }
     @objc private func copyLast() { actions.copyLast() }
+    @objc private func retryLastFailure() { actions.retryLastFailure() }
     @objc private func insertDictation(_ sender: NSMenuItem) {
         if let id = sender.representedObject as? String { actions.insertDictation(id) }
     }

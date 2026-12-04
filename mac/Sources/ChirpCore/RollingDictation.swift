@@ -62,6 +62,7 @@ public final class RollingDictationSession: @unchecked Sendable {
     private var organizing = false
     private var organizeTask: Task<Void, Never>?
     private var organizeDeadline: Task<Void, Never>?
+    private var incomplete = false
 
     private final class Segment: @unchecked Sendable {
         let stream: StreamSession
@@ -285,8 +286,10 @@ public final class RollingDictationSession: @unchecked Sendable {
                 publish()
             case .message(.error), .closed:
                 if segment.finishing {
-                    let heard = segment.raw ?? segment.partial
-                    segment.final = FinalResult(text: heard, correctionError: "segment")
+                    // A raw transcript from correcting covers the whole segment. A partial does not.
+                    let error = segment.raw == nil ? "segment" : "timeout"
+                    incomplete = incomplete || segment.raw == nil
+                    segment.final = FinalResult(text: segment.raw ?? segment.partial, correctionError: error)
                     segment.deadline?.cancel()
                     Task { await segment.stream.close() }
                     publish()
@@ -304,17 +307,17 @@ public final class RollingDictationSession: @unchecked Sendable {
             let raw = Self.join(finals.map { $0.raw.trimmingCharacters(in: .whitespacesAndNewlines) })
             let single = finals.count == 1
             let result = FinalResult(text: text, raw: raw, corrected: finals.contains(where: \.corrected),
-                                     correctionError: finals.compactMap(\.correctionError).first,
+                                     correctionError: incomplete ? "segment" : finals.compactMap(\.correctionError).first,
                                      timings: single ? finals.first?.timings : nil,
                                      words: single ? finals.first?.words : nil,
                                      cleanupMode: single ? finals.first?.cleanupMode : nil)
-            if !single, mode == .organize, let organize, let rewrite,
+            if !incomplete, !single, mode == .organize, let organize, let rewrite,
                !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 rewriteWhole(raw: raw, transcribed: result, organize: organize, timeout: rewrite.timeout)
                 return
             }
             deliver(result)
-        } else if !announcedPolishing, segments.allSatisfy({ $0.raw != nil || $0.final != nil }) {
+        } else if !incomplete, !announcedPolishing, segments.allSatisfy({ $0.raw != nil || $0.final != nil }) {
             announcedPolishing = true
             output.yield(.message(.correcting(seq: 0, raw: Self.join(segments.map { $0.final?.raw ?? $0.raw ?? "" }),
                                               profile: segments.count == 1 && segments[0].rewriting ? CorrectionProfile.rewriteID : "",

@@ -56,6 +56,33 @@ private func samples(_ seconds: TimeInterval) -> Int { Int((seconds * PCMConvert
         if let cue { mic.excludeCue(at: clock.now(), length: SoundTiming.muteWindow(cueDuration: cue)) }
     }
 
+    @Test func recoveryReceivesTheSameCueMutedAudioAndTrailingFrameAsTheTransport() async throws {
+        let fixture = RecoveryFixture()
+        defer { fixture.cleanUp() }
+        let (mic, engine, clock) = make()
+        let sent = SentAudio()
+        let staged = RecoveryAudioCapture(directory: fixture.directory, allowed: { true })
+        let sink = DictationCaptureSink(mode: .autoStop, continuous: true, autoStopSilence: 1,
+                                        send: { sent.add($0, false) }, captureRecovery: { staged.append($0) },
+                                        onLevel: { _, _ in }, onSilence: {})
+        try mic.open()
+        mic.attach { frame, muted in sink.handle(frame, muted: muted) }
+        mic.excludeCue(at: clock.now(), length: SoundTiming.muteWindow(cueDuration: Self.chirpCue))
+        engine.deliver(seconds: 0.523)
+        mic.close()
+        let audio = try #require(try staged.finish())
+        let row = DictationEntry(id: staged.rowID, date: fixture.clock.now, deliveryStatus: .failed)
+        #expect(try await fixture.store.recordFailure(row, audio: audio))
+        let saved = try #require(try await fixture.store.entry(row.id))
+        let source = try await fixture.source(saved)
+        let recovered = try await source.segment(at: 0)
+        #expect(recovered == sent.data)
+        let mutedBytes = samples(SoundTiming.muteWindow(cueDuration: Self.chirpCue)) * 2
+        #expect(recovered.prefix(mutedBytes).allSatisfy { $0 == 0 })
+        #expect(recovered.dropFirst(mutedBytes).contains { $0 != 0 })
+        #expect(recovered.count % PCMConverter.frameBytes > 0)
+    }
+
     @Test func soundsOnOrOffTheFirstSampleIsCapturedAtTheSameTime() throws {
         var latency: [Bool: TimeInterval] = [:]
         for soundsOn in [false, true] {
@@ -291,6 +318,9 @@ private final class ConnectingSocket: StreamTransport, @unchecked Sendable {
     }
 
     @Test func anAccidentalTapStillCancelsCleanly() async throws {
+        let fixture = RecoveryFixture()
+        defer { fixture.cleanUp() }
+        let staged = RecoveryAudioCapture(directory: fixture.directory, allowed: { true })
         var machine = DictationMachine(mode: .holdToTalk)
         let engine = FakeEngine()
         let mic = DictationMic(capture: AudioCapture(engine: engine))
@@ -301,14 +331,17 @@ private final class ConnectingSocket: StreamTransport, @unchecked Sendable {
         })
         #expect(machine.handle(.hotkeyDown(at: 0)) == [.start])
         try mic.open()   // at once: no cue wait
-        mic.attach { frame, _ in session.sendAudio(frame) }
+        mic.attach { frame, _ in staged.append(frame); session.sendAudio(frame) }
         await session.open()
         engine.deliver(seconds: 0.1)
         #expect(machine.handle(.hotkeyUp(at: 0.1)) == [.abort(DictationMachine.holdHint)])
         #expect(machine.state == .error(DictationMachine.holdHint))
         // The controller's teardown: microphone first, then the socket is told to discard.
+        staged.discard()
         mic.close()
         await session.cancel()
+        #expect(try staged.finish() == nil)
+        #expect(socket.sentTexts.contains(ClientMessage.cancel))
         #expect(!mic.isOpen && engine.taps == 0)
         engine.deliver(seconds: 0.1)
         var finals = 0

@@ -152,6 +152,14 @@ It sends explicit pause and play commands through MediaRemote (never the play/pa
 
 If the input is digitally silent for 1.5 s you get "No microphone signal" and the session is cancelled. With Keep listening until I stop that only applies before the microphone has carried any sound; later digital silence is a pause.
 
+### Recovering an undelivered dictation
+
+If delivery fails or only part of a rolling dictation reaches the server, Chirp can keep the captured, cue-muted audio as a failed item in Dictation History. Select **Retry** in History or **Retry Last Failed Dictation** in Chirp’s menu to send the recording to the local Mac server at `http://127.0.0.1:7821`. A successful retry copies the result to the clipboard. Chirp remembers the original app, its style and whether you chose Rewrite. If Rewrite is unavailable, Retry keeps the transcribed words. Retry failures leave the encrypted audio available for another attempt.
+
+Recovery audio is staged in bounded, encrypted chunks only while dictating and persisted with AES-GCM under Chirp's private History directory after failed or incomplete delivery. Each recording uses its own random key, kept inside the sealed History day file protected by the non-synchronizing Keychain history key. Each block authenticates the row, recording and block position. No plaintext audio temporary file is written. Retained audio expires after 24 hours, independent of the text History retention setting, including **Forever**. Complete delivery and cancellation discard staged audio. Deleting the row, clearing History, expiry and successful Retry remove retained audio. Undo restores the row’s text and metadata. For continuous listening, Retry reads the recording in server-sized segments and marks each later segment as a continuation.
+
+Recovery follows History, Private session, secure-field and the explicit Never keep app list. Chirp checks these settings at capture and save time. App exclusions use the app that was frontmost when dictation began. Use the explicit Private session control for private browsing windows. Recovery requires the History Keychain key to save a recording.
+
 ### Clean-up
 
 **Clean-up** (menu submenu or Settings → Clean-up, off by default) asks the server to clean up the final text; it is the protocol's `correction` flag.

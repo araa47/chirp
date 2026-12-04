@@ -23,6 +23,10 @@ public enum HistoryText {
     public static let changes = "What clean-up changed"
     public static let changesFootnote = "Struck-through words are what you said that clean-up removed; underlined words were added or changed."
     public static let inserted = "What was inserted"
+    public static let failed = "Dictation not delivered"
+    public static let partlyDelivered = "Partly delivered"
+    public static let retry = "Retry"
+    public static let retryUnavailable = "Retry audio is no longer available"
     public static let insertAgain = "Insert Again"
     public static let copy = "Copy"
     public static let copyRaw = "Copy Original"
@@ -130,6 +134,12 @@ public struct HistoryToast: Equatable, Sendable {
 
     @ObservationIgnored public var onCopy: (String) -> Void = { _ in }
     @ObservationIgnored public var onInsertAgain: (DictationEntry) -> Void = { _ in }
+
+    public func insertAgain(_ entry: DictationEntry) {
+        guard !entry.isRecoverableFailure else { return }
+        onInsertAgain(entry)
+    }
+
     @ObservationIgnored public var onAddToNotes: (DictationEntry) -> Void = { _ in }
     @ObservationIgnored public var onDelete: (UUID) -> Void = { _ in }
     @ObservationIgnored public var onRestore: (DictationEntry) -> Void = { _ in }
@@ -142,6 +152,14 @@ public struct HistoryToast: Equatable, Sendable {
     public var rewriting: Set<UUID> = []
     /// Teach Chirp: the entry, and what the user says it should have been.
     @ObservationIgnored public var onTeach: (DictationEntry, String) -> Void = { _, _ in }
+    public var retryingID: UUID?
+    public var retryFeedback: String?
+    public func hasRetryAudio(_ entry: DictationEntry) -> Bool {
+        entry.isRecoverableFailure && entry.recoveryAudioID != nil && (entry.recoveryExpiresAt ?? .distantPast) > now()
+    }
+
+    public func canRetry(_ entry: DictationEntry) -> Bool { enabled && hasRetryAudio(entry) }
+    @ObservationIgnored public var onRetry: (DictationEntry) -> Void = { _ in }
     /// Learn from my edits is on (Teach Chirp is offered).
     public var canTeach = false
     /// The Teach Chirp sheet: the dictation being taught and the text being edited.
@@ -176,7 +194,9 @@ public struct HistoryToast: Equatable, Sendable {
     }
 
     public func copy(_ entry: DictationEntry, raw: Bool = false) {
-        onCopy(raw ? entry.raw ?? entry.text : entry.text)
+        let text = raw ? entry.raw ?? entry.text : entry.text
+        guard !text.isEmpty else { return }
+        onCopy(text)
         flash = "Copied"
     }
 
@@ -187,7 +207,7 @@ public struct HistoryToast: Equatable, Sendable {
     }
 
     public func rewrite(_ entry: DictationEntry) {
-        guard canRewrite, !rewriting.contains(entry.id) else { return }
+        guard canRewrite, !entry.isRecoverableFailure, !rewriting.contains(entry.id) else { return }
         rewriting.insert(entry.id)
         onRewrite(entry)
     }
@@ -202,6 +222,7 @@ public struct HistoryToast: Equatable, Sendable {
     }
 
     public func beginTeaching(_ entry: DictationEntry) {
+        guard entry.deliveryStatus == nil else { return }
         teachText = entry.text
         teaching = entry
     }
@@ -226,7 +247,7 @@ public struct HistoryToast: Equatable, Sendable {
         entries.removeAll { $0.id == id }
         selection = next
         toastSerial += 1
-        toast = HistoryToast(text: HistoryText.deleted, undo: entry, serial: toastSerial)
+        toast = HistoryToast(text: HistoryText.deleted, undo: entry.withoutRecoveryAudio(), serial: toastSerial)
     }
 
     public func undoDelete() {

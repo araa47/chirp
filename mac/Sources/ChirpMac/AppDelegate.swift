@@ -25,6 +25,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var menu: MenuBarController?
     private var healthTimer: Timer?
     private var historyTimer: Timer?
+    private var recoveryExpiryTimer: Timer?
+    private var recoveryExpiryTask: Task<Void, Never>?
+    private var retryEntryID: UUID?
+    private var retryCancelled = false
 
     func applicationWillTerminate(_ notification: Notification) { localModelsWindow.stop() }
 
@@ -88,18 +92,121 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                  appName: entry.appName).map(\.correction.title)
         }
         Task { [learning] in await learning.reload() }
-        history.onChange = { [weak self] in self?.historyWindow.historyChanged() }
+        history.onChange = { [weak self] in
+            self?.historyWindow.historyChanged()
+            self?.scheduleRecoveryExpiry()
+            self?.menu?.refresh()
+        }
+        history.onWillClear = { [weak self] in
+            self?.controller.recoveryPrivacyChanged(discardAll: true)
+            self?.retryCancelled = true
+        }
+        historyWindow.onDelete = { [weak self] id in
+            if self?.retryEntryID == id { self?.retryCancelled = true }
+        }
+        settingsWindow.onHistoryPrivacyChange = { [weak self] in
+            guard let self else { return }
+            self.controller.recoveryPrivacyChanged()
+            if !settings.historyEnabled { self.retryCancelled = true }
+            self.historyWindow.historyChanged()
+        }
+        controller.onChange = { [weak self] in self?.menu?.refreshIcon() }
         historyWindow.onInsertAgain = { [controller] text in await controller.insertAgain(text) }
+        historyWindow.onRetry = { [weak self] entry in await self?.retry(entry) }
         historyWindow.onAddToNotes = { [weak self] entry in self?.addToNotes(entry) }
         historyWindow.onOpenSettings = { [settingsWindow] in settingsWindow.show(tab: .dictation) }
         historyWindow.health = { [controller] in controller.health }
         settingsWindow.history = history
         historyWindow.present = { [weak self] in self?.notesWindow.showHistory() }
         settingsWindow.onOpenHistory = { [weak self] in self?.historyWindow.show() }
-        Task { [history] in await history.maintain(retention: settings.historyRetention) }
-        historyTimer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [history] _ in
-            Task { @MainActor in await history.maintain(retention: settings.historyRetention) }
+        recoveryExpiryFired()
+        historyTimer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.recoveryExpiryFired() }
         }
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(recoveryExpiryFired),
+                                                           name: NSWorkspace.didWakeNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(recoveryExpiryFired),
+                                               name: .NSSystemClockDidChange, object: nil)
+    }
+
+    private func recoveryFeedback(_ message: String, epoch: Int, busy: Bool = false, error: Bool = false) {
+        historyWindow.model.retryFeedback = message
+        guard controller.recoveryPresentationEpoch == epoch, !controller.state.isActive else { return }
+        let hud = controller.hud
+        hud.cancelHide()
+        hud.model.reset()
+        hud.model.status = message
+        hud.model.isError = error
+        hud.model.indicator = error ? .warning : busy ? .sparkle : .clipboard
+        hud.show()
+        hud.announce(message)
+        if !busy { hud.hide(after: 3.5) }
+    }
+
+    private func scheduleRecoveryExpiry() {
+        recoveryExpiryTask?.cancel()
+        recoveryExpiryTimer?.invalidate()
+        recoveryExpiryTask = Task { [weak self, store = history.store] in
+            guard let next = try? await store.nextRecoveryExpiry(), !Task.isCancelled, let self else { return }
+            let timer = Timer(fireAt: next, interval: 0, target: self,
+                              selector: #selector(recoveryExpiryFired), userInfo: nil, repeats: false)
+            self.recoveryExpiryTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
+        }
+    }
+
+    @objc private func recoveryExpiryFired() {
+        Task { await history.maintain(retention: settings.historyRetention) }
+    }
+
+    private func retry(_ entry: DictationEntry) async {
+        guard retryEntryID == nil else { return }
+        let epoch = controller.recoveryPresentationEpoch
+        if controller.state.isActive {
+            recoveryFeedback("Finish this dictation before retrying", epoch: epoch, error: true)
+            return
+        }
+        if controller.privateSession.isActive {
+            recoveryFeedback("End the Private session before retrying", epoch: epoch, error: true)
+            return
+        }
+        guard settings.historyEnabled else { return }
+        retryEntryID = entry.id
+        retryCancelled = false
+        historyWindow.model.retryingID = entry.id
+        recoveryFeedback("Retrying failed dictation…", epoch: epoch, busy: true)
+        menu?.refresh()
+        defer {
+            retryEntryID = nil
+            historyWindow.model.retryingID = nil
+            menu?.refresh()
+        }
+
+        let message: String
+        let isError: Bool
+        do {
+            let result = try await RecoveryRetry.run(entry, store: history.store, transcribe: { source in
+                try await RecoveryTranscriber.transcribe(source, preferences: settings)
+            }, canPublish: { [self] in
+                !retryCancelled && settings.historyEnabled && !controller.privateSession.isActive
+                    && controller.recoveryPresentationEpoch == epoch && !controller.state.isActive
+                    && !SystemInsertion.focusedFieldIsSecure()
+            }, copy: { SystemPasteboard().copyRecoveredText($0) })
+            isError = result != .copied
+            switch result {
+            case .copied: message = "Recovered text copied to clipboard"
+            case .copiedHistoryUpdateFailed: message = "Text copied, but History could not be updated"
+            case .recordingUnavailable: message = "Retry audio is no longer available"
+            case .interrupted: message = "Retry interrupted — reopen History to try again"
+            case .clipboardFailed: message = "Couldn’t copy recovered text — retry from History"
+            }
+        } catch {
+            chirpLog.info("recovery retry failed")
+            message = "Retry failed — check the local server and try again"
+            isError = true
+        }
+        await history.reload()
+        recoveryFeedback(message, epoch: epoch, error: isError)
     }
 
     /// Install Update in Check for Updates: it waits while a dictation or Live Notes runs, and updates the server only
@@ -126,7 +233,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return LastDictation(preview: HistoryText.preview(last.text, limit: 60), date: last.date,
                                  historyID: last.historyID?.uuidString)
         }
-        guard let entry = history.recent(1).first else { return nil }
+        guard let entry = history.entries.first(where: { !$0.isRecoverableFailure }) else { return nil }
         return LastDictation(preview: HistoryText.menuTitle(entry, limit: 60), date: entry.date, historyID: entry.id.uuidString)
     }
 
@@ -172,16 +279,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                            showHistory: { [weak self] id in self?.historyWindow.show(selecting: id) },
                            historyEnabled: { settings.historyEnabled },
                            recentDictations: { [history] in
-                               history.recent(MenuContent.recentDictationLimit).map {
+                               history.entries.filter { !$0.isRecoverableFailure }.prefix(MenuContent.recentDictationLimit).map {
                                    RecentDictation(id: $0.id.uuidString, preview: HistoryText.menuTitle($0, limit: 60), date: $0.date)
                                }
                            },
                            insertDictation: { [weak self] id in
-                               guard let self, let entry = self.history.entries.first(where: { $0.id.uuidString == id }) else { return }
+                               guard let self, let entry = self.history.entries.first(where: { $0.id.uuidString == id }), !entry.isRecoverableFailure else { return }
                                self.historyWindow.insertAgain(entry.text)
                            },
                            copyDictation: { [history] id in
-                               guard let entry = history.entries.first(where: { $0.id.uuidString == id }) else { return }
+                               guard let entry = history.entries.first(where: { $0.id.uuidString == id }), !entry.isRecoverableFailure else { return }
                                NSPasteboard.general.clearContents()
                                NSPasteboard.general.setString(entry.text, forType: .string)
                            },
@@ -192,6 +299,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                NSPasteboard.general.clearContents()
                                NSPasteboard.general.setString(text, forType: .string)
                            },
+                           hasRetryableFailure: { [weak self] in
+                               self?.retryEntryID != nil || self?.history.entries.contains {
+                                   $0.recoveryAudioID != nil && ($0.recoveryExpiresAt ?? .distantPast) > Date()
+                               } == true
+                           },
+                           retryingRecovery: { [weak self] in self?.retryEntryID != nil },
+                           retryLastFailure: { [weak self] in
+                                guard let self, let row = self.history.entries.first(where: { $0.recoveryAudioID != nil && ($0.recoveryExpiresAt ?? .distantPast) > Date() }) else { return }
+                                Task { await self.retry(row) }
+                            },
                            pasteLastShortcut: { [pasteLastHotkey] in pasteLastHotkey.title },
                            historyShortcut: { [historyHotkey] in historyHotkey.title }))
         settingsWindow.privateSession = controller.privateSession

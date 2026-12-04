@@ -174,6 +174,19 @@ private struct FailingKeys: HistoryKeyStore {
         #expect(try await store.search("  ").count == 3)
     }
 
+    @Test func failureAudioGatesRespectHistoryPrivateSecureAndNeverKeepApps() {
+        func permits(_ enabled: Bool = true, _ privateMode: Bool = false, _ secure: Bool = false, _ app: String? = "com.example.editor") -> Bool {
+            HistoryPolicy.shouldRetainFailureAudio(historyEnabled: enabled, isPrivate: privateMode, secureField: secure,
+                                                   bundleID: app, excluded: ["com.example.secret"])
+        }
+        #expect(permits())
+        #expect(!permits(false))
+        #expect(!permits(true, true))
+        #expect(!permits(true, false, true))
+        #expect(!permits(true, false, false, "com.example.secret"))
+        #expect(permits(true, false, false, nil))
+    }
+
     @Test func policyNeverKeepsSecureFieldsExcludedAppsOrEmptyText() {
         func record(outcome: InsertionOutcome = .inserted(.ax), secure: Bool = false, app: String? = "com.apple.TextEdit",
                     enabled: Bool = true, text: String = "hello") -> Bool {
@@ -267,6 +280,28 @@ private struct FailingKeys: HistoryKeyStore {
          DictationEntry(date: now.addingTimeInterval(-86400), text: "Yesterday's note"),
          DictationEntry(date: now.addingTimeInterval(-3 * 86400), text: "Sunday thoughts"),
          DictationEntry(date: now.addingTimeInterval(-400 * 86400), text: "Long ago")]
+    }
+
+    @Test func failedRowsExposeRetryAndPartialCopyButNeverInsertAndUndoDropsAudio() {
+        var row = DictationEntry(date: now, text: "partly heard words", deliveryStatus: .partlyDelivered)
+        row.recovery = RecoveryAudioReference(id: UUID(), key: Data(count: 32), byteCount: 1600,
+                                              expiresAt: now.addingTimeInterval(86400))
+        let m = model([row])
+        var copied: String?
+        var inserted = false
+        m.onCopy = { copied = $0 }
+        m.onInsertAgain = { _ in inserted = true }
+        #expect(m.filtered.count == 1)
+        #expect(m.canRetry(row))
+        m.now = { [now] in now.addingTimeInterval(86400) }
+        #expect(!m.canRetry(row))
+        m.copy(row)
+        m.insertAgain(row)
+        #expect(copied == row.text && !inserted)
+        m.delete(row.id)
+        #expect(m.toast?.undo?.recoveryAudioID == nil)
+        m.undoDelete()
+        #expect(m.selected?.recoveryAudioID == nil)
     }
 
     @Test func groupsByDayNewestFirst() {

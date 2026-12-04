@@ -24,6 +24,7 @@ final class MockServer: @unchecked Sendable {
         /// Send `correcting` at once on `stop`, then the final after `finalDelay` seconds.
         var correcting = false
         var finalDelay: Double = 0
+        var stallOnStop = false
         /// The final's text instead of the default one.
         var finalText: String?
         /// Send this `final` message (JSON) as it is, instead of the default one.
@@ -152,6 +153,7 @@ final class MockServer: @unchecked Sendable {
                 (try? JSONSerialization.data(withJSONObject: ["type": "final", "text": text, "raw": text, "corrected": true]))
                     .map { String(decoding: $0, as: UTF8.self) }
             }
+            if socket.stallOnStop { return }
             let final = socket.final ?? scripted ?? (numberedFinals
                 ? #"{"type":"final","text":"Segment \#(i).","raw":"segment \#(i)","corrected":true}"#
                 : #"{"type":"final","text":"Hello, world.","raw":"hello world","corrected":true,"timings_ms":{"audio":200,"first_partial":50,"finalize":30}}"#)
@@ -210,6 +212,104 @@ final class MockServer: @unchecked Sendable {
         #expect(server.received.first?.contains(#""sample_rate":16000"#) == true)
         let expectedStop = organize ? #"{"cleanup_mode":"organize","correction":true,"type":"stop"}"# : ClientMessage.stop
         #expect(server.received.last == expectedStop) // stop only after the last audio frame
+    }
+
+    @Test(arguments: [false, true])
+    @MainActor func recoveryReplaysStoredAudioWithOriginalStyleAndCopiesOnlyAfterAllSegments(rewrite: Bool) async throws {
+        let server = try MockServer()
+        let port = try await server.start()
+        defer { server.stop() }
+        server.numberedFinals = true
+        let fixture = RecoveryFixture()
+        defer { fixture.cleanUp() }
+        let block = Data(repeating: 0x5A, count: 32_000)
+        let row = try await fixture.save(block: block, repetitions: 91, bundleID: "com.example.mail",
+                                         style: rewrite ? "email" : nil, mode: rewrite ? .organize : .literal)
+        let config = ServerConfig(baseURL: URL(string: "http://127.0.0.1:\(port)")!)
+        let suite = "chirp-retry-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = Preferences(defaults: defaults)
+        // A stored profile wins over a later per-app edit. Unstyled failures still use their original app's rule.
+        preferences.appStyles = [.init(bundleID: "com.example.mail", profile: rewrite ? "chat" : "email")]
+        var clipboard = ""
+        let result = try await RecoveryRetry.run(row, store: fixture.store, transcribe: { source in
+            #expect(source.entry.bundleID == "com.example.mail")
+            #expect(source.entry.mode == (rewrite ? .organize : .literal))
+            let health = Health(correction: "available", correctionLeavesMachine: false, dictationOrganize: true)
+            let options = RecoveryTranscriber.options(for: source.entry, preferences: preferences, health: health)
+            return try await RecoveryTranscriber.transcribe(source, options: options, organize: { raw in
+                #expect(rewrite)
+                #expect(raw == "segment 0 segment 1")
+                return DictationOrganizeResponse(raw: raw, text: "Rewritten recording", corrected: true)
+            }) {
+                StreamSession(config: config, options: $0)
+            }
+        }, canPublish: { true }, copy: { clipboard = $0; return true })
+        #expect(result == .copied)
+        #expect(clipboard == (rewrite ? "Rewritten recording" : "Segment 0. Segment 1."))
+        #expect(server.bytesBySocket == [0: 90 * 32_000, 1: 32_000])
+        let starts = server.received.compactMap { line -> [String: Any]? in
+            guard let value = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                  value["type"] as? String == "start" else { return nil }
+            return value
+        }
+        #expect(starts.map { $0["correction_profile"] as? String } == ["email", "email"])
+        #expect(starts.map { $0["cleanup_mode"] as? String } == ["literal", "literal"])
+        #expect(starts.first?["continuation"] as? Bool != true)
+        #expect(starts.last?["continuation"] as? Bool == true)
+        let saved = try #require(try await fixture.store.entry(row.id))
+        #expect(saved.text == clipboard)
+        #expect(saved.mode == (rewrite ? .organize : .literal))
+        #expect(saved.source == "segment 0 segment 1")
+        #expect(saved.style == (rewrite ? nil : "email"))
+        #expect(fixture.audioFiles.isEmpty)
+    }
+
+    @Test func recoveryOfASingleRewriteRecordingCanPromoteLocalCleanupOnStop() async throws {
+        let server = try MockServer()
+        let port = try await server.start()
+        defer { server.stop() }
+        server.script(0, .init(final: #"{"type":"final","text":"Rewritten","raw":"spoken words","corrected":true,"cleanup_mode":"organize"}"#))
+        let fixture = RecoveryFixture()
+        defer { fixture.cleanUp() }
+        let row = try await fixture.save(mode: .organize)
+        let source = try await fixture.source(row)
+        let config = ServerConfig(baseURL: URL(string: "http://127.0.0.1:\(port)")!)
+        let suite = "chirp-rewrite-retry-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = Preferences(defaults: defaults)
+        preferences.correction = false
+        let health = Health(correction: "available", correctionLeavesMachine: false, dictationOrganize: true)
+        let options = RecoveryTranscriber.options(for: row, preferences: preferences, health: health)
+        #expect(options.cleanupMode == .organize && !options.correction)
+        let result = try await RecoveryTranscriber.transcribe(source, options: options) {
+            StreamSession(config: config, options: $0)
+        }
+        #expect(server.received.last == ClientMessage.stop(cleanupMode: .organize, correction: true))
+        #expect(result.text == "Rewritten" && result.raw == "spoken words" && result.mode == .organize)
+    }
+
+    @Test @MainActor func aFailedServerRetryLeavesStoredAudioAvailable() async throws {
+        let server = try MockServer(script: .rejectAuth)
+        let port = try await server.start()
+        defer { server.stop() }
+        let fixture = RecoveryFixture()
+        defer { fixture.cleanUp() }
+        let pcm = Data(repeating: 0x23, count: 3200)
+        let row = try await fixture.save(block: pcm)
+        let config = ServerConfig(baseURL: URL(string: "http://127.0.0.1:\(port)")!)
+        await #expect(throws: RecoveryTranscriptionError.self) {
+            try await RecoveryRetry.run(row, store: fixture.store, transcribe: { source in
+                try await RecoveryTranscriber.transcribe(source, options: StartOptions()) {
+                    StreamSession(config: config, options: $0)
+                }
+            }, canPublish: { true }, copy: { _ in Issue.record("copied after server rejection"); return true })
+        }
+        #expect(server.started == 1)
+        let source = try await fixture.source(row)
+        #expect(try await source.segment(at: 0) == pcm)
     }
 
     @Test func cancelSendsCancelAndNoFinal() async throws {
