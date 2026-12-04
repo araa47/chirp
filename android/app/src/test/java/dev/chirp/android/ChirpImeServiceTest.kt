@@ -82,6 +82,12 @@ class ChirpImeServiceTest {
     }
     internal class FakeTransport(val event: (ServerEvent) -> Unit, val failure: () -> Unit,
                         val order: MutableList<String>) : ImeTransport {
+        var mode = CleanupMode.TRANSCRIBE
+        var modeAtStart: CleanupMode? = null
+        var modeAtStop: CleanupMode? = null
+        var correctionAtStop: Boolean? = null
+        override fun cleanupMode(mode: CleanupMode) { this.mode = mode }
+        override fun correctionAtStop(enabled: Boolean) { correctionAtStop = enabled }
         var learnedPayload: LearnedPayload? = null
         override fun learned(payload: LearnedPayload?) { learnedPayload = payload }
         var continues = false
@@ -96,9 +102,9 @@ class ChirpImeServiceTest {
         override var failureKind = ConnectionFailure.Kind.OTHER
         val frames = mutableListOf<ByteArray>()
         override fun connect() { connected = true }
-        override fun start(correction: Boolean): Boolean { correctionRequested = correction; starts++; order += "stream.start"; return !closed }
+        override fun start(correction: Boolean): Boolean { modeAtStart = mode; correctionRequested = correction; starts++; order += "stream.start"; return !closed }
         override fun audio(bytes: ByteArray): Boolean { frames += bytes.copyOf(); return !closed }
-        override fun stop(): Boolean { stops++; order += "stream.stop"; return !closed }
+        override fun stop(): Boolean { modeAtStop = mode; stops++; order += "stream.stop"; return !closed }
         override fun close(cancel: Boolean, immediate: Boolean) { closed = true; cancelled = cancel; this.immediate = immediate }
         fun ready() = event(ServerEvent.Ready(false))
         fun partial(seq: Long = 1, text: String = "synthetic") = event(ServerEvent.Partial(seq, text, ""))

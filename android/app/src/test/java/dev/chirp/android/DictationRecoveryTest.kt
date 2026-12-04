@@ -324,4 +324,168 @@ class DictationRecoveryTest {
         assertEquals("Keep the original style", start!!.getString("correction_prompt"))
         assertEquals(6400, received.sumOf { it.size }); assertTrue(closed); assertTrue(continued)
     }
+    @Test fun `recovery context stores mode independently of regular clean-up and old snapshots default to Transcribe`() {
+        val transcribe = RecoveryContext(true, "chat")
+        assertEquals("literal", transcribe.json().getString("cleanup_mode"))
+        assertEquals(CleanupMode.TRANSCRIBE, RecoveryContext.read(transcribe.json()).mode)
+        val rewrite = RecoveryContext(false, "chat", mode = CleanupMode.REWRITE)
+        val reread = RecoveryContext.read(rewrite.json())
+        assertFalse(reread.correction); assertEquals(CleanupMode.REWRITE, reread.mode)
+        val legacy = JSONObject("""{"correction":true,"profile":"chat"}""")
+        assertEquals(CleanupMode.TRANSCRIBE, RecoveryContext.read(legacy).mode)
+        legacy.put("cleanup_mode", "auto")
+        assertEquals(CleanupMode.TRANSCRIBE, RecoveryContext.read(legacy).mode)
+    }
+
+    @Test fun `changing mode after audio is sealed associates the final choice without extending expiry`() {
+        val session = Session(); session.frame()
+        val expires = history.recovery.metadata(session.recovery.id)!!.getLong("expires")
+        now += 5_000
+        session.recovery.mode(CleanupMode.REWRITE); session.fail()
+        val metadata = history.recovery.metadata(session.recovery.id)!!
+        val snapshot = RecoveryContext.read(metadata.getJSONObject("context"))
+        assertEquals(CleanupMode.REWRITE, snapshot.mode); assertTrue(snapshot.correction)
+        assertEquals(expires, metadata.getLong("expires"))
+        val next = Session(); next.frame(); next.recovery.mode(CleanupMode.REWRITE)
+        next.recovery.mode(CleanupMode.TRANSCRIBE); next.fail()
+        assertEquals(CleanupMode.TRANSCRIBE, RecoveryContext.read(history.recovery.metadata(next.recovery.id)!!.getJSONObject("context")).mode)
+    }
+
+    @Test fun `an initially explicit Rewrite snapshot remains explicit until a final Transcribe choice is durably associated`() {
+        val session = Session()
+        session.recovery.configure(false, "chat", mode = CleanupMode.REWRITE)
+        session.frame()
+        session.recovery.mode(CleanupMode.TRANSCRIBE)
+        assertEquals(CleanupMode.REWRITE, RecoveryContext.read(history.recovery.metadata(session.recovery.id)!!.getJSONObject("context")).mode)
+        session.fail()
+        assertEquals(CleanupMode.TRANSCRIBE, RecoveryContext.read(history.recovery.metadata(session.recovery.id)!!.getJSONObject("context")).mode)
+    }
+
+    @Test fun `mode changes wait for final association and a failed metadata write retains sealed audio and prior context`() {
+        val audio = FailingKeys()
+        val kept = DictationHistory(app, SoftwareHistoryKeys(), audio) { now }
+        kept.clear(); kept.enable()
+        val mic = Microphone()
+        var saved: String? = null
+        val session = RecoverySession(kept, editor, "Synthetic editor", true, io = { it() }, dispatch = { it() }, saved = { saved = it })
+        session.configure(false, "chat")
+        session.wrap({ frame, _, done -> mic.apply { this.frame = frame; this.done = done } }, { it.fill(0); true }, {}, {}).start()
+        assertTrue(mic.frame(ByteArray(1280) { 13 }))
+        val id = session.id
+        val metadataFile = File(kept.recovery.directory, "$id/metadata.bin")
+        val audioFile = File(kept.recovery.directory, "$id/audio.bin")
+        val priorMetadata = metadataFile.readBytes()
+        val priorAudio = audioFile.readBytes()
+        val expires = kept.recovery.metadata(id)!!.getLong("expires")
+        audio.fail = true
+        session.mode(CleanupMode.REWRITE)
+        assertArrayEquals(priorMetadata, metadataFile.readBytes())
+        session.failure(); session.finish(); mic.finish()
+        assertNull(saved)
+        assertArrayEquals(priorMetadata, metadataFile.readBytes())
+        assertArrayEquals(priorAudio, audioFile.readBytes())
+        val retained = kept.recovery.metadata(id)!!
+        assertEquals(expires, retained.getLong("expires"))
+        assertEquals(CleanupMode.TRANSCRIBE, RecoveryContext.read(retained.getJSONObject("context")).mode)
+        assertTrue(kept.entries().isEmpty())
+        assertTrue(kept.recovery.contains(id))
+    }
+
+    @Test fun `Quick dictate failure before Stop snapshots the final live mode even when regular clean-up is off`() {
+        SettingsStore(app).apply { health = Health(true, false, true, false, null, dictationOrganize = true); correction = false }
+        val rig = QuickRig(app, historyOn = true)
+        rig.model.start(); rig.wire.ready(); rig.capture.frame(ByteArray(1280) { 3 })
+        rig.model.chooseMode(CleanupMode.REWRITE)
+        rig.wire.failure(); shadowOf(Looper.getMainLooper()).idle()
+        val id = rig.model.recoveryId!!
+        val snapshot = RecoveryContext.read(rig.history.recovery.metadata(id)!!.getJSONObject("context"))
+        assertEquals(CleanupMode.REWRITE, snapshot.mode); assertFalse(snapshot.correction)
+    }
+
+    @Test fun `Retry sends the saved mode at start and stop separately from its clean-up flag`() = runBlocking {
+        for ((mode, regular, effective) in listOf(Triple(CleanupMode.TRANSCRIBE, true, true), Triple(CleanupMode.TRANSCRIBE, false, false), Triple(CleanupMode.REWRITE, false, true))) {
+            var selected = CleanupMode.TRANSCRIBE
+            var startMode: CleanupMode? = null; var stopMode: CleanupMode? = null
+            var correctionAtStart: Boolean? = null; var correctionAtStop: Boolean? = null
+            val replay = RecoveryReplay { event, _ -> object : ImeTransport {
+                override fun connect() {}
+                override fun cleanupMode(mode: CleanupMode) { selected = mode }
+                override fun correctionAtStop(enabled: Boolean) { correctionAtStop = enabled }
+                override fun start(correction: Boolean): Boolean {
+                    startMode = selected; correctionAtStart = correction; event(ServerEvent.Ready(false)); return true
+                }
+                override fun audio(bytes: ByteArray) = true
+                override fun stop(): Boolean { stopMode = selected; event(ServerEvent.Final("Recovered", "recovered", true)); return true }
+                override fun close(cancel: Boolean, immediate: Boolean) {}
+            } }
+            replay.transcribe(ByteArray(6400), RecoveryContext(regular, "chat", mode = mode), false)
+            assertEquals(mode, startMode); assertEquals(mode, stopMode)
+            assertEquals(effective, correctionAtStart); assertEquals(effective, correctionAtStop)
+        }
+    }
+
+    @Test fun `Retry requires Rewrite consent before starting and checks again before stop`() = runBlocking {
+        for (revokeDuringAudio in listOf(false, true)) {
+            var consent = revokeDuringAudio
+            var started = false; var stopped = false; var closed = false
+            val replay = RecoveryReplay(correctionAllowed = { consent }) { event, _ -> object : ImeTransport {
+                override fun connect() {}
+                override fun start(correction: Boolean): Boolean { started = true; event(ServerEvent.Ready(false)); return true }
+                override fun audio(bytes: ByteArray): Boolean { consent = false; return true }
+                override fun stop(): Boolean { stopped = true; event(ServerEvent.Final("Unexpected", "unexpected", false)); return true }
+                override fun close(cancel: Boolean, immediate: Boolean) { closed = true }
+            } }
+            try {
+                replay.transcribe(ByteArray(1280), RecoveryContext(false, "chat", mode = CleanupMode.REWRITE), false)
+                fail("Unconsented Rewrite must keep the recording for a later retry")
+            } catch (_: IllegalStateException) { }
+            assertEquals(revokeDuringAudio, started); assertFalse(stopped); assertTrue(closed)
+        }
+    }
+
+    @Test fun `multi-segment Retry rewrites complete original speech once and applies learned terms without changing raw`() = runBlocking {
+        val learned = LearnedPayload(listOf(LearnedPayload.Term("Chirp", listOf("chirp app"))))
+        val sent = mutableListOf<String>()
+        val result = finishRecoveredRecording(CleanupMode.REWRITE, listOf("First literal.", "Last rewritten."), listOf("first raw", "second raw"), learned) { raw ->
+            sent += raw; ServerEvent.Final("chirp app organizes the whole recording.", raw, true)
+        }
+        assertEquals(listOf("first raw second raw"), sent)
+        assertEquals("Chirp organizes the whole recording.", result.text)
+        assertEquals("first raw second raw", result.raw)
+        val literal = finishRecoveredRecording(CleanupMode.TRANSCRIBE, listOf("First.", "Second."), listOf("first", "second")) {
+            fail("Transcribe must not request Rewrite"); error("unexpected")
+        }
+        assertEquals("First. Second.", literal.text)
+    }
+
+    @Test fun `failed full-recording Retry Rewrite preserves encrypted audio original expiry and saved text`() = runBlocking {
+        val session = Session(); session.frame(); session.fail("original speech")
+        val id = session.recovery.id
+        val before = history.recovery.metadata(id)!!.getLong("expires")
+        try {
+            finishRecoveredRecording(CleanupMode.REWRITE, listOf("one", "two"), listOf("one", "two")) {
+                ServerEvent.Final("one two", "one two", false, "dictation_too_long")
+            }
+            fail("A rejected Rewrite must not complete Retry")
+        } catch (_: IllegalStateException) { }
+        assertTrue(history.recovery.contains(id))
+        assertEquals(before, history.recovery.metadata(id)!!.getLong("expires"))
+        assertEquals("original speech", history.entries().single().text)
+    }
+
+    @Test fun `a late Retry cannot overwrite a concurrent History Rewrite or copy stale recovered text`() {
+        val session = Session(); session.frame(); session.fail("saved speech")
+        val id = session.recovery.id
+        val expected = history.entries().single()
+        assertTrue(history.rewritten(expected, ServerEvent.Final("Manually rewritten.", "saved speech", true), history.rewriteRevision()!!))
+        assertFalse(history.finishRetry(id, "Late Retry.", "saved speech", expectedText = expected.text, expectedRaw = expected.raw))
+        assertEquals("Manually rewritten.", history.entries().single().text); assertTrue(history.recovery.contains(id))
+        assertTrue(history.finishRetry(id, "Recovered.", "saved speech"))
+        val recovered = history.entries().single()
+        assertTrue(history.rewritten(recovered, ServerEvent.Final("Rewritten again.", "saved speech", true), history.rewriteRevision()!!))
+        var copied = false
+        assertFalse(history.copyRetryResult(id, history.recoveryEpoch, PrivateSession.revision) { copied = true })
+        assertFalse(copied)
+    }
+
 }

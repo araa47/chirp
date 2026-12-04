@@ -46,6 +46,7 @@ internal class KeyboardStrip(context: Context, private val now: () -> Long = Sys
     val mic = control(context.getString(R.string.strip_mic_idle)).apply { setIconResource(R.drawable.ic_mic) }
     val cancel = control(context.getString(R.string.strip_cancel)).apply { text = "✕" }
     val raw = control(context.getString(R.string.strip_use_raw_description)).apply { textSize = 12f; text = context.getString(R.string.strip_use_raw); visibility = GONE }
+    val rewrite = control(context.getString(R.string.cleanup_mode_rewrite_description)).apply { isToggleCheckedStateOnClick = false; textSize = 12f; text = context.getString(R.string.cleanup_mode_transcribe); visibility = GONE; setPadding(context.dp(8), 0, context.dp(8), 0) }
     val revert = control(context.getString(R.string.strip_undo_description)).apply { textSize = 12f; text = context.getString(R.string.strip_undo); visibility = GONE }
     /** The button for prompt actions such as turning on Tailscale; the status keeps the explanation. */
     private val rawCountdown = ActionCountdown(raw, context.getString(R.string.strip_use_raw), now)
@@ -103,7 +104,7 @@ internal class KeyboardStrip(context: Context, private val now: () -> Long = Sys
         // Transparent when idle: HeliBoard's own suggestion-row background (colour or image) shows through; states tint over it.
         background = rowTint
         cancel.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT); cancel.setTextColor(palette.ink)
-        for (button in listOf(mic, cancel, raw, revert, action, options)) {
+        for (button in listOf(mic, cancel, raw, revert, rewrite, action, options)) {
             button.cornerRadius = context.dp(20)
             button.rippleColor = ColorStateList.valueOf(palette.ink and 0x00ffffff or 0x22000000)
         }
@@ -118,6 +119,7 @@ internal class KeyboardStrip(context: Context, private val now: () -> Long = Sys
         addView(cancel, LayoutParams(context.dp(48), LayoutParams.MATCH_PARENT))
         addView(levels, LayoutParams(context.dp(72), LayoutParams.MATCH_PARENT))
         addView(status, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { status.gravity = Gravity.CENTER_VERTICAL })
+        addView(rewrite, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
         addView(timer, LayoutParams(LayoutParams.WRAP_CONTENT, context.dp(28)).apply { marginEnd = context.dp(4) })
         addView(style, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = context.dp(4) })
         addView(revert, LayoutParams(context.dp(80), LayoutParams.MATCH_PARENT).apply { marginEnd = context.dp(4) })

@@ -42,6 +42,7 @@ internal enum class StatusLine(
     INSERTED(R.string.status_inserted, positive = true, shownId = R.string.status_finished),
     CLEANED(R.string.status_cleaned, positive = true, shownId = R.string.status_polished),
     KEPT_ORIGINAL(R.string.status_kept_original, shownId = R.string.status_kept_heard),
+    REWRITE_KEPT(R.string.status_rewrite_kept),
     USED_RAW(R.string.status_used_raw, positive = true),
     REMOVED(R.string.status_removed, positive = true),
     NOTHING_TO_UNDO(R.string.status_nothing_to_undo),

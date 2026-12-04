@@ -81,30 +81,11 @@ class FinalCasingTest {
         assertEquals("New line.", shape("New line.", mid = true))
         assertEquals("Go new line", shape("Go new line"))
     }
-    @Test fun `new line and new paragraph as the whole utterance`() {
-        for (text in listOf("New line", "New line.", "new line", "NEW LINE!", "New Line?", "  New line  ", "New line…", "New line,")) assertEquals(text, "\n", shape(text, commands = true))
-        for (text in listOf("New paragraph", "New paragraph.", "new paragraph", "NEW PARAGRAPH!", "New Paragraph…")) assertEquals(text, "\n\n", shape(text, commands = true))
-    }
-    @Test fun `new line and new paragraph as a tail`() {
-        assertEquals("Okay,\n", shape("Okay, new line.", commands = true))
-        assertEquals("Thanks for the update.\n\n", shape("Thanks for the update. New paragraph.", commands = true))
-        assertEquals("Thanks,\n", shape("Thanks, new line", commands = true))
-        assertEquals("one two\n", shape("one two   new line", commands = true))
-        assertEquals("one\n", shape("one\tnew line!", commands = true))
-        assertEquals("one\n\n", shape("one\nnew paragraph", commands = true))
-    }
-    @Test fun `commands need an exact word match at the tail`() {
-        for (text in listOf("New lines", "Newline", "new-line", "new  line", "a new line of work", "New line please", "Renew line", "new linen", "New paragraphs",
-            "new  paragraph", "New paragraph one", "line new", "new", "line")) assertEquals(text, shape(text, commands = true))
-    }
-    @Test fun `commands apply after casing the remaining head`() {
-        assertEquals("and then\n", shape("And then new line.", mid = true, commands = true))
-        assertEquals("And then\n", shape("And then new line.", mid = false, commands = true))
-        assertEquals("\n", shape("New line", mid = true, commands = true))
-        assertEquals("Paris.\n\n", shape("Paris. New paragraph.", mid = true, commands = true))
-    }
-    @Test fun `commands only fire when enabled`() {
-        assertEquals("Okay, new line.", shape("Okay, new line.", commands = false))
-        assertEquals("New paragraph.", shape("New paragraph.", mid = true, commands = false))
+    @Test fun `spoken words stay literal even when an old command preference was enabled`() {
+        for (text in listOf("New line", "New line.", "NEW LINE!", "New paragraph", "Okay, new line.",
+            "Thanks for the update. New paragraph.", "rewrite that", "organize this", "one\tnew line!")) {
+            assertEquals(text, shape(text, commands = true))
+        }
+        assertEquals("and then new line.", shape("And then new line.", mid = true, commands = true))
     }
 }

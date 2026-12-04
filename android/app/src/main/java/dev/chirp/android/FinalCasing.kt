@@ -59,16 +59,7 @@ object FinalCasing {
         return text.substring(0, start) + word.replaceFirstChar { it.lowercaseChar() } + text.substring(end)
     }
 
-    private val COMMAND = Regex("""(?:^|\s)(new line|new paragraph)[\s.,!?…]*$""", RegexOption.IGNORE_CASE)
-
-    /**
-     * Applies the opt-in spoken [commands] ("new line" / "new paragraph" as the whole utterance or its tail
-     * become one or two line breaks), then lower-cases the first word when [midSentence].
-     */
-    fun shape(text: String, midSentence: Boolean, commands: Boolean): String {
-        val command = if (commands) COMMAND.find(text) else null
-        val head = command?.let { text.substring(0, it.groups[1]!!.range.first).trimEnd() } ?: text
-        val cased = if (midSentence) lowerFirstWord(head) else head
-        return cased + (command?.let { if (it.groupValues[1].length == 8) "\n" else "\n\n" } ?: "")
-    }
+    /** Contextual casing only. Spoken words are never interpreted as commands. */
+    fun shape(text: String, midSentence: Boolean, @Suppress("UNUSED_PARAMETER") commands: Boolean): String =
+        if (midSentence) lowerFirstWord(text) else text
 }

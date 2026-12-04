@@ -43,6 +43,7 @@ internal class FloatingMicOverlay(context: Context, private val manager: WindowM
     interface Host {
         fun tap()
         fun holdStart()
+        fun rewrite() {}
         fun holdEnd()
         fun holdCancel()
         fun hideHere()
@@ -205,6 +206,8 @@ internal class FloatingMicOverlay(context: Context, private val manager: WindowM
                 BubbleGesture.Action.DRAG_START -> { handler.removeCallbacks(holdCheck); showTarget(); drag(event) }
                 BubbleGesture.Action.DRAG -> drag(event)
                 BubbleGesture.Action.HOLD_START -> { handler.removeCallbacks(holdCheck); host.holdStart() }
+                BubbleGesture.Action.REWRITE_START -> { handler.removeCallbacks(holdCheck); host.holdStart(); host.rewrite() }
+                BubbleGesture.Action.REWRITE -> host.rewrite()
                 else -> Unit
             }
             MotionEvent.ACTION_UP -> {

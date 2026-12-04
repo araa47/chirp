@@ -34,6 +34,8 @@ class SettingsStore(context: Context) {
         inputMode?.let { return it }
         return migratedInputMode(enabled, selected, bubbleEnabled).also { if (it != null) inputMode = it }
     }
+    /** Explicit Rewrite is available locally, or with the existing external clean-up consent. */
+    val rewriteAllowed get() = health.cleanupAvailable() && (health?.correctionLeavesMachine == false || correction)
     var correction: Boolean
         get() {
             val current = health
@@ -94,7 +96,7 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean("haptics", true)
         set(value) { prefs.edit { putBoolean("haptics", value) } }
     var spokenCommands: Boolean
-        get() = prefs.getBoolean("spoken_commands", false)
+        get() = false
         set(value) { prefs.edit { putBoolean("spoken_commands", value) } }
     var stopOnPause: Boolean
         get() = prefs.getBoolean("stop_on_pause", false)
@@ -184,6 +186,7 @@ class SettingsStore(context: Context) {
                 .put("debug_retention", value.debugRetention).put("engine", value.engine.orEmpty())
                 .put("notes_retranscribe", value.notesRetranscribe).put("notes_context", value.notesContext).put("speech_model", value.speechModel).put("device", value.device.orEmpty())
                 .put("operation_deadlines", value.operationDeadlines.json())
+                .put("dictation_organize", value.dictationOrganize)
                 .put("correction", if (value.correctionAvailable) "available" else "off")
                 .put("correction_leaves_machine", value.correctionLeavesMachine)
                 .put("correction_host", value.correctionHost.orEmpty())
@@ -254,6 +257,8 @@ internal object PrivateSession {
     @StringRes val HELP = R.string.private_session_help
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     @Volatile private var until = 0L
+    @Volatile var generation = 0L
+        private set
     @Volatile var revision = 0L
         private set
     private var app: android.app.Application? = null
@@ -281,7 +286,8 @@ internal object PrivateSession {
             app?.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true) { set(false); return false }
         return true
     }
-    fun set(value: Boolean) {
+    @Synchronized fun set(value: Boolean) {
+        generation++
         if (value) revision++
         main.removeCallbacks(expiry)
         until = if (value) android.os.SystemClock.elapsedRealtime() + LIMIT_MS else 0L

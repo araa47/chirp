@@ -24,6 +24,14 @@
     <string name="widget_record">Record</string>
     <string name="widget_description">Dictate to clipboard or record a note. No text is displayed.</string>
     <string name="share_to_notes">Save to Chirp Notes</string>
+    <string name="cleanup_mode_transcribe">Transcribe</string>
+    <string name="cleanup_mode_rewrite">Rewrite</string>
+    <string name="cleanup_mode_rewrite_description">Rewrite this recording. Swipe up while holding the mic to select Rewrite.</string>
+    <string name="history_rewrite">Rewrite this</string>
+    <string name="history_rewriting">Rewriting…</string>
+    <string name="history_rewrite_failed">Couldn’t rewrite. Your saved text is unchanged.</string>
+    <string name="history_rewrite_done">Rewritten</string>
+    <string name="status_rewrite_kept">Rewrite unavailable — kept original</string>
     <string name="recovery_failed">Failed</string>
     <string name="recovery_retry">Retry recording</string>
     <string name="recovery_retrying">Retrying…</string>

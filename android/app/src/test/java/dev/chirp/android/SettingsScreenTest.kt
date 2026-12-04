@@ -49,7 +49,7 @@ class SettingsScreenTest {
     private val tree = linkedMapOf<SettingsPage?, List<String>>(
         null to listOf("Connection", "How you dictate", "Dictation", "Keyboard", "Feedback & look", "Notes", "Privacy & history", "About"),
         SettingsPage.Connection to listOf("Check connection", "Change pairing", "This device", "Forget pairing", "Use this phone's recogniser"),
-        SettingsPage.Dictation to listOf("Clean-up", "Styles", "Stop dictation", "Keep listening until I stop", "While dictating", "Pause music while dictating", "Spoken commands",
+        SettingsPage.Dictation to listOf("Clean-up", "Styles", "Stop dictation", "Keep listening until I stop", "While dictating", "Pause music while dictating",
             "Press Send", "Learn from my edits", "Learned"),
         SettingsPage.HowYouDictate to listOf("Use Chirp Keyboard", "Keep my keyboard", "Other ways to dictate"),
         SettingsPage.Keyboard to listOf("Keyboard look", "Swipe typing", "Hardware keyboard shortcut", "Larger mic on the inner screen",
@@ -162,16 +162,11 @@ class SettingsScreenTest {
         } finally { java.util.Locale.setDefault(previous) }
     }
 
-    @Test fun `paragraph help sits behind an info sheet, not on the row`() {
+    @Test fun `dictation settings do not offer spoken command matching`() {
         val (state, history, updates) = settingsFixture()
         show(state, history, updates)
         open(SettingsPage.Dictation)
-        compose.onNodeWithText("Off by default").assertExists()
-        compose.onNodeWithText("Ending a dictation with \"new line\" or \"new paragraph\" types a line break instead of the words.").assertDoesNotExist()
-        compose.onNodeWithContentDescription("About Spoken commands").performClick()
-        compose.onNodeWithText("Ending a dictation with \"new line\" or \"new paragraph\" types a line break instead of the words.").assertExists()
-        compose.onNodeWithText("Close").performClick()
-        compose.onNodeWithText("Ending a dictation with \"new line\" or \"new paragraph\" types a line break instead of the words.").assertDoesNotExist()
+        compose.onNodeWithText("Spoken commands").assertDoesNotExist()
     }
 
     @Test fun `notes retention and audio live under Notes, history retention under Privacy and history`() {

@@ -262,9 +262,6 @@
     <string name="settings_cleanup_off_computer">Clean-up is off on your computer</string>
     <string name="settings_stopping">Stop dictation</string>
     <string name="stop_about">About Stop dictation</string>
-    <string name="settings_spoken_commands">Spoken commands</string>
-    <string name="settings_off_by_default">Off by default</string>
-    <string name="settings_spoken_commands_info">Ending a dictation with \"new line\" or \"new paragraph\" types a line break instead of the words.</string>
     <string name="settings_press_send">Press Send</string>
     <string name="settings_keys">Keys and shortcuts</string>
     <string name="settings_hardware_shortcut">Hardware keyboard shortcut</string>

@@ -117,6 +117,7 @@ internal class VoicePanel(context: Context, voiceLevel: VoiceLevel? = null) : Li
         insetTop = 0; insetBottom = 0; textSize = 16f; typeface = context.interTypeface(600)
         contentDescription = context.getString(R.string.panel_mic)
     }
+    val rewrite = tonal(context.getString(R.string.cleanup_mode_rewrite)).apply { isToggleCheckedStateOnClick = false; visibility = GONE; contentDescription = context.getString(R.string.cleanup_mode_rewrite_description) }
     val cancel = flat(palette.accent, context.getString(R.string.panel_cancel)).apply { contentDescription = context.getString(R.string.panel_cancel_description) }
     private val micRow = FrameLayout(context).apply { clipChildren = false; clipToPadding = false }
     val countdown = Countdown(context, palette.accent, palette.outline)
@@ -174,6 +175,7 @@ internal class VoicePanel(context: Context, voiceLevel: VoiceLevel? = null) : Li
         error.addView(errorText, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         error.addView(fix, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         inner.addView(error, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(8) })
+        inner.addView(rewrite, LayoutParams(LayoutParams.WRAP_CONTENT, context.dp(48)).apply { gravity = Gravity.CENTER_HORIZONTAL })
         inner.addView(transcript, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         micRow.addView(waveform, FrameLayout.LayoutParams(context.dp(48), context.dp(20), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         if (!largeText) micRow.addView(cancel, FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, context.dp(44), Gravity.START or Gravity.CENTER_VERTICAL))
@@ -205,7 +207,7 @@ internal class VoicePanel(context: Context, voiceLevel: VoiceLevel? = null) : Li
             FloatingState.ERROR -> context.getString(R.string.panel_error)
             FloatingState.IDLE -> if (model.copyMode) model.headline.resolve(resources) else context.getString(R.string.panel_ready)
             FloatingState.LISTENING -> context.getString(R.string.panel_listening)
-            FloatingState.INSERTED, FloatingState.POLISHED -> context.getString(R.string.panel_finished)
+            FloatingState.INSERTED, FloatingState.POLISHED -> model.status?.takeIf { it == StatusLine.REWRITE_KEPT || it == StatusLine.KEPT_ORIGINAL }?.resolve(resources) ?: context.getString(R.string.panel_finished)
             else -> model.headline.resolve(resources)
         }
         val chip = state == FloatingState.POLISHED

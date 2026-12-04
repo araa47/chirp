@@ -24,7 +24,7 @@ data class Health(val ready: Boolean, val debugRetention: Boolean, val correctio
                   val operationDeadlines: OperationDeadlines = OperationDeadlines(),
                   val notesRetranscribe: Boolean = false, val notesContext: Boolean = false, val speechModel: String? = null,
                   /** The name this phone was paired under (`chirp-server pair --name`); null for the shared token or an older server. */
-                  val device: String? = null)
+                  val device: String? = null, val dictationOrganize: Boolean = false)
 
 /** Effective server budgets in seconds; each absent or invalid value uses the caller's legacy timeout. */
 data class OperationDeadlines(private val seconds: Map<String, Double> = emptyMap()) {
@@ -40,7 +40,7 @@ data class OperationDeadlines(private val seconds: Map<String, Double> = emptyMa
     fun json() = JSONObject(seconds)
     companion object {
         fun decode(json: JSONObject?) = OperationDeadlines(buildMap {
-            for (operation in listOf("dictation", "notes_correction", "notes_structure", "notes_reorganize", "notes_edit")) {
+            for (operation in listOf("dictation", "dictation_organize", "notes_correction", "notes_structure", "notes_reorganize", "notes_edit")) {
                 val value = json?.opt(operation) as? Number ?: continue
                 val seconds = value.toDouble()
                 if (seconds.isFinite() && seconds > 0) put(operation, seconds)
@@ -56,7 +56,7 @@ data class TranscriptWord(val text: String, val start: Double, val end: Double)
 object Protocol {
     fun start(correction: Boolean, profile: String = "default", instructions: String = "", prompt: String? = null,
               speakers: String? = null, learned: LearnedPayload? = null, retranscribe: Boolean = false,
-              continuation: Boolean = false): String {
+              continuation: Boolean = false, cleanupMode: CleanupMode? = null): String {
         require(CleanupStyles.validId(profile))
         require(speakers == null || SPEAKER_SESSION.matches(speakers))
         require(CleanupStyles.characterCount(instructions) <= CleanupStyles.MAX_INSTRUCTIONS)
@@ -64,6 +64,7 @@ object Protocol {
         return JSONObject().put("type", "start")
         .put("sample_rate", 16000).put("encoding", "pcm_s16le")
         .put("client", "android").put("correction", correction)
+        .apply { cleanupMode?.let { put("cleanup_mode", it.wire) } }
         .put("correction_profile", profile).put("correction_instructions", if (profile == "custom") instructions else "")
         .apply { if (retranscribe) { put("retranscribe", true); put("word_timings", true) } }
         .apply { if (prompt != null) put("correction_prompt", prompt) }
@@ -76,7 +77,11 @@ object Protocol {
     val SPEAKER_SESSION = Regex("[A-Za-z0-9_-]{16,64}")
     const val STOP = "{\"type\":\"stop\"}"
     const val CANCEL = "{\"type\":\"cancel\"}"
-    fun stop(context: String?) = if (context == null) STOP else JSONObject().put("type", "stop").put("context", context.takeLast(500)).toString()
+    fun stop(context: String?, cleanupMode: CleanupMode? = null, correction: Boolean? = null): String = JSONObject().put("type", "stop").apply {
+        context?.let { put("context", it.takeLast(500)) }
+        correction?.let { put("correction", it) }
+        cleanupMode?.let { put("cleanup_mode", it.wire) }
+    }.toString()
     fun decode(message: String): ServerEvent {
         require(message.length <= 1_000_000) { "Protocol frame too large" }
         val json = JSONObject(message)
@@ -139,6 +144,6 @@ object Protocol {
             }, OperationDeadlines.decode(json.optJSONObject("operation_deadlines")),
             json.optBoolean("notes_retranscribe") || json.optJSONArray("capabilities")?.let { a -> (0 until a.length()).any { a.optString(it) == "notes_retranscribe" } } == true,
             json.optBoolean("notes_context"), json.text("speech_model"),
-            json.optString("device").take(64).takeIf { name -> name.isNotBlank() && name != "null" && name.none { it.isISOControl() } })
+            json.optString("device").take(64).takeIf { name -> name.isNotBlank() && name != "null" && name.none { it.isISOControl() } }, json.optBoolean("dictation_organize"))
     }
 }

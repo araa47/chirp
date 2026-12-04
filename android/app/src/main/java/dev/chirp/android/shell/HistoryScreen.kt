@@ -79,7 +79,7 @@ internal fun historyMatches(entry: HistoryEntry, query: String): Boolean =
 /** "Gmail · 2 min ago · Polished": app, age and whether clean-up changed it. Never any of the text. */
 internal fun historyMeta(resources: android.content.res.Resources, entry: HistoryEntry, now: Long): String =
     listOfNotNull(entry.app, historyAge(resources, now, entry.time).first, resources.getString(if (entry.text.isBlank()) R.string.recovery_failed else R.string.keyboard_history_partial).takeIf { entry.partial }
-        ?: resources.getString(R.string.keyboard_history_polished).takeIf { entry.raw != null }).joinToString(" · ")
+        ?: resources.getString(R.string.keyboard_history_polished).takeIf { entry.raw != null && entry.raw != entry.text }).joinToString(" · ")
 
 /** Dictated text on the clipboard, kept out of clipboard previews and overlays where the system supports it. */
 internal fun copyPrivately(context: Context, label: String, text: String) {
@@ -170,6 +170,10 @@ internal fun HistoryScreen(store: DictationHistory? = null, now: () -> Long = Sy
     var menu by remember { mutableStateOf(false) }
     var retrying by remember { mutableStateOf<String?>(null) }
     var teach by remember { mutableStateOf<HistoryEntry?>(null) }
+    var rewriting by remember { mutableStateOf<String?>(null) }
+    val rewriteSettings = remember { dev.chirp.android.SettingsStore(context) }
+    val rewriteClient = remember { dev.chirp.android.ChirpNetwork.client(context) }
+    DisposableEffect(rewriteClient) { onDispose { dev.chirp.android.ChirpNetwork.dispose(rewriteClient) } }
     var own by rememberSaveable { mutableStateOf<String?>(null) }
     val open = if (select == null) own else selected
     val choose: (String?) -> Unit = select ?: { own = it }
@@ -216,6 +220,28 @@ internal fun HistoryScreen(store: DictationHistory? = null, now: () -> Long = Sy
             snackbar.showSnackbar(message, duration = SnackbarDuration.Long)
         }
     }
+    val rewriteFailed = stringResource(R.string.history_rewrite_failed)
+    val rewriteDone = stringResource(R.string.history_rewrite_done)
+    fun rewrite(entry: HistoryEntry) {
+        if (entry.raw == null || rewriting != null || !rewriteSettings.rewriteAllowed || rewriteSettings.health?.dictationOrganize != true) return
+        val pairing = rewriteSettings.pairing() ?: return
+        val revision = history.rewriteRevision() ?: return
+        rewriting = entry.id
+        scope.launch {
+            val success = withContext(Dispatchers.IO) {
+                try {
+                    if (!rewriteSettings.rewriteAllowed || !dev.chirp.android.samePairing(rewriteSettings.pairing(), pairing)) return@withContext false
+                    val result = dev.chirp.android.ChirpNetwork.organize(rewriteClient, pairing, requireNotNull(entry.raw),
+                        rewriteSettings.health?.operationDeadlines ?: dev.chirp.android.OperationDeadlines())
+                    val current = rewriteSettings.pairing()
+                    current != null && current.base == pairing.base && current.token == pairing.token && rewriteSettings.rewriteAllowed &&
+                        rewriteSettings.health?.dictationOrganize == true && history.rewritten(entry, result, revision)
+                } catch (_: Exception) { false }
+            }
+            rewriting = null; reload++
+            snackbar.showSnackbar(if (success) rewriteDone else rewriteFailed)
+        }
+    }
     val icons = rememberAppIcons()
     val resources = LocalResources.current
     val retryCopiedMessage = stringResource(R.string.recovery_copied)
@@ -230,7 +256,9 @@ internal fun HistoryScreen(store: DictationHistory? = null, now: () -> Long = Sy
     }
     val actions = DetailActions(retry = ::retry, retrying = retrying, copy = { label, text -> copyPrivately(context, label, text) },
         share = { text -> context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)) },
-        delete = ::delete, teach = { teach = it },
+        delete = ::delete, teach = { teach = it }, rewrite = ::rewrite,
+        rewriteEnabled = enabled && !rewriteSettings.privateSession && rewriting == null && rewriteSettings.rewriteAllowed && rewriteSettings.health?.dictationOrganize == true,
+        rewriting = rewriting,
         // Add to note names nothing new: it appends to the latest note (the long-press menu names it), or saves a new one.
         addToNote = { entry -> latest?.let { addToNote(entry, it) } ?: addToNote(entry, newNote = true) })
     // The pond background with white rows, as iOS.
@@ -330,7 +358,8 @@ private fun rememberAppIcons(): Map<String, Drawable> {
 private class AddToNoteMessages(val unreadable: String, val savedNew: String, val added: String, val off: String, val failed: String)
 
 private class DetailActions(val retry: (HistoryEntry) -> Unit, val retrying: String?, val copy: (String, String) -> Unit, val share: (String) -> Unit, val delete: (HistoryEntry) -> Unit, val teach: (HistoryEntry) -> Unit,
-                            val addToNote: (HistoryEntry) -> Unit)
+                            val addToNote: (HistoryEntry) -> Unit, val rewrite: (HistoryEntry) -> Unit,
+                            val rewriteEnabled: Boolean, val rewriting: String?)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -399,7 +428,7 @@ private fun HistoryDetail(entry: HistoryEntry, now: Long, zone: ZoneId, actions:
             Text(stringResource(R.string.recovery_help), style = MaterialTheme.typography.bodySmall)
         }
         // The words before clean-up: a moon label over a gold bar, as on iOS (moon is the AI/polish colour).
-        entry.raw?.let { raw ->
+        entry.raw?.takeIf { it != entry.text }?.let { raw ->
             val roles = dev.chirp.android.ui.LocalChirpRoles.current
             Text(stringResource(R.string.history_before_cleanup), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = roles.moon)
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
@@ -411,7 +440,9 @@ private fun HistoryDetail(entry: HistoryEntry, now: Long, zone: ZoneId, actions:
         // One row of uniform capsules, as iOS: Copy · Copy original · Share · Add to note · Teach Chirp · Delete (in record red).
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             DetailChip(stringResource(R.string.history_copy), R.drawable.ic_copy) { actions.copy("Chirp dictation", entry.text) }
-            entry.raw?.let { raw -> DetailChip(stringResource(R.string.history_copy_raw), R.drawable.ic_copy) { actions.copy("Chirp dictation (raw)", raw) } }
+            entry.raw?.takeIf { it != entry.text }?.let { raw -> DetailChip(stringResource(R.string.history_copy_raw), R.drawable.ic_copy) { actions.copy("Chirp dictation (raw)", raw) } }
+            DetailChip(stringResource(if (actions.rewriting == entry.id) R.string.history_rewriting else R.string.history_rewrite),
+                R.drawable.ic_sparkle, enabled = actions.rewriteEnabled && entry.raw != null) { actions.rewrite(entry) }
             DetailChip(stringResource(R.string.history_share), R.drawable.ic_share) { actions.share(entry.text) }
             DetailChip(stringResource(R.string.history_add_to_note), R.drawable.ic_notes_tab) { actions.addToNote(entry) }
             if (!entry.partial) DetailChip(stringResource(R.string.learning_teach), R.drawable.ic_sparkle) { actions.teach(entry) }
@@ -421,11 +452,11 @@ private fun HistoryDetail(entry: HistoryEntry, now: Long, zone: ZoneId, actions:
 }
 
 @Composable
-private fun DetailChip(label: String, @DrawableRes icon: Int, destructive: Boolean = false, onClick: () -> Unit) {
+private fun DetailChip(label: String, @DrawableRes icon: Int, destructive: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val tint = if (destructive) dev.chirp.android.ui.LocalChirpRoles.current.record else MaterialTheme.colorScheme.primary
     AssistChip(onClick, { Text(label) }, Modifier.heightIn(min = 48.dp), leadingIcon = { Icon(painterResource(icon), null, Modifier.size(18.dp)) }, shape = CircleShape, border = null,
         colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            labelColor = if (destructive) tint else MaterialTheme.colorScheme.onSurface, leadingIconContentColor = tint))
+            labelColor = if (destructive) tint else MaterialTheme.colorScheme.onSurface, leadingIconContentColor = tint), enabled = enabled)
 }
 
 @Composable

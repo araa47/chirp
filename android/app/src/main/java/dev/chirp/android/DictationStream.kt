@@ -5,6 +5,7 @@ import android.os.Looper
 
 /** What an entry point starts and ends: one utterance ([DictationStream]) or a rolling one ([RollingDictation], [JoinedDictation]). */
 internal interface Dictation : Utterance {
+    var cleanupMode: CleanupMode
     fun start(correction: Boolean, profile: String = "default", instructions: String = "", prompt: String? = null, learned: LearnedPayload? = null)
 }
 
@@ -25,11 +26,13 @@ internal fun dictation(
     kept: ((String, DictationStatus) -> Unit)? = null,
     pauseSeconds: Double? = null,
     deadlines: OperationDeadlines = OperationDeadlines(),
+    rewrite: ((String, (ServerEvent.Final?) -> Unit) -> Unit)? = null,
+    rewriteAllowed: () -> Boolean = { true },
     failed: () -> Unit = {},
 ): Dictation =
-    if (continuous) JoinedDictation(transportFactory, captureFactory, changed, level, retention, final, ended, correcting = correcting, kept = kept, deadlines = deadlines, failed = failed)
+    if (continuous) JoinedDictation(transportFactory, captureFactory, changed, level, retention, final, ended, correcting = correcting, kept = kept, deadlines = deadlines, rewrite = rewrite, rewriteAllowed = rewriteAllowed, failed = failed)
     else DictationStream(transportFactory, captureFactory, changed, level, retention, final, ended, correcting = correcting, kept = kept,
-        pauseSeconds = pauseSeconds, deadlines = deadlines, failed = failed)
+        pauseSeconds = pauseSeconds, deadlines = deadlines, rewriteAllowed = rewriteAllowed, failed = failed)
 
 /** One utterance, no idle connection. Capture completion precedes STOP, including pre-ready stops. */
 internal class DictationStream(
@@ -50,8 +53,11 @@ internal class DictationStream(
     private val timing: SessionTimer? = null,
     /** A rolling dictation's later segment: its `start` says so (`start.continuation`). */
     private val continuation: Boolean = false,
+    private val rewriteAllowed: () -> Boolean = { true },
     private val failed: () -> Unit = {},
 ) : Dictation {
+    override var cleanupMode = CleanupMode.TRANSCRIBE
+    private var baselineCorrection = false
     private var transport: ImeTransport? = null
     private var capture: Capture? = null
     private var buffer: PreReadyBuffer? = null
@@ -74,10 +80,12 @@ internal class DictationStream(
     override fun start(correction: Boolean, profile: String, instructions: String, prompt: String?, learned: LearnedPayload?) {
         check(!live && transport == null)
         live = true
+        baselineCorrection = correction
         changed(StatusLine.CONNECTING, null)
         val pending = PreReadyBuffer(send = { transport?.audio(it) == true })
         buffer = pending
         transport = transportFactory({ if (live) event(it) }, { if (live) fail(unreachable()) })
+        transport?.cleanupMode(cleanupMode)
         transport?.learned(learned)
         if (continuation) transport?.continuation()
         capture = captureFactory(pending::offer, { value -> handler.post { if (live && !stopping) level(value) } }, { error ->
@@ -104,6 +112,8 @@ internal class DictationStream(
     }
     private fun sendStop() {
         if (!live || !ready || !released || stopSent) return
+        transport?.cleanupMode(cleanupMode)
+        transport?.correctionAtStop(if (cleanupMode == CleanupMode.REWRITE) rewriteAllowed() else baselineCorrection)
         if (transport?.stop() != true) { fail(unreachable()); return }
         stopSent = true; deadline(60000)
     }

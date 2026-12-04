@@ -147,6 +147,13 @@ internal class ScratchpadModel(
     private var health by mutableStateOf(store.health)
     private var styleId by mutableStateOf(store.defaultStyle)
     /** Clean-up on or off for this screen only; the keyboard's own setting is untouched. */
+    var cleanupMode by mutableStateOf(CleanupMode.TRANSCRIBE)
+        private set
+    val rewriteAvailable get() = store.rewriteAllowed && health?.dictationOrganize == true
+    fun chooseMode(mode: CleanupMode) {
+        if (stopping || mode == CleanupMode.REWRITE && !rewriteAvailable) return
+        cleanupMode = mode; recovery?.mode(mode); session?.cleanupMode = mode
+    }
     var cleanup by mutableStateOf(store.correction)
         private set
 
@@ -189,11 +196,12 @@ internal class ScratchpadModel(
     }
 
     fun toggle() { if (active) stop() else start() }
-    fun stop() { session?.stop(); sync() }
+    fun stop() { recovery?.mode(cleanupMode); session?.stop(); sync() }
 
     fun start() {
         if (active) return
         clearRaw(); beforeCleanup = null
+        cleanupMode = CleanupMode.TRANSCRIBE
         if (!micGranted()) { status = StatusLine.ALLOW_MICROPHONE; return }
         val paired = pairing().also { this.paired = it != null } ?: run { status = StatusLine.NOT_PAIRED; return }
         privateUtterance = PrivateSession.enabled
@@ -204,6 +212,8 @@ internal class ScratchpadModel(
         recovery = recovering
         partial = ""
         val stream = dictation(store.continuousListening,
+            rewriteAllowed = { store.rewriteAllowed && store.health?.dictationOrganize == true && samePairing(pairing(), paired) },
+            rewrite = { raw, done -> rewriteRecording(scope, http(), paired, raw, store.health?.operationDeadlines ?: OperationDeadlines(), done) },
             deadlines = store.health?.operationDeadlines ?: OperationDeadlines(),
             transportFactory = { event, failed -> transportFactory(http(), paired, event, failed) },
             captureFactory = { frame, _, done ->
@@ -211,7 +221,7 @@ internal class ScratchpadModel(
                     recovering.wrap({ f, l, d -> captureFactory(app, f, l, d) }, frame, meter, ended)
                 }
             },
-            failed = recovering::failure,
+            failed = { recovering.mode(cleanupMode); recovering.failure() },
             changed = { text, event ->
                 // A failed connection to a tailnet Mac usually means Tailscale is off; say that instead.
                 status = if (text == ConnectionFailure.Kind.OTHER) tailscaleStatus(paired) ?: text else text
@@ -243,7 +253,7 @@ internal class ScratchpadModel(
             ended = { recovering.finish(); session = null; partial = ""; sync(); client?.let(ChirpNetwork::release) },
         )
         session = stream; sync()
-        recovering.configure(cleanup && cleanupAvailable, chosen.id, prompt = store.promptEdits[chosen.id])
+        recovering.configure(cleanup && cleanupAvailable, chosen.id, prompt = store.promptEdits[chosen.id], mode = cleanupMode)
         stream.start(cleanup && cleanupAvailable, chosen.id, prompt = store.promptEdits[chosen.id])
     }
 
