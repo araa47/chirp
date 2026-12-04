@@ -3,8 +3,9 @@ import Foundation
 import Observation
 import Security
 
-/// One committed dictation, as kept in the local history: what was inserted, the raw transcript when clean-up changed
-/// it, the app it went to, when, how long it was and which style cleaned it. Never logged: `description` is redacted.
+public enum DictationDeliveryStatus: String, Codable, Sendable { case failed, partlyDelivered }
+
+/// One dictation in local history. Its description is redacted.
 public struct DictationEntry: Codable, Sendable, Equatable, Identifiable, CustomStringConvertible, CustomDebugStringConvertible {
     public var id: UUID
     public var date: Date
@@ -26,9 +27,15 @@ public struct DictationEntry: Codable, Sendable, Equatable, Identifiable, Custom
     /// How `text` was produced (`literal` Transcribe or `organize` Rewrite), by its wire name so a value this version
     /// does not know never stops a day's entries from loading. Use `mode`.
     public var cleanupMode: String?
+    /// Present only when delivery failed or was incomplete; successful rows retain their legacy encoding.
+    public var deliveryStatus: DictationDeliveryStatus?
+    /// Only encoded inside the sealed day file.
+    var recovery: RecoveryAudioReference?
+    public var recoveryAudioID: UUID? { recovery?.id }
+    public var recoveryExpiresAt: Date? { recovery?.expiresAt }
 
-    public init(id: UUID = UUID(), date: Date, text: String, raw: String? = nil, bundleID: String? = nil, appName: String? = nil,
-                duration: TimeInterval = 0, style: String? = nil) {
+    public init(id: UUID = UUID(), date: Date, text: String = "", raw: String? = nil, bundleID: String? = nil, appName: String? = nil,
+                duration: TimeInterval = 0, style: String? = nil, deliveryStatus: DictationDeliveryStatus? = nil) {
         self.id = id
         self.date = date
         self.text = text
@@ -37,6 +44,15 @@ public struct DictationEntry: Codable, Sendable, Equatable, Identifiable, Custom
         self.appName = appName
         self.duration = duration
         self.style = style
+        self.deliveryStatus = deliveryStatus
+    }
+
+    public var isRecoverableFailure: Bool { deliveryStatus != nil }
+
+    public func withoutRecoveryAudio() -> Self {
+        var entry = self
+        entry.recovery = nil
+        return entry
     }
 
     /// How `text` was produced, when clean-up ran: Transcribe (`literal`) or Rewrite (`organize`).
@@ -89,6 +105,10 @@ public enum HistoryPolicy {
     public static let maxCharacters = 20_000
     /// Most entries kept, whatever the retention; the oldest go first.
     public static let maxEntries = 10_000
+
+    public static func shouldRetainFailureAudio(historyEnabled: Bool, isPrivate: Bool, secureField: Bool, bundleID: String?, excluded: [String]) -> Bool {
+        historyEnabled && !isPrivate && !secureField && !(bundleID.map(excluded.contains) ?? false)
+    }
 
     /// Password managers: never recorded unless the user takes them off the list.
     public static let defaultExcludedApps = [
@@ -211,7 +231,11 @@ public actor DictationHistoryStore {
     private var days: [String: [DictationEntry]]?
     private var cachedKey: SymmetricKey?
     static let suffix = ".sealed"
+    public static let audioSuffix = ".recovery"
+    public static let recoveryLifetime: TimeInterval = 24 * 60 * 60
+    static let recoverySegmentBytes = Int(RollingDictationSegmenter.maxSegment * PCMConverter.sampleRate) * 2
     static let schemaContext = "chirp.history.v1:"
+    private var publications: [UUID: RecoveryPublication] = [:]
 
     public static var defaultDirectory: URL {
         NotesJournalStore.defaultDirectory.deletingLastPathComponent().appendingPathComponent("History", isDirectory: true)
@@ -258,11 +282,16 @@ public actor DictationHistoryStore {
     private func load() throws {
         guard days == nil else { return }
         let files = dayFiles()
-        guard !files.isEmpty else { days = [:]; return }
+        if files.isEmpty {
+            days = [:]
+            removeOrphanedAudio()
+            return
+        }
         guard let key = try key(create: false) else {
             chirpLog.info("history key missing files=\(files.count, privacy: .public): discarded")
             for name in files { try? FileManager.default.removeItem(at: directory.appendingPathComponent(name)) }
             days = [:]
+            removeOrphanedAudio()
             return
         }
         var loaded: [String: [DictationEntry]] = [:]
@@ -278,13 +307,22 @@ public actor DictationHistoryStore {
             loaded[name] = entries
         }
         days = loaded
+        try expireAudio()
+        for (name, current) in days ?? [:] {
+            let available = current.map { entry in
+                guard let recording = entry.recovery, !audioFileMatches(recording) else { return entry }
+                return entry.withoutRecoveryAudio()
+            }
+            if available != current { try replaceDay(name, with: available, previous: current) }
+        }
+        removeOrphanedAudio()
     }
 
     private func save(_ name: String) throws {
         let entries = days?[name] ?? []
         let url = directory.appendingPathComponent(name)
         if entries.isEmpty {
-            try? FileManager.default.removeItem(at: url)
+            if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
             return
         }
         guard let key = try key(create: true) else { throw DictationHistoryError.keyUnavailable }
@@ -302,62 +340,267 @@ public actor DictationHistoryStore {
         }
     }
 
+    private func replaceDay(_ name: String, with entries: [DictationEntry], previous: [DictationEntry]) throws {
+        days?[name] = entries
+        do { try save(name) }
+        catch { days?[name] = previous; throw error }
+    }
+
+    private func lookup(_ id: UUID) -> (day: String, index: Int)? {
+        for (name, list) in days ?? [:] {
+            if let index = list.firstIndex(where: { $0.id == id }) { return (name, index) }
+        }
+        return nil
+    }
+
+    private func currentEntry(_ id: UUID) -> DictationEntry? {
+        guard let (name, index) = lookup(id) else { return nil }
+        return days?[name]?[index]
+    }
+
     /// Newest first.
     public func entries() throws -> [DictationEntry] {
         try load()
+        try expireAudio()
         return (days ?? [:]).values.flatMap { $0 }.sorted { $0.date == $1.date ? $0.id.uuidString < $1.id.uuidString : $0.date > $1.date }
     }
 
     public func entry(_ id: UUID) throws -> DictationEntry? {
         try load()
-        return days?.values.lazy.compactMap { $0.first { $0.id == id } }.first
+        try expireAudio()
+        return currentEntry(id)
     }
 
-    /// Adds `entry` (or puts a deleted one back, for Undo), then keeps the newest `HistoryPolicy.maxEntries`.
+    /// Undo restores the row without audio. Only a newly stopped capture can attach a recording.
     public func add(_ entry: DictationEntry) throws {
         try load()
-        let name = Self.dayName(entry.date)
-        var list = (days?[name] ?? []).filter { $0.id != entry.id }
-        list.append(entry)
-        list.sort { $0.date < $1.date }
-        days?[name] = list
-        try save(name)
+        try put(entry.withoutRecoveryAudio())
         try trim()
+    }
+
+    private func put(_ entry: DictationEntry) throws {
+        let previous = currentEntry(entry.id)
+        let name = Self.dayName(previous?.date ?? entry.date)
+        let list = days?[name] ?? []
+        var next = list.filter { $0.id != entry.id }
+        next.append(entry)
+        next.sort { $0.date < $1.date }
+        if previous?.recoveryAudioID != entry.recoveryAudioID { publications[entry.id]?.invalidate() }
+        try replaceDay(name, with: next, previous: list)
+        if let previous, previous.recoveryAudioID != entry.recoveryAudioID { removeAudio(previous) }
+    }
+
+    /// The scratch file contains only ciphertext. It becomes reachable from History after the day file commits.
+    public func recordFailure(_ entry: DictationEntry, audio: StagedRecoveryAudio) throws -> Bool {
+        guard entry.isRecoverableFailure, entry.id == audio.rowID, audio.byteCount >= 2,
+              audio.byteCount.isMultiple(of: 2), audio.permission.whileAllowed({ true }) == true else { return false }
+        try load()
+        guard currentEntry(entry.id)?.recoveryAudioID != audio.id, try key(create: true) != nil else { return false }
+        try prepareDirectory()
+        let failedAt = min(entry.date, now())
+        let expiry = failedAt.addingTimeInterval(Self.recoveryLifetime)
+        let url = audioURL(audio.id)
+        try audio.copyCiphertext(to: url)
+        do {
+            try FileManager.default.setAttributes([.modificationDate: failedAt], ofItemAtPath: url.path)
+            var saved = entry
+            saved.recovery = RecoveryAudioReference(id: audio.id, key: audio.key.withUnsafeBytes { Data($0) },
+                                                    byteCount: audio.byteCount, expiresAt: expiry)
+            guard try audio.permission.whileAllowed({
+                guard expiry > now() else { return false }
+                try put(saved)
+                return true
+            }) == true else {
+                removeAudio(saved)
+                return false
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw error
+        }
+        // Trimming is maintenance. A committed row and its audio remain paired if trimming a different day fails.
+        do { try trim() } catch { chirpLog.info("history trim failed") }
+        return true
+    }
+
+    private func audioURL(_ id: UUID) -> URL {
+        directory.appendingPathComponent(id.uuidString + Self.audioSuffix)
+    }
+
+    private func audioFileMatches(_ recording: RecoveryAudioReference) -> Bool {
+        guard recording.key.count == 32, recording.byteCount >= 2, recording.byteCount.isMultiple(of: 2) else { return false }
+        let blocks = (recording.byteCount - 1) / StagedRecoveryAudio.blockBytes + 1
+        let size = (try? audioURL(recording.id).resourceValues(forKeys: [.fileSizeKey]))?.fileSize
+        return size == recording.byteCount + blocks * StagedRecoveryAudio.sealOverhead
+    }
+
+    public func recoverySource(_ id: UUID, audioID: UUID) throws -> RecoveryAudioSource? {
+        try load()
+        try expireAudio()
+        guard let entry = currentEntry(id), let recording = entry.recovery, recording.id == audioID else { return nil }
+        guard audioFileMatches(recording) else {
+            try dropAudio(entry)
+            return nil
+        }
+        let count = (recording.byteCount - 1) / Self.recoverySegmentBytes + 1
+        return RecoveryAudioSource(entry: entry.withoutRecoveryAudio(), segmentCount: count) { [self] index in
+            try await readRecoverySegment(id, audioID: audioID, index: index)
+        }
+    }
+
+    private func readRecoverySegment(_ id: UUID, audioID: UUID, index: Int) throws -> Data {
+        try expireAudio()
+        guard let entry = currentEntry(id), let recording = entry.recovery, recording.id == audioID else {
+            throw RecoveryTranscriptionError.recordingUnavailable
+        }
+        guard index >= 0, index <= (recording.byteCount - 1) / Self.recoverySegmentBytes else {
+            throw RecoveryTranscriptionError.recordingUnavailable
+        }
+        let start = index * Self.recoverySegmentBytes
+        let firstBlock = start / StagedRecoveryAudio.blockBytes
+        let end = start + min(Self.recoverySegmentBytes, recording.byteCount - start)
+        do {
+            let file = try FileHandle(forReadingFrom: audioURL(audioID))
+            defer { try? file.close() }
+            try file.seek(toOffset: UInt64(start + firstBlock * StagedRecoveryAudio.sealOverhead))
+            let key = SymmetricKey(data: recording.key)
+            var pcm = Data(capacity: end - start)
+            for offset in stride(from: start, to: end, by: StagedRecoveryAudio.blockBytes) {
+                let size = min(StagedRecoveryAudio.blockBytes, end - offset) + StagedRecoveryAudio.sealOverhead
+                guard let sealed = try file.read(upToCount: size), sealed.count == size else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                let aad = StagedRecoveryAudio.context(rowID: id, audioID: audioID, block: offset / StagedRecoveryAudio.blockBytes)
+                pcm.append(try AES.GCM.open(AES.GCM.SealedBox(combined: sealed), using: key, authenticating: aad))
+            }
+            return pcm
+        } catch {
+            try dropAudio(entry)
+            throw RecoveryTranscriptionError.recordingUnavailable
+        }
+    }
+
+    /// The lease is checked and consumed synchronously on the main actor with the clipboard write. Deletion,
+    /// expiry and replacement can revoke it while the callback is queued. No later finish recreates a row.
+    func publishRecovery(_ id: UUID, audioID: UUID, transcript: RecoveryTranscript,
+                         canPublish: @MainActor @Sendable () -> Bool,
+                         copy: @MainActor @Sendable (String) -> Bool) async throws -> RecoveryRetryResult {
+        try expireAudio()
+        guard let recording = currentEntry(id)?.recovery, recording.id == audioID,
+              audioFileMatches(recording) else { return .recordingUnavailable }
+        guard publications[id] == nil else { return .interrupted }
+        let publication = RecoveryPublication(expiresAt: recording.expiresAt, now: now)
+        publications[id] = publication
+        defer { publications[id] = nil }
+        let result = await publication.copy(transcript.text, canPublish: canPublish, write: copy)
+        guard result == .copied else {
+            try expireAudio()
+            return result
+        }
+        do {
+            try expireAudio()
+            guard let entry = currentEntry(id), entry.recoveryAudioID == audioID else { return .copied }
+            var completed = entry.withoutRecoveryAudio()
+            completed.text = transcript.text
+            completed.raw = transcript.raw == transcript.text ? nil : transcript.raw
+            completed.mode = transcript.mode
+            completed.style = transcript.style
+            completed.deliveryStatus = nil
+            try put(completed)
+            return .copied
+        } catch {
+            return .copiedHistoryUpdateFailed
+        }
+    }
+
+    public func nextRecoveryExpiry() throws -> Date? {
+        do {
+            try load()
+            try expireAudio()
+            return (days ?? [:]).values.flatMap { $0 }.compactMap(\.recoveryExpiresAt).min()
+        } catch {
+            removeExpiredAudioFiles()
+            let current = now()
+            return audioFileExpiries().map(\.expiry).filter { $0 > current }.min()
+        }
+    }
+
+    private func audioFileExpiries() -> [(url: URL, expiry: Date)] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        return files.filter { $0.pathExtension == "recovery" }.compactMap { url in
+            guard let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate else { return nil }
+            return (url, modified.addingTimeInterval(Self.recoveryLifetime))
+        }
+    }
+
+    private func removeExpiredAudioFiles() {
+        let current = now()
+        for file in audioFileExpiries() where file.expiry <= current { try? FileManager.default.removeItem(at: file.url) }
+    }
+
+    private func removeOrphanedAudio() {
+        let referenced = Set((days ?? [:]).values.flatMap { $0 }.compactMap(\.recoveryAudioID).map { audioURL($0).lastPathComponent })
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+            where name.hasSuffix(Self.audioSuffix) && !referenced.contains(name) {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+        }
+    }
+
+    private func expireAudio() throws {
+        let current = now()
+        for (name, list) in days ?? [:] {
+            guard list.contains(where: { ($0.recoveryExpiresAt ?? .distantFuture) <= current }) else { continue }
+            let next = list.map { entry in
+                guard let expiry = entry.recoveryExpiresAt, expiry <= current else { return entry }
+                // Enforce the audio deadline even if updating the visible row fails.
+                publications[entry.id]?.invalidate()
+                removeAudio(entry)
+                return entry.withoutRecoveryAudio()
+            }
+            try replaceDay(name, with: next, previous: list)
+        }
+    }
+
+    private func removeAudio(_ entry: DictationEntry) {
+        if let id = entry.recoveryAudioID { try? FileManager.default.removeItem(at: audioURL(id)) }
+    }
+
+    private func dropAudio(_ entry: DictationEntry) throws {
+        publications[entry.id]?.invalidate()
+        removeAudio(entry)
+        try put(entry.withoutRecoveryAudio())
     }
 
     /// Changes one entry in place ("Use raw" replaced the insertion); false when it is gone.
     @discardableResult
     public func update(_ id: UUID, _ change: @Sendable (inout DictationEntry) -> Void) throws -> Bool {
         try load()
-        for (name, list) in days ?? [:] {
-            guard let i = list.firstIndex(where: { $0.id == id }) else { continue }
-            var entry = list[i]
-            change(&entry)
-            entry.id = id
-            days?[name]?[i] = entry
-            try save(name)
-            return true
-        }
-        return false
+        guard var entry = currentEntry(id) else { return false }
+        change(&entry)
+        entry.id = id
+        try put(entry)
+        return true
     }
 
     /// Removes one entry and returns it (for Undo).
     @discardableResult
     public func delete(_ id: UUID) throws -> DictationEntry? {
         try load()
-        for (name, list) in days ?? [:] {
-            guard let entry = list.first(where: { $0.id == id }) else { continue }
-            days?[name] = list.filter { $0.id != id }
-            try save(name)
-            return entry
-        }
-        return nil
+        guard let (name, index) = lookup(id), let list = days?[name] else { return nil }
+        publications[id]?.invalidate()
+        var next = list
+        let deleted = next.remove(at: index)
+        try replaceDay(name, with: next, previous: list)
+        removeAudio(deleted)
+        return deleted.withoutRecoveryAudio()
     }
 
     /// Everything goes: the files and the key, so nothing left behind could be opened again.
     public func clear() throws {
+        for publication in publications.values { publication.invalidate() }
         for name in dayFiles() { try? FileManager.default.removeItem(at: directory.appendingPathComponent(name)) }
         days = [:]
+        removeOrphanedAudio()
         cachedKey = nil
         try keys.delete()
     }
@@ -365,23 +608,25 @@ public actor DictationHistoryStore {
     /// Drops entries older than `retention`; returns how many went.
     @discardableResult
     public func prune(retention: DictationRetention) throws -> Int {
-        guard let limit = retention.days else { return 0 }
         try load()
+        try expireAudio()
+        removeOrphanedAudio()
+        guard let limit = retention.days else { return 0 }
         let cutoff = now().addingTimeInterval(-Double(limit) * 86400)
         var removed = 0
         for (name, list) in days ?? [:] {
-            let kept = list.filter { $0.date >= cutoff }
-            guard kept.count != list.count else { continue }
-            removed += list.count - kept.count
-            days?[name] = kept
-            try save(name)
+            let expired = list.filter { $0.date < cutoff }
+            guard !expired.isEmpty else { continue }
+            for entry in expired { publications[entry.id]?.invalidate() }
+            try replaceDay(name, with: list.filter { $0.date >= cutoff }, previous: list)
+            for entry in expired { removeAudio(entry) }
+            removed += expired.count
         }
         return removed
     }
 
     private func trim() throws {
         let all = try entries()
-        guard all.count > HistoryPolicy.maxEntries else { return }
         for entry in all.dropFirst(HistoryPolicy.maxEntries) { try delete(entry.id) }
     }
 
@@ -442,6 +687,7 @@ public enum HistoryRewriteFailure: Equatable, Sendable {
     public private(set) var unavailable = false
     /// Called after every change of `entries`.
     @ObservationIgnored public var onChange: (() -> Void)?
+    @ObservationIgnored public var onWillClear: (() -> Void)?
 
     public init(store: DictationHistoryStore = DictationHistoryStore()) { self.store = store }
 
@@ -512,6 +758,7 @@ public enum HistoryRewriteFailure: Equatable, Sendable {
     }
 
     public func clear() async {
+        onWillClear?()
         do { try await store.clear() } catch { chirpLog.info("history clear failed") }
         await reload()
     }

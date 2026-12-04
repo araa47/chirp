@@ -15,7 +15,7 @@ public enum MenuAction: Equatable, Sendable {
     /// v2 design only: the island in the notch, or the classic HUD.
     case toggleShowInNotch
     /// Dictation history: the window, and one recent dictation's Insert Again, Copy and Show in History (its id).
-    case showHistory, insertDictation(String), copyDictation(String), openDictation(String)
+    case showHistory, insertDictation(String), copyDictation(String), openDictation(String), retryLastFailure
     /// The newest dictation, at the top of the menu: Paste Again (the Paste Last Dictation shortcut) and Copy.
     case pasteLast, copyLast
 
@@ -171,6 +171,8 @@ public struct MenuInputs: Sendable {
     /// The newest dictation (kept in memory even with history off), and the Paste Last Dictation and Dictation History
     /// shortcuts' keys (nil while not registered).
     public var lastDictation: LastDictation?
+    public var hasRetryableFailure = false
+    public var retryingRecovery = false
     public var pasteLastShortcut: String?
     public var historyShortcut: String?
     /// The moment relative dates in Recent Notes are measured from.
@@ -269,6 +271,11 @@ public enum MenuContent {
             out.append(MenuEntry(title: "Stop Dictation", shortcut: shortcut, action: .toggleDictation))
         case .finalizing, .correcting, .inserting:
             out.append(MenuEntry(title: "Start Dictation", shortcut: shortcut))
+        }
+        if m.historyEnabled, m.hasRetryableFailure {
+            let enabled = !m.retryingRecovery && !m.state.isActive && !m.privateSession
+            out.append(MenuEntry(title: m.retryingRecovery ? "Retrying Failed Dictation…" : "Retry Last Failed Dictation",
+                                 action: enabled ? .retryLastFailure : nil))
         }
         let notes = notesRows(m)
         out.append(notes[0])

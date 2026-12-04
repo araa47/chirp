@@ -63,6 +63,17 @@ public struct SystemPasteboard: PasteboardClient {
         return board.changeCount
     }
 
+    /// Copy an explicitly requested recovery result. Keep the previous clipboard if AppKit refuses the new item.
+    public func copyRecoveredText(_ text: String) -> Bool {
+        let item = NSPasteboardItem()
+        guard item.setString(text, forType: .string) else { return false }
+        let previous = snapshot()
+        let cleared = board.clearContents()
+        if board.writeObjects([item]) { return true }
+        if board.changeCount == cleared { restore(previous) }
+        return false
+    }
+
     /// The promise behind the last `writeTracked` on each pasteboard; the pasteboard item keeps it too.
     private static var promises: [NSPasteboard.Name: PromisedText] = [:]
 

@@ -425,6 +425,27 @@ private final class RollingSockets: @unchecked Sendable {
         #expect(health.timeout(for: .dictation, fallback: 12) >= 8 + 2)
     }
 
+    @Test(arguments: [false, true])
+    func aLaterLostSegmentIsNotMaskedByAnEarlierCleanupError(rewrite: Bool) async throws {
+        let sockets = RollingSockets()
+        let session = RollingDictationSession(correctionTimeout: 5, rewrite: rewrite ? RewritePermit() : nil,
+                                              startMode: rewrite ? .organize : nil, organize: { _ in
+            Issue.record("Tried to rewrite an incomplete recording")
+            throw CocoaError(.fileReadUnknown)
+        }, makeStream: { sockets.make() })
+        await session.open()
+        session.sendAudio(audio(91))
+        await session.stop()
+        for socket in sockets.all { await socket.waitForStop() }
+        sockets.all[0].emit(#"{"type":"final","text":"first words","raw":"first words","correction_error":"timeout"}"#)
+        sockets.all[1].emit(#"{"type":"partial","seq":1,"text":"second partial","stable":"second"}"#)
+        sockets.all[1].emit(#"{"type":"error","code":"engine","message":"scripted"}"#)
+        let final = try #require(await result(session))
+        #expect(final.text == "first words second partial")
+        #expect(final.correctionError == "segment")
+        await session.close()
+    }
+
     /// A segment whose clean-up times out keeps its raw words; spoken "new paragraph" stays words (#417).
     @Test func segmentCleanupFailureKeepsRawAndSpokenWordsStayWords() async throws {
         let sockets = RollingSockets()
@@ -439,7 +460,7 @@ private final class RollingSockets: @unchecked Sendable {
         let final = try #require(await result(session))
         #expect(final.text == "First new paragraph. second new line")
         #expect(final.raw == "first new paragraph second new line")
-        #expect(final.correctionError != nil)
+        #expect(final.correctionError == "timeout")
         await session.close()
     }
 }

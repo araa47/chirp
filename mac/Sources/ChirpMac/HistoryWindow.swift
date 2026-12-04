@@ -18,6 +18,8 @@ final class HistoryWindowController: NSObject {
     /// The last app other than Chirp that was frontmost: Insert Again goes back to it.
     private var lastOtherApp: NSRunningApplication?
     var onInsertAgain: (String) async -> Void = { _ in }
+    var onDelete: (UUID) -> Void = { _ in }
+    var onRetry: (DictationEntry) async -> Void = { _ in }
     var onAddToNotes: (DictationEntry) -> Void = { _ in }
     var onOpenSettings: () -> Void = {}
     /// Teach Chirp: learn from what the user says the dictation should have been; returns what became active.
@@ -34,9 +36,16 @@ final class HistoryWindowController: NSObject {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
         }
-        model.onInsertAgain = { [weak self] entry in self?.insertAgain(entry.text) }
+        model.onInsertAgain = { [weak self] entry in
+            guard !entry.isRecoverableFailure else { return }
+            self?.insertAgain(entry.text)
+        }
         model.onAddToNotes = { [weak self] entry in self?.onAddToNotes(entry) }
-        model.onDelete = { [history] id in Task { await history.delete(id) } }
+        model.onDelete = { [weak self, history] id in
+            self?.onDelete(id)
+            Task { await history.delete(id) }
+        }
+        model.onRetry = { [weak self] entry in Task { await self?.onRetry(entry) } }
         model.onRestore = { [history] entry in Task { await history.restore(entry) } }
         model.onOpenSettings = { [weak self] in self?.onOpenSettings() }
         model.onRewrite = { [weak self] entry in self?.rewrite(entry) }
