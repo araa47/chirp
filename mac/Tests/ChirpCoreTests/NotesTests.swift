@@ -129,6 +129,35 @@ final class NotesURLStub: URLProtocol, @unchecked Sendable {
 }
 
 @Suite(.serialized) struct NotesProtocolTests {
+    @Test func dictationRewritePostsRawWithBearerAndDecodesFallback() async throws {
+        NotesURLStub.status = 200
+        NotesURLStub.body = Data(#"{"raw":"um check the log","text":"Check the log.","corrected":true,"correction_error":"rejected"}"#.utf8)
+        let config = ServerConfig(baseURL: URL(string: "https://chirp.example/chirp")!, token: "synthetic-token")
+        let response = try await config.organizeDictation(raw: "um check the log", session: NotesURLStub.session, timeout: 81)
+        let expected = DictationOrganizeResponse(
+            raw: "um check the log", text: "Check the log.", corrected: true, correctionError: "rejected"
+        )
+        #expect(response == expected)
+        let request = try #require(NotesURLStub.lastRequest)
+        #expect(request.url?.absoluteString == "https://chirp.example/chirp/v1/dictation/organize")
+        #expect(request.httpMethod == "POST")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer synthetic-token")
+        #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+        #expect(request.timeoutInterval == 81)
+        let body = try #require(NotesURLStub.lastBody)
+        #expect(try JSONDecoder().decode([String: String].self, from: body) == ["raw": "um check the log"])
+    }
+
+    @Test func dictationRewriteRefusesOversizeWithoutSendingPartialText() async {
+        let config = ServerConfig(baseURL: URL(string: "https://chirp.example")!)
+        let raw = String(repeating: "e\u{301}", count: 16_001)
+        NotesURLStub.lastRequest = nil
+        await #expect(throws: DictationOrganizeError.tooLong) {
+            try await config.organizeDictation(raw: raw, session: NotesURLStub.session)
+        }
+        #expect(NotesURLStub.lastRequest == nil)
+    }
+
     @Test func requestHasExactlyTheWireKeys() throws {
         let r = NotesStructureRequest(transcript: "hi", outline: ["A"], final: true, windowEnd: 7)
         let o = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(r)) as? [String: Any])

@@ -13,9 +13,14 @@ from chirp_server.app import MAX_DICTATION_ORGANIZE_CHARS, create_app
 from chirp_server.audio import MAX_PCM
 from chirp_server.cleanup_models import DEFAULT_MODEL, discover
 from chirp_server.config import CorrectionConfig
-from chirp_server.correction import Corrector, rejected
+from chirp_server.correction import WORD, Corrector, rewrite_source
 from chirp_server.engine import FakeEngine
-from chirp_server.profiles import DICTATION_REWRITE, DICTATION_REWRITE_ID, MAX_PROMPT_CHARS
+from chirp_server.profiles import (
+    DICTATION_FIDELITY_PROMPT,
+    DICTATION_REWRITE,
+    DICTATION_REWRITE_ID,
+    MAX_PROMPT_CHARS,
+)
 
 RAW = (
     "Um, I checked the intake log. Uh, I bought twelve blue folders in June. "
@@ -28,6 +33,24 @@ REWRITTEN = (
 )
 TRANSCRIBED = RAW.replace("Um, ", "").replace("Uh, ", "")
 TEST_AUDIO_BYTES = len(PCM)
+VERIFIED = '{"facts":true,"roles":true,"intent":true,"coverage":true}'
+UNFAITHFUL = '{"facts":false,"roles":false,"intent":false,"coverage":false}'
+NATURAL_DICTATIONS = [
+    (
+        "Um, about the staging rollout, I was going to say we should go today, but actually "
+        "what I mean is I think it's better to hold off. The backup hasn't finished, and I "
+        "don't want to touch production until it does. Oh, and Maya already checked staging. "
+        "That's done, Maya checked it.",
+        ("maya", "staging", "backup", "production"),
+    ),
+    (
+        "Hey, about the library shelves, um, I'm thinking, so maybe we could move the tall "
+        "shelves away from the front window. People have to squint at the labels in that "
+        "corner after lunch, when the light drops. Oh, and as for the bench by the door, "
+        "that should stay where it is. Can we try a new layout before we order anything?",
+        ("window", "after lunch", "labels", "bench", "door", "order", "?"),
+    ),
+]
 
 
 def completion(text, finish="stop"):
@@ -36,15 +59,26 @@ def completion(text, finish="stop"):
     )
 
 
-def connect(settings, speakers, raw=RAW, rewrite=REWRITTEN, transcribe=TRANSCRIBED, **options):
+def connect(
+    settings,
+    speakers,
+    raw=RAW,
+    rewrite=REWRITTEN,
+    transcribe=TRANSCRIBED,
+    *,
+    verdict=VERIFIED,
+    **options,
+):
     requests = []
     settings.correction = config = CorrectionConfig(mode="endpoint", **options)
 
     def handle(request):
         data = json.loads(request.content)
         requests.append(data)
-        organizing = "Rewrite the whole dictation" in data["messages"][0]["content"]
-        return completion(rewrite if organizing else transcribe)
+        system = data["messages"][0]["content"]
+        if system == DICTATION_FIDELITY_PROMPT:
+            return completion(verdict)
+        return completion(rewrite if "Rewrite the whole dictation" in system else transcribe)
 
     corrector = Corrector(config, httpx.MockTransport(handle))
     return create_app(settings, FakeEngine(raw), TOKEN, corrector, speakers), requests
@@ -110,7 +144,7 @@ def test_stream_modes(settings, speakers, start, stop, expected, profile, mode):
     assert final["raw"] == RAW and final["text"] == expected
     assert final["correction_error"] is None and final.get("cleanup_mode") == mode
     assert final.get("profile") == (DICTATION_REWRITE_ID if mode == "organize" else None)
-    assert len(requests) == int(profile is not None)
+    assert len(requests) == int(profile is not None) + int(mode == "organize")
 
 
 def test_stop_enabling_rewrite_prewarms_managed_cleanup(settings, speakers, monkeypatch):
@@ -118,9 +152,9 @@ def test_stop_enabling_rewrite_prewarms_managed_cleanup(settings, speakers, monk
     corrector = Corrector(settings.correction)
     calls = []
 
-    async def complete(*args, **kwargs):
+    async def complete(system, *args, **kwargs):
         calls.append("complete")
-        return REWRITTEN, "stop"
+        return (VERIFIED if system == DICTATION_FIDELITY_PROMPT else REWRITTEN), "stop"
 
     monkeypatch.setattr(corrector.managed, "prewarm", lambda: calls.append("prewarm"))
     monkeypatch.setattr(corrector, "complete", complete)
@@ -134,7 +168,7 @@ def test_stop_enabling_rewrite_prewarms_managed_cleanup(settings, speakers, monk
         while (final := ws.receive_json())["type"] not in {"final", "error"}:
             pass
         assert final["text"] == REWRITTEN
-    assert calls == ["prewarm", "complete"]
+    assert calls == ["prewarm", "complete", "complete"]
 
 
 @pytest.mark.parametrize("bad", ["summary", 1, [], None])
@@ -204,24 +238,26 @@ def test_rewrite_profile_is_reserved_and_hidden(settings, speakers):
 
 
 @pytest.mark.parametrize(
-    "change",
+    "change,verified",
     [
-        ("Maya", "Ava"),
-        ("twelve", "twenty"),
-        ("June", "July"),
-        ("not open", "open"),
-        ("blue folders", "red folders"),
-        ("I began", "We began"),
-        ("I verified the intake log.", ""),
+        (("Maya", "Ava"), False),
+        (("twelve", "twenty"), False),
+        (("June", "July"), False),
+        (("not open", "open"), False),
+        (("blue folders", "red folders"), True),
+        (("I began", "We began"), True),
+        (("I verified the intake log.", ""), True),
     ],
 )
-def test_rewrite_fabrication_and_lost_clauses_fall_back(settings, speakers, change):
-    app, requests = connect(settings, speakers, rewrite=REWRITTEN.replace(*change))
+def test_rewrite_fabrication_and_lost_clauses_fall_back(settings, speakers, change, verified):
+    app, requests = connect(
+        settings, speakers, rewrite=REWRITTEN.replace(*change), verdict=UNFAITHFUL
+    )
     with TestClient(app) as client:
         _, final = stop_stream(client, {"cleanup_mode": "organize"}, {})
     assert final["cleanup_mode"] == "literal" and final["profile"] == DICTATION_REWRITE_ID
     assert final["text"] == TRANSCRIBED and final["correction_error"] == "rejected"
-    assert len(requests) == 2
+    assert len(requests) == 2 + int(verified)
 
 
 @pytest.mark.parametrize(
@@ -229,61 +265,93 @@ def test_rewrite_fabrication_and_lost_clauses_fall_back(settings, speakers, chan
     [
         ("What happened with the tests?", "The tests failed.", "stop"),
         ("Can I check the log?", "I can check the log.", "stop"),
-        ("Um I called Maya. She did not call Sam.", "I did not call Maya. She called Sam.", "stop"),
         ("Um use `A+2` at https://example.test.", "Use `A+3` at https://example.test.", "stop"),
         ("Um use `A+2` at https://example.test.", "Use `A+2`.", "stop"),
         ("Um, send the report by 12:30.", "Send the report by 12.", "stop"),
         ("Um, save 10% of the budget.", "Save 10 of the budget.", "stop"),
         ("Um, set x to -5.", "Set x to 5.", "stop"),
         ("Um, check parseConfig now.", "Check parseconfig now.", "stop"),
-        (
-            "Um, I checked what Maya bought and started packing.",
-            "I checked what Maya bought. I started packing.",
-            "stop",
-        ),
-        ("I checked.", "I verified.", "stop"),
+        ("I checked.", "I verified the results. " * 10, "stop"),
+        ("Is the test ready?", "Certainly, it is ready.", "stop"),
         (RAW, REWRITTEN, "length"),
     ],
 )
 def test_rewrite_guard_rejects_answer_literals_expansion_and_truncation(raw, text, finish):
-    assert rejected(raw, text, finish, DICTATION_REWRITE)
+    assert rewrite_source(raw, text, finish) is None
 
 
-def test_rewrite_can_reword_reorder_merge_and_condense():
-    assert not rejected(RAW, REWRITTEN, "stop", DICTATION_REWRITE)
-    raw = "Um, I bought pears. I checked the list. I checked the list."
-    assert not rejected(
-        raw, "I verified the list, and I purchased pears.", "stop", DICTATION_REWRITE
-    )
-    assert not rejected(raw, "I bought pears and checked the list.", "stop", DICTATION_REWRITE)
+def test_bounded_growth_allows_connective_words():
+    raw = "I checked the latch. It is still loose."
+    assert rewrite_source(raw, "I checked the latch and found it was still loose.", "stop") == raw
 
 
-def test_same_actor_can_merge_but_changed_actor_is_rejected():
+@pytest.mark.parametrize("valid", [True, False])
+def test_same_actor_can_merge_but_changed_actor_is_rejected(settings, speakers, valid):
     raw = "Um, I bought pears. I checked the list. Maya closed the door."
     merged = "I bought pears and checked the list. Maya closed the door."
     changed_actor = "I bought pears. Maya checked the list and closed the door."
-    assert not rejected(raw, merged, "stop", DICTATION_REWRITE)
-    assert rejected(raw, changed_actor, "stop", DICTATION_REWRITE)
+    candidate = merged if valid else changed_actor
+    app, requests = connect(
+        settings,
+        speakers,
+        raw,
+        candidate,
+        transcribe=raw[4:],
+        verdict=VERIFIED if valid else UNFAITHFUL,
+    )
+    with TestClient(app) as client:
+        response = client.post("/v1/dictation/organize", headers=HEADERS, json={"raw": raw})
+    result = response.json()
+    assert result["text"] == (merged if valid else raw[4:])
+    assert result["correction_error"] == (None if valid else "rejected")
+    review = json.loads(requests[1]["messages"][1]["content"])
+    assert review == {"source": raw, "candidate": candidate}
 
 
 @pytest.mark.parametrize("fallback_succeeds", [False, True])
-async def test_rewrite_timeout_reserves_transcribe_time(monkeypatch, fallback_succeeds):
+@pytest.mark.parametrize("timeout_phase", ["generation", "fidelity"])
+async def test_rewrite_timeout_reserves_transcribe_time(
+    monkeypatch, fallback_succeeds, timeout_phase
+):
     config = CorrectionConfig(mode="endpoint", timeout=1, dictation_organize_timeout=0.2)
     corrector = Corrector(config)
     calls = []
 
-    async def complete(*args, priority="correction", **kwargs):
-        calls.append(priority)
-        if priority == "dictation_organize" or not fallback_succeeds:
+    async def complete(system, *args, priority="correction", **kwargs):
+        phase = "transcribe"
+        if priority == "dictation_organize":
+            phase = "fidelity" if system == DICTATION_FIDELITY_PROMPT else "generation"
+        calls.append(phase)
+        if phase == timeout_phase or (phase == "transcribe" and not fallback_succeeds):
             await asyncio.sleep(60)
-        return TRANSCRIBED, "stop"
+        return (REWRITTEN if phase == "generation" else TRANSCRIBED), "stop"
 
     monkeypatch.setattr(corrector, "complete", complete)
     started = time.monotonic()
     result = await asyncio.wait_for(corrector.organize(RAW), timeout=0.8)
     assert time.monotonic() - started < 0.8
     assert result.text == (TRANSCRIBED if fallback_succeeds else RAW) and result.error == "timeout"
-    assert calls == ["dictation_organize", "correction"]
+    assert calls == (
+        ["generation", "fidelity"] if timeout_phase == "fidelity" else ["generation"]
+    ) + ["transcribe"]
+
+
+@pytest.mark.parametrize(
+    "verdict",
+    [
+        "yes",
+        "{}",
+        VERIFIED.replace("true", "1"),
+        VERIFIED.replace("true", "false", 1),
+        '{"facts":false,' + VERIFIED[1:],
+    ],
+)
+def test_inconclusive_fidelity_verdict_falls_back(settings, speakers, verdict):
+    app, requests = connect(settings, speakers, verdict=verdict)
+    with TestClient(app) as client:
+        _, final = stop_stream(client, {"cleanup_mode": "organize"}, {})
+    assert final["text"] == TRANSCRIBED and final["correction_error"] == "rejected"
+    assert len(requests) == 3
 
 
 def test_organize_endpoint_metadata_only_and_no_engine_lease(settings, speakers, caplog):
@@ -353,7 +421,7 @@ def test_organize_joins_long_gappy_dictation_without_losing_clauses(settings, sp
         "correction_error": None,
     }
     assert requests[0]["max_tokens"] > 1024
-    assert rejected(raw, rewritten.replace("crate 80", "crate 89", 1), "stop", DICTATION_REWRITE)
+    assert rewrite_source(raw, rewritten.replace("crate 80", "crate 89", 1), "stop") is None
 
 
 def test_endpoint_validation_and_correction_off(client):
@@ -392,25 +460,26 @@ async def test_cached_qwen_rewrite_preserves_facts():
         discover(DEFAULT_MODEL)
     except ValueError:
         pytest.skip("cached default cleanup weights missing")
-    fixtures = [
-        (
-            "Um, I checked the receipt. I checked the receipt. "
-            "I bought twelve blue folders in June. Uh, I did not open Maya's backup.",
-            ("twelve blue folders in June", "did not open Maya's backup"),
-        ),
-        (
-            "Um, I checked the intake log. I checked the intake log. "
-            "I started the sync in order to check the queue.",
-            ("the intake log", "the sync", "the queue"),
-        ),
-    ]
-    config = CorrectionConfig(mode="managed", model=DEFAULT_MODEL, dictation_organize_timeout=120)
+    config = CorrectionConfig(mode="managed", model=DEFAULT_MODEL)
     corrector = Corrector(config)
     try:
-        for number, (raw, facts) in enumerate(fixtures, 1):
+        for number, (raw, facts) in enumerate(NATURAL_DICTATIONS, 1):
             result = await corrector.organize(raw)
             assert result.corrected and result.error is None, (number, result.error)
-            assert all(fact in result.text for fact in facts), number
-            assert not rejected(raw, result.text, "stop", DICTATION_REWRITE), number
+            assert all(fact in result.text.casefold() for fact in facts), number
+            assert len(result.text) < len(raw), number
+            assert set(WORD.findall(result.text.casefold())) - set(WORD.findall(raw.casefold())), (
+                number
+            )
+
+        raw = "Um, I checked the room and Maya moved the chairs. Maybe we could book the hall."
+        for candidate in (
+            "Maya checked the room, and I moved the chairs. Maybe we could book the hall.",
+            "I checked the room and Maya moved the chairs. We will book the hall.",
+            "I checked the room and moved the chairs. Maybe we could book the hall.",
+            raw[4:] + " It is free.",
+        ):
+            deadline = asyncio.get_running_loop().time() + 10
+            assert not await corrector.verify_rewrite(raw, candidate, deadline)
     finally:
         await corrector.close()

@@ -43,8 +43,30 @@ import Testing
         #expect(o["encoding"] as? String == "pcm_s16le")
         #expect(o["client"] as? String == "mac")
         #expect(o["correction"] as? Bool == true)
+        #expect(o["cleanup_mode"] == nil)
         #expect(ClientMessage.stop == #"{"type":"stop"}"#)
+        #expect(ClientMessage.stop(context: nil) == ClientMessage.stop)
         #expect(ClientMessage.cancel == #"{"type":"cancel"}"#)
+    }
+
+    @Test(arguments: [CleanupMode.auto, .literal, .organize])
+    func cleanupModesOnStartAndStop(_ mode: CleanupMode) throws {
+        let start = ClientMessage.start(StartOptions(cleanupMode: mode))
+        let fields = try #require(JSONSerialization.jsonObject(with: Data(start.utf8)) as? [String: Any])
+        #expect(fields["cleanup_mode"] as? String == mode.rawValue)
+        let stop = ClientMessage.stop(context: "previous segment", cleanupMode: mode, correction: false)
+        #expect(stop == #"{"cleanup_mode":"\#(mode.rawValue)","context":"previous segment","correction":false,"type":"stop"}"#)
+    }
+
+    @Test func finalCleanupModeIsOptionalAndLenient() throws {
+        for (wire, expected) in [(#""organize""#, CleanupMode.organize), (#""future""#, nil), ("123", nil)] {
+            let frame = #"{"type":"final","text":"I checked the log.","cleanup_mode":\#(wire)}"#
+            guard case .final(let result) = try ServerMessage.decode(Data(frame.utf8)) else {
+                Issue.record("Expected final")
+                continue
+            }
+            #expect(result.cleanupMode == expected)
+        }
     }
 
     @Test func splitsPartialAtStablePrefix() {
@@ -80,8 +102,17 @@ struct OperationDeadlineTests {
     }
 
     @Test func advertisedCPUAndOverrideBudgetsIncludeBoundedTransportMargin() throws {
-        let h = try health(#", "operation_deadlines":{"dictation":30,"notes_correction":45,"notes_structure":90,"notes_reorganize":120,"notes_edit":180.25,"future":1}"#)
+        let h = try health(
+            #"""
+            , "dictation_organize":true,"operation_deadlines":{
+                "dictation":30,"dictation_organize":120,"notes_correction":45,"notes_structure":90,
+                "notes_reorganize":120,"notes_edit":180.25,"future":1
+            }
+            """#
+        )
         #expect(h.operationTimeout(.dictation, fallback: 12) == 35)
+        #expect(h.dictationOrganize == true)
+        #expect(h.operationTimeout(.dictationOrganize, fallback: 50) == 125)
         #expect(h.operationTimeout(.notesCorrection, fallback: 25) == 50)
         #expect(h.operationTimeout(.notesStructure, fallback: 35) == 95)
         #expect(h.operationTimeout(.notesReorganize, fallback: 50) == 125)
@@ -93,6 +124,8 @@ struct OperationDeadlineTests {
     func oldOrInvalidServerUsesLegacyTimeouts(_ fields: String) throws {
         let h = try health(fields)
         #expect(h.operationTimeout(.dictation, fallback: 12) == 12)
+        #expect(h.dictationOrganize == nil)
+        #expect(h.operationTimeout(.dictationOrganize, fallback: 50) == 50)
         #expect(h.operationTimeout(.notesCorrection, fallback: 25) == 25)
         #expect(h.operationTimeout(.notesStructure, fallback: 35) == 35)
         #expect(h.operationTimeout(.notesReorganize, fallback: 50) == 50)

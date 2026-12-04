@@ -15,7 +15,13 @@ from .known_terms import respell
 from .learned import Learned
 from .managed_cleanup import ManagedCleanup
 from .profiles import DEFAULT_PROMPT as DEFAULT_PROMPT
-from .profiles import DICTATION_REWRITE, LIVE_NOTES_ID, MAX_PROMPT_CHARS, system_prompt
+from .profiles import (
+    DICTATION_FIDELITY_PROMPT,
+    DICTATION_REWRITE,
+    LIVE_NOTES_ID,
+    MAX_PROMPT_CHARS,
+    system_prompt,
+)
 
 OPENERS = (
     "sure",
@@ -38,7 +44,7 @@ class CorrectionResult:
     error: str | None = None
 
 
-def rejected(raw: str, text: str, finish, profile=None, user_terms=(), *, literal=False) -> bool:
+def invalid_completion(raw: str, text: str, finish) -> bool:
     if not text or finish not in {"stop", "eos"}:
         return True
     if any(
@@ -56,19 +62,15 @@ def rejected(raw: str, text: str, finish, profile=None, user_terms=(), *, litera
     if len(text) > max(len(raw) * 2.5, len(raw) + 200):
         return True
     source = re.sub(r"^(?:(?:um|uh|er|ah|like|you know)[\s,]+)+", "", raw.lower())
-    if any(text.lower().startswith(op) and not source.startswith(op) for op in OPENERS):
+    return any(text.lower().startswith(op) and not source.startswith(op) for op in OPENERS)
+
+
+def rejected(raw: str, text: str, finish, profile=None, user_terms=(), *, literal=False) -> bool:
+    if invalid_completion(raw, text, finish):
         return True
     # A known-term respelling ("clawed code" -> "Claude Code"), or one of the user's own exact
     # heard -> term respellings, is the one licensed substitution.
     fixed = respell(raw, user_terms)
-    if profile is DICTATION_REWRITE:
-        # Check the original length even when an opt-in learned spelling is longer.
-        if len(text) > len(raw):
-            return True
-        return not (
-            dictation_rewrite_faithful(raw, text)
-            or (fixed != raw and dictation_rewrite_faithful(fixed, text))
-        )
     return not (
         _guard(raw, text, profile, literal)
         or (fixed != raw and _guard(fixed, text, profile, literal))
@@ -440,109 +442,57 @@ REWRITE_LITERAL = re.compile(
     r"(?<!\w)--?[A-Za-z][\w-]*|\b[\w-]+(?:[./][\w-]+)+\b|"
     r"\b[a-z]\w*[A-Z]\w*\b|[=+*/<>%$€£¥\[\]{}|\\]"
 )
-CLAUSE_BREAK = re.compile(
-    r"(?<=[.!?;])\s+|[\r\n]+|(?:,?\s+and|,)\s+(?=(?:I|we|you|he|she|it|they)\s)", re.I
-)
-QUESTION_START = re.compile(
-    r"^(?:(?:who|what|when|where|why|how)\s+)?"
-    r"(?:am|is|are|was|were|do|does|did|can|could|will|would|should|have|has|had)\s+"
-    r"(?:i|we|you|he|she|it|they|the|a|an)\b|^(?:who|what)\s",
-    re.I,
-)
-REWRITE_PHRASES = {"in order to": "to", "at the same time": "simultaneously"}
-# A small, explicit set of equivalences. Unfamiliar words and factual anchors stay exact.
-REWRITE_WORD_GROUPS = (
-    "start begin",
-    "started began",
-    "starting beginning",
-    "finish complete",
-    "finished completed",
-    "finishing completing",
-    "buy purchase",
-    "bought purchased",
-    "buying purchasing",
-    "check verify",
-    "checked verified",
-    "checking verifying",
-    "use utilize",
-    "used utilized",
-    "using utilizing",
-)
-REWRITE_WORDS = {word: group.split()[0] for group in REWRITE_WORD_GROUPS for word in group.split()}
-VERB_CONTEXT = frozenset(
-    "i we you he she it they to will would may might must can could should shall please".split()
-)
-STUTTERS = frozenset("i we you he she it they the a an to and of".split())
-PAST_ACTIONS = frozenset(
-    "bought called checked closed finished opened saved sent started used".split()
-)
-CLAUSE_SCOPE = NEGATION_WORDS | set(
-    (
-        "after although before because if only that unless what when where whether while who why"
-    ).split()
+REWRITE_VALUE_WORDS = (
+    NUMBER_WORDS
+    | VALUE_GROUPS[0]
+    | (VALUE_GROUPS[1] - {"may", "march"})
+    | frozenset(
+        "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth "
+        "thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth twentieth "
+        "thirtieth billion trillion today tomorrow yesterday tonight".split()
+    )
 )
 
 
-def rewrite_statements(words: list[str]) -> list[tuple[str, ...]]:
-    """Unpack 'I checked the log and started the sync' into two same-actor clauses."""
+def rewrite_anchors(text: str) -> tuple[set[str], set[str], set[str], bool]:
+    words = set()
+    names = set()
+    for match in WORD.finditer(text):
+        token = match.group()
+        word = token.casefold().replace("’", "'")
+        words.add(word)
+        if len(token) > 1 and token[0].isupper() and not word.startswith("i'"):
+            previous = match.start() - 1
+            while previous >= 0 and text[previous] in " \t":
+                previous -= 1
+            if token.isupper() or (previous >= 0 and text[previous] not in ".!?;:\n-•"):
+                names.add(word.removesuffix("'s"))
+    literals = {match.group().rstrip(".,!?") for match in REWRITE_LITERAL.finditer(text)}
+    return words, names, literals, bool(words & NEGATION_WORDS)
+
+
+def rewrite_source(raw: str, text: str, finish, user_terms=()) -> str | None:
+    """Find a source spelling that passes the hard checks before semantic review."""
     if (
-        len(words) > 3
-        and words[0] in {"i", "we", "you", "he", "she", "it", "they"}
-        and words[1] in PAST_ACTIONS
+        invalid_completion(raw, text, finish)
+        or len(text) > len(raw) + max(24, len(raw) // 5)
+        or ("?" in raw and "?" not in text)
     ):
-        for index in range(3, len(words) - 1):
-            if words[index] == "and" and words[index + 1] in PAST_ACTIONS:
-                first = words[:index]
-                if any(word in CLAUSE_SCOPE or word in PAST_ACTIONS for word in first[2:]):
-                    break
-                return [tuple(first), (words[0], *words[index + 1 :])]
-    return [tuple(words)]
-
-
-def rewrite_clauses(text: str) -> Counter:
-    clauses = []
-    for clause in CLAUSE_BREAK.split(LIST_MARKER.sub("", text)):
-        clause = clause.strip()
-        for phrase, equivalent in REWRITE_PHRASES.items():
-            clause = re.sub(rf"\b{phrase}\b", equivalent, clause, flags=re.I)
-        words = []
-        for match in WORD.finditer(clause):
-            original = match.group()
-            word = original.casefold().replace("’", "'")
-            if word in HESITATIONS or (words and word == words[-1] and word in STUTTERS):
-                continue
-            # A capitalized word within a clause could be a name. Keep its spelling even when
-            # the same word in lowercase would be eligible for paraphrasing.
-            if words and words[-1] in VERB_CONTEXT and not original[0].isupper():
-                word = REWRITE_WORDS.get(word, word)
-            words.append(word)
-        if not words:
-            continue
-        question = clause.endswith("?") or bool(QUESTION_START.match(" ".join(words)))
-        for statement in [tuple(words)] if question else rewrite_statements(words):
-            signature = (question, statement)
-            if (
-                clauses
-                and clauses[-1] == signature
-                and not any(_protected(word) for word in statement)
-            ):
-                continue
-            clauses.append(signature)
-    return Counter(clauses)
-
-
-def dictation_rewrite_faithful(raw: str, text: str) -> bool:
-    """Permit clause reordering and local paraphrases while preserving every distinct thought.
-
-    Keeping the ordered words of each clause (including its negation, qualifiers and actors)
-    catches shortened output and swapped roles a transcript-wide bag of words would accept.
-    """
-    target = rewrite_clauses(text)
-    if not target or target != rewrite_clauses(raw):
-        return False
-    source_literals = Counter(m.group().rstrip(".,!?") for m in REWRITE_LITERAL.finditer(raw))
-    target_literals = Counter(m.group().rstrip(".,!?") for m in REWRITE_LITERAL.finditer(text))
-    return source_literals == target_literals
+        return None
+    words, names, literals, negative = rewrite_anchors(text)
+    mentions = {word.removesuffix("'s") for word in words}
+    fixed = respell(raw, user_terms)
+    for source in (raw,) if fixed == raw else (raw, fixed):
+        original, original_names, original_literals, original_negative = rewrite_anchors(source)
+        if (
+            names <= {word.removesuffix("'s") for word in original}
+            and original_names <= mentions
+            and literals == original_literals
+            and words & REWRITE_VALUE_WORDS == original & REWRITE_VALUE_WORDS
+            and (negative or not original_negative)
+        ):
+            return source
+    return None
 
 
 def code_faithful(raw: str, text: str) -> bool:
@@ -733,12 +683,13 @@ class Corrector:
             return CorrectionResult(raw)
         budget = self.config.dictation_organize_timeout
         rewrite_budget = budget - min(self.config.timeout, budget / 4)
+        deadline = asyncio.get_running_loop().time() + rewrite_budget
         learned_terms = Learned(terms=learned.terms) if learned else None
         reason = "timeout"
         try:
             async with asyncio.timeout(budget):
                 try:
-                    async with asyncio.timeout(rewrite_budget):
+                    async with asyncio.timeout_at(deadline):
                         text, finish = await self.complete(
                             system_prompt(DICTATION_REWRITE, learned=learned_terms),
                             "Transcript JSON: " + json.dumps(raw, ensure_ascii=False),
@@ -747,12 +698,11 @@ class Corrector:
                             timeout=rewrite_budget,
                         )
                         text = unwrap_quotes(raw, text)
-                        if not rejected(
-                            raw,
-                            text,
-                            finish,
-                            DICTATION_REWRITE,
-                            learned_terms.terms if learned_terms else (),
+                        source = rewrite_source(
+                            raw, text, finish, learned_terms.terms if learned_terms else ()
+                        )
+                        if source is not None and (
+                            text == raw or await self.verify_rewrite(source, text, deadline)
                         ):
                             return CorrectionResult(text, text != raw)
                         reason = "rejected"
@@ -768,6 +718,35 @@ class Corrector:
                 return CorrectionResult(fallback.text, fallback.corrected, reason)
         except TimeoutError:
             return CorrectionResult(raw, error=reason)
+
+    async def verify_rewrite(self, source: str, text: str, deadline: float) -> bool:
+        """A separate completion checks changed content without seeing the generation prompt."""
+        remaining = deadline - asyncio.get_running_loop().time()
+        if remaining <= 0:
+            raise TimeoutError
+        verdict, finish = await self.complete(
+            DICTATION_FIDELITY_PROMPT,
+            json.dumps({"source": source, "candidate": text}, ensure_ascii=False),
+            96,
+            priority="dictation_organize",
+            timeout=remaining,
+        )
+        if finish not in {"stop", "eos"}:
+            return False
+
+        def unique_fields(items):
+            fields = dict(items)
+            return fields if len(fields) == len(items) else None
+
+        try:
+            fields = json.loads(verdict, object_pairs_hook=unique_fields)
+        except ValueError:
+            return False
+        return (
+            isinstance(fields, dict)
+            and fields.keys() == {"facts", "roles", "intent", "coverage"}
+            and all(value is True for value in fields.values())
+        )
 
     async def _process_notes(
         self, raw: str, prompt: str, selected, context: str | None = None

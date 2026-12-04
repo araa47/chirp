@@ -177,7 +177,8 @@ final class MockServer: @unchecked Sendable {
         return out
     }
 
-    @Test func streamsAudioAndReceivesPartialsAndFinal() async throws {
+    @Test(arguments: [false, true])
+    func streamsAudioAndReceivesPartialsAndFinal(organize: Bool) async throws {
         let server = try MockServer()
         let port = try await server.start()
         defer { server.stop() }
@@ -189,7 +190,11 @@ final class MockServer: @unchecked Sendable {
             await collect(session) { if case .message(.final) = $0 { true } else { false } }
         }
         try await Task.sleep(for: .milliseconds(300))                   // let the frames land first
-        await session.stop()
+        if organize {
+            await session.stop(cleanupMode: .organize, correction: true)
+        } else {
+            await session.stop()
+        }
         let events = await consumer.value
         await session.close()
 
@@ -203,7 +208,8 @@ final class MockServer: @unchecked Sendable {
         #expect(server.authHeader == "Bearer tok-123")
         #expect(server.audioBytes == 6400)
         #expect(server.received.first?.contains(#""sample_rate":16000"#) == true)
-        #expect(server.received.last == ClientMessage.stop)              // stop only after the last audio frame
+        let expectedStop = organize ? #"{"cleanup_mode":"organize","correction":true,"type":"stop"}"# : ClientMessage.stop
+        #expect(server.received.last == expectedStop) // stop only after the last audio frame
     }
 
     @Test func cancelSendsCancelAndNoFinal() async throws {

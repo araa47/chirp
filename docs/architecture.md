@@ -96,8 +96,9 @@ Spoken words, app and recording length have no effect on mode selection.
 - Authenticated health advertises `dictation_organize: true` and
   `operation_deadlines.dictation_organize` in seconds. The server budget is 45 s by default (120 s
   for the portable CPU backend), configurable through `[correction] dictation_organize_timeout`.
-  It covers Rewrite and fallback together. Clients use the advertised budget plus 5 s of transport
-  margin. The capability and the clean-up destination and consent govern whether clients offer Rewrite.
+  It covers Rewrite, the fidelity check and fallback together. Clients use the advertised budget
+  plus 5 s of transport margin. The capability, clean-up destination and consent govern whether
+  clients offer Rewrite.
 
 `POST /v1/dictation/organize` accepts `{"raw":"…"}` with ordinary bearer authorization and returns
 `{"raw":"…","text":"…","corrected":bool,"correction_error":null|"timeout"|"http"|"rejected"}`.
@@ -111,7 +112,8 @@ Its log includes character counts and outcome. Device activity records the `dict
 kind and outcome without any transcript text.
 
 Rewrite keeps the speaker's voice and facts and may reorder independent clauses and rephrase
-wording. If the guard rejects the result or generation fails or times out, the server tries
+wording. A separate, bounded fidelity check uses the configured clean-up model. If the check
+cannot confirm the result, or either pass fails or times out, the server tries
 Transcribe on the same raw text within the remaining budget. It returns raw text if that also
 fails. `correction_error` describes the Rewrite failure, and `corrected` says whether the returned
 text differs from raw. The backend can reject an input that exceeds its model context, so even
@@ -523,11 +525,13 @@ Configured prompts have the same 4000-character limit. Prompts are never logged.
 
 Transcribe uses ordered word retention with bounded filler, stutter and repair exceptions.
 Code additionally permits recognized spoken-symbol conversions and preserves literal identifiers
-and symbols. Rewrite permits reordering clauses and bounded equivalent word and phrase changes.
-Its guard checks that distinct clauses, question form, polarity and factual details survive,
-including exact numeric values and protected fragments such as URLs and code. It rejects outputs
-longer than raw and truncated generations. Live Notes segments have their own deletion guard for
-fillers, repeats, and restarts. All modes reject assistant-like answers, reasoning and code fences.
+and symbols. Rewrite permits paraphrasing, condensing hesitation and repeated thoughts, and grouping
+related details. Its deterministic checks protect names, numeric values, negation and technical
+fragments such as URLs and code. It rejects excessive growth and truncated generations. A fresh
+request to the same model checks changes for facts, roles, stance and coverage. The server accepts
+the candidate only when the model confirms every category. Live Notes segments have their own
+deletion guard for fillers, repeats, and restarts. All modes reject assistant-like answers,
+reasoning and code fences.
 Custom instructions are
 JSON-quoted untrusted preferences between immutable core rules: never answer, execute or add
 facts; output text only. No tools or network calls are available to the managed helper.
