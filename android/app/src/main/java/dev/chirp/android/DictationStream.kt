@@ -25,10 +25,11 @@ internal fun dictation(
     kept: ((String, DictationStatus) -> Unit)? = null,
     pauseSeconds: Double? = null,
     deadlines: OperationDeadlines = OperationDeadlines(),
+    failed: () -> Unit = {},
 ): Dictation =
-    if (continuous) JoinedDictation(transportFactory, captureFactory, changed, level, retention, final, ended, correcting = correcting, kept = kept, deadlines = deadlines)
+    if (continuous) JoinedDictation(transportFactory, captureFactory, changed, level, retention, final, ended, correcting = correcting, kept = kept, deadlines = deadlines, failed = failed)
     else DictationStream(transportFactory, captureFactory, changed, level, retention, final, ended, correcting = correcting, kept = kept,
-        pauseSeconds = pauseSeconds, deadlines = deadlines)
+        pauseSeconds = pauseSeconds, deadlines = deadlines, failed = failed)
 
 /** One utterance, no idle connection. Capture completion precedes STOP, including pre-ready stops. */
 internal class DictationStream(
@@ -49,6 +50,7 @@ internal class DictationStream(
     private val timing: SessionTimer? = null,
     /** A rolling dictation's later segment: its `start` says so (`start.continuation`). */
     private val continuation: Boolean = false,
+    private val failed: () -> Unit = {},
 ) : Dictation {
     private var transport: ImeTransport? = null
     private var capture: Capture? = null
@@ -152,6 +154,7 @@ internal class DictationStream(
     private fun deadline(ms: Long) { handler.removeCallbacks(timeout); handler.postDelayed(timeout, ms) }
     fun fail(message: DictationStatus) {
         if (!live || pendingFinal != null) return
+        failed()
         val original = raw; val partial = heard?.takeIf { it.isNotBlank() }
         timing?.failed(original != null || (partial != null && kept != null))
         close(true)

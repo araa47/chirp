@@ -85,7 +85,7 @@ open class QuickDictateActivity : ComponentActivity() {
         }) else begin()
     }
     private fun begin() { started = true; model.start() }
-    override fun onStop() { handler.removeCallbacks(close); endVpnWait(); model.cancel(); super.onStop() }
+    override fun onStop() { handler.removeCallbacks(close); endVpnWait(); model.cancel(discardRecording = false); super.onStop() }
     override fun onDestroy() { handler.removeCallbacks(close); model.completed = null; super.onDestroy() }
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) touch()
@@ -111,7 +111,7 @@ open class QuickDictateActivity : ComponentActivity() {
     }
     internal fun abandon(cancel: Boolean) {
         setResult(if (cancel) RESULT_CANCELED else model.errorCode ?: RESULT_CANCELED)
-        model.cancel(); finish()
+        model.cancel(discardRecording = cancel); finish()
     }
     private fun edit() {
         ScratchpadHandoff.put(model.text)
@@ -189,6 +189,13 @@ internal fun QuickDictateScreen(model: QuickDictateModel, prompt: String? = null
                 }
                 Text(if (recognizing && model.copied) stringResource(R.string.quick_dictate_finished) else model.status.text(),
                     Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleMedium)
+                if (model.recoveryId != null && !model.active) {
+                    ChirpButton(model::retryRecording, Modifier.fillMaxWidth(), kind = ButtonKind.Primary, enabled = !model.retrying) {
+                        Text(stringResource(if (model.retrying) R.string.recovery_retrying else R.string.recovery_retry))
+                    }
+                    TextButton(model::discardRecording, enabled = !model.retrying) { Text(stringResource(R.string.recovery_discard)) }
+                    Text(stringResource(R.string.recovery_help), style = MaterialTheme.typography.bodySmall)
+                }
                 if (model.retained) Text(stringResource(R.string.debug_retention), style = MaterialTheme.typography.bodySmall)
                 val content = if (model.copied) model.text else model.partial
                 if (content.isNotEmpty()) Text(buildAnnotatedString {
@@ -208,7 +215,7 @@ internal fun QuickDictateScreen(model: QuickDictateModel, prompt: String? = null
                     ChirpButton(edit, Modifier.fillMaxWidth()) { Text(stringResource(R.string.quick_dictate_edit)) }
                     ChirpButton(done, Modifier.fillMaxWidth(), kind = ButtonKind.Primary) { Text(stringResource(R.string.settings_done)) }
                 } else {
-                    ChirpButton(retry, Modifier.fillMaxWidth(), kind = ButtonKind.Primary) { Text(stringResource(when (model.status.action) {
+                    if (model.recoveryId == null) ChirpButton(retry, Modifier.fillMaxWidth(), kind = ButtonKind.Primary) { Text(stringResource(when (model.status.action) {
                         DictationAction.PAIR -> R.string.settings_pair_computer
                         DictationAction.MICROPHONE -> R.string.quick_dictate_allow
                         DictationAction.TAILSCALE_ON, DictationAction.TAILSCALE_OPEN, DictationAction.TAILSCALE_SETUP -> R.string.quick_dictate_tailscale_on

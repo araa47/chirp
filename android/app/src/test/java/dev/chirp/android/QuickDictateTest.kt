@@ -15,18 +15,18 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.time.Duration
 
-internal class QuickRig(context: Context, mic: Boolean = true, paired: Boolean = true, historyOn: Boolean = false, io: (() -> Unit) -> Unit = { it() }) {
+internal class QuickRig(context: Context, mic: Boolean = true, paired: Boolean = true, historyOn: Boolean = false, io: (() -> Unit) -> Unit = { it() }, retry: (Context, String, (Boolean) -> Unit) -> Unit = DictationRetry::start) {
     lateinit var wire: Wire
     lateinit var capture: ChirpImeServiceTest.FakeCapture
     lateinit var level: (Double) -> Unit
-    val history = DictationHistory(context, SoftwareHistoryKeys()).also { if (historyOn) it.enable() else it.disable() }
+    val history = DictationHistory(context, SoftwareHistoryKeys(), SoftwareHistoryKeys()).also { if (historyOn) it.enable() else it.disable() }
     val model = QuickDictateModel(context, history = history,
         captureFactory = { _, frame, displayLevel, done ->
             level = displayLevel
             ChirpImeServiceTest.FakeCapture(frame, done, mutableListOf()).also { capture = it }
         },
         transportFactory = { _, _, event, failure -> Wire(event, failure).also { wire = it } },
-        micGranted = { mic }, pairing = { if (paired) Pairing.from("https://speech.example.test/chirp", "synthetic") else null }, io = io)
+        micGranted = { mic }, pairing = { if (paired) Pairing.from("https://speech.example.test/chirp", "synthetic") else null }, io = io, retry = retry)
     fun finish(corrected: Boolean = true) {
         wire.ready(); wire.partial(1, "synthetic words"); model.stop()
         shadowOf(Looper.getMainLooper()).idle()
@@ -45,6 +45,31 @@ class QuickDictateTest {
         internal lateinit var rig: QuickRig
         override fun createModel() = QuickRig(applicationContext).also { rig = it }.model
     }
+    @Test fun `failed Quick Dictate exposes its saved recording and Retry routes that id without completing Speak`() {
+        var retried: String? = null; var completed = false
+        val rig = QuickRig(app, historyOn = true, retry = { _, id, done -> retried = id; done(false) })
+        rig.model.completed = { completed = true }
+        rig.model.start(); rig.capture.frame(byteArrayOf(1, 2)); rig.wire.event(ServerEvent.Failure("engine"))
+        shadowOf(Looper.getMainLooper()).idle()
+        val row = rig.history.entries().single()
+        assertEquals("", row.text); assertEquals(row.id, rig.model.recoveryId); assertTrue(row.partial)
+        rig.model.retryRecording(); assertEquals(row.id, retried); assertFalse(completed); assertFalse(rig.model.retrying)
+        assertEquals(row.id, rig.model.recoveryId)
+        rig.model.discardRecording(); assertNull(rig.model.recoveryId); assertTrue(rig.history.entries().isEmpty())
+    }
+
+    @Test fun `Quick Dictate explicit Cancel erases a persisted zero-text failure and fences its late save callback`() {
+        for (deliverSaveCallback in listOf(false, true)) {
+            val rig = QuickRig(app, historyOn = true)
+            rig.model.start(); rig.capture.frame(byteArrayOf(1, 2)); rig.wire.event(ServerEvent.Failure("engine"))
+            if (deliverSaveCallback) shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(1, rig.history.entries().size)
+            val id = rig.history.entries().single().id
+            rig.model.cancel(); shadowOf(Looper.getMainLooper()).idle()
+            assertNull(rig.model.recoveryId); assertFalse(rig.history.recovery.contains(id)); assertTrue(rig.history.entries().isEmpty())
+        }
+    }
+
     @Test fun `stop during learned preferences load still stops the eventual capture`() {
         val pending = mutableListOf<() -> Unit>()
         val rig = QuickRig(app, io = { pending += it })

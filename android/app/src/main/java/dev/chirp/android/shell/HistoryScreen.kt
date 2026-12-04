@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import dev.chirp.android.DictationRetry
 import dev.chirp.android.DictationHistory
 import dev.chirp.android.HistoryEntry
 import dev.chirp.android.HistorySettings
@@ -77,7 +78,7 @@ internal fun historyMatches(entry: HistoryEntry, query: String): Boolean =
 
 /** "Gmail · 2 min ago · Polished": app, age and whether clean-up changed it. Never any of the text. */
 internal fun historyMeta(resources: android.content.res.Resources, entry: HistoryEntry, now: Long): String =
-    listOfNotNull(entry.app, historyAge(resources, now, entry.time).first, resources.getString(R.string.keyboard_history_partial).takeIf { entry.partial }
+    listOfNotNull(entry.app, historyAge(resources, now, entry.time).first, resources.getString(if (entry.text.isBlank()) R.string.recovery_failed else R.string.keyboard_history_partial).takeIf { entry.partial }
         ?: resources.getString(R.string.keyboard_history_polished).takeIf { entry.raw != null }).joinToString(" · ")
 
 /** Dictated text on the clipboard, kept out of clipboard previews and overlays where the system supports it. */
@@ -167,6 +168,7 @@ internal fun HistoryScreen(store: DictationHistory? = null, now: () -> Long = Sy
     var query by rememberSaveable { mutableStateOf("") }
     var settings by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var retrying by remember { mutableStateOf<String?>(null) }
     var teach by remember { mutableStateOf<HistoryEntry?>(null) }
     var own by rememberSaveable { mutableStateOf<String?>(null) }
     val open = if (select == null) own else selected
@@ -216,7 +218,15 @@ internal fun HistoryScreen(store: DictationHistory? = null, now: () -> Long = Sy
     }
     val icons = rememberAppIcons()
     val resources = LocalResources.current
-    val actions = DetailActions(copy = { label, text -> copyPrivately(context, label, text) },
+    fun retry(entry: HistoryEntry) {
+        if (retrying != null) return
+        retrying = entry.id
+        DictationRetry.start(context, entry.id) { ok ->
+            retrying = null; reload++
+            scope.launch { snackbar.showSnackbar(context.getString(if (ok) R.string.recovery_copied else R.string.recovery_retry_failed)) }
+        }
+    }
+    val actions = DetailActions(retry = ::retry, retrying = retrying, copy = { label, text -> copyPrivately(context, label, text) },
         share = { text -> context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)) },
         delete = ::delete, teach = { teach = it },
         // Add to note names nothing new: it appends to the latest note (the long-press menu names it), or saves a new one.
@@ -264,7 +274,7 @@ internal fun HistoryScreen(store: DictationHistory? = null, now: () -> Long = Sy
                                 items(group, key = { "${it.id}/$restores" }) { entry ->
                                     HistoryRow(entry, historyMeta(LocalResources.current, entry, now()), icons[entry.app], twoPane && entry.id == open,
                                         { choose(entry.id) }, latest, { target -> addToNote(entry, target) },
-                                        { addToNote(entry, newNote = true) }, { scope.launch { withContext(Dispatchers.IO) { library.refresh() } } }, { delete(entry) })
+                                        { addToNote(entry, newNote = true) }, { scope.launch { withContext(Dispatchers.IO) { library.refresh() } } }, { delete(entry) }, { retry(entry) }, retrying == entry.id)
                                 }
                             }
                         }
@@ -317,14 +327,14 @@ private fun rememberAppIcons(): Map<String, Drawable> {
 /** Snackbar text for Add to note, resolved in composition so the coroutine never reads resources. */
 private class AddToNoteMessages(val unreadable: String, val savedNew: String, val added: String, val off: String, val failed: String)
 
-private class DetailActions(val copy: (String, String) -> Unit, val share: (String) -> Unit, val delete: (HistoryEntry) -> Unit, val teach: (HistoryEntry) -> Unit,
+private class DetailActions(val retry: (HistoryEntry) -> Unit, val retrying: String?, val copy: (String, String) -> Unit, val share: (String) -> Unit, val delete: (HistoryEntry) -> Unit, val teach: (HistoryEntry) -> Unit,
                             val addToNote: (HistoryEntry) -> Unit)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HistoryRow(entry: HistoryEntry, meta: String, icon: Drawable?, selected: Boolean, open: () -> Unit,
                        latest: NotesIndexEntry?, addToNote: (NotesIndexEntry) -> Unit, saveAsNew: () -> Unit,
-                       refreshNotes: () -> Unit, delete: () -> Unit) {
+                       refreshNotes: () -> Unit, delete: () -> Unit, retry: () -> Unit, retrying: Boolean) {
     val dismiss = rememberSwipeToDismissBoxState()
     SwipeToDismissBox(dismiss, backgroundContent = {
         Box(Modifier.fillMaxSize().clip(MaterialTheme.shapes.extraSmall).background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 24.dp),
@@ -337,8 +347,11 @@ private fun HistoryRow(entry: HistoryEntry, meta: String, icon: Drawable?, selec
         val saveAsNewLabel = stringResource(R.string.history_save_as_new)
         val deleteLabel = stringResource(R.string.history_delete)
         Box {
-            ListItem(headlineContent = { Text(entry.text, maxLines = 2, overflow = TextOverflow.Ellipsis) }, supportingContent = { Text(meta) },
+            ListItem(headlineContent = { Text(entry.text.ifEmpty { stringResource(R.string.recovery_no_text) }, maxLines = 2, overflow = TextOverflow.Ellipsis) }, supportingContent = { Text(meta) },
                 leadingContent = { AppIcon(entry.app, icon) },
+                trailingContent = if (entry.audioExpiresAt == null) null else ({
+                    TextButton(retry, enabled = !retrying) { Text(stringResource(if (retrying) R.string.recovery_retrying else R.string.recovery_retry)) }
+                }),
                 modifier = Modifier.clip(MaterialTheme.shapes.extraSmall).combinedClickable(onClickLabel = stringResource(R.string.history_open), onClick = open, onLongClickLabel = stringResource(R.string.history_more_options),
                     onLongClick = { refreshNotes(); menu = true })
                     .semantics { customActions = listOfNotNull(
@@ -374,9 +387,15 @@ private fun AppIcon(app: String?, icon: Drawable?) {
 private fun HistoryDetail(entry: HistoryEntry, now: Long, zone: ZoneId, actions: DetailActions) {
     val time = remember(entry.time, zone) { DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withZone(zone).format(Instant.ofEpochMilli(entry.time)) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(listOfNotNull(entry.app, time, if (entry.partial) stringResource(R.string.history_partial) else null).joinToString(" · "), style = MaterialTheme.typography.labelLarge,
+        Text(listOfNotNull(entry.app, time, if (entry.partial) stringResource(if (entry.text.isBlank()) R.string.recovery_failed else R.string.history_partial) else null).joinToString(" · "), style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        SelectionContainer { Text(entry.text, style = MaterialTheme.typography.bodyLarge) }
+        SelectionContainer { Text(entry.text.ifEmpty { stringResource(R.string.recovery_no_text) }, style = MaterialTheme.typography.bodyLarge) }
+        if (entry.audioExpiresAt != null) {
+            Button({ actions.retry(entry) }, enabled = actions.retrying == null) {
+                Text(stringResource(if (actions.retrying == entry.id) R.string.recovery_retrying else R.string.recovery_retry))
+            }
+            Text(stringResource(R.string.recovery_help), style = MaterialTheme.typography.bodySmall)
+        }
         // The words before clean-up: a moon label over a gold bar, as on iOS (moon is the AI/polish colour).
         entry.raw?.let { raw ->
             val roles = dev.chirp.android.ui.LocalChirpRoles.current

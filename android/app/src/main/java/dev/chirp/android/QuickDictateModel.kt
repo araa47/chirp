@@ -27,11 +27,30 @@ internal class QuickDictateModel(
     private val pairing: () -> Pairing? = store::pairing,
     private val tailscale: TailscaleControl = AndroidTailscale(context),
     private val io: (() -> Unit) -> Unit = HistoryIo::run,
+    private val retry: (Context, String, (Boolean) -> Unit) -> Unit = DictationRetry::start,
 ) : ViewModel() {
     private val app = context.applicationContext as android.app.Application
     private var client: OkHttpClient? = null
     private var stream: Dictation? = null
     private var privateUtterance = false
+    private var recovery: RecoverySession? = null
+    private var recoveryGeneration = 0
+    var recoveryId by mutableStateOf<String?>(null)
+        private set
+    var retrying by mutableStateOf(false)
+        private set
+    fun retryRecording() {
+        val id = recoveryId ?: return
+        if (retrying) return
+        retrying = true
+        retry(app, id) { ok -> retrying = false; if (ok) { recoveryId = null; status = StatusLine.COPIED_PASTE } }
+    }
+    fun discardRecording() {
+        recoveryGeneration++
+        val id = recoveryId ?: recovery?.id
+        recovery?.cancel(); id?.let { io { history.delete(it) } }; recoveryId = null
+    }
+
     var status by mutableStateOf<DictationStatus>(StatusLine.CONNECTING)
         internal set
     var partial by mutableStateOf("")
@@ -68,14 +87,22 @@ internal class QuickDictateModel(
         if (!micGranted()) { fail(StatusLine.ALLOW_MICROPHONE, RecognizerIntent.RESULT_AUDIO_ERROR); return }
         val paired = pairing() ?: run { fail(StatusLine.NOT_PAIRED, RecognizerIntent.RESULT_SERVER_ERROR); return }
         privateUtterance = PrivateSession.enabled
+        recoveryId = null
+        val editor = EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT; packageName = targetPackage }
+        val generation = ++recoveryGeneration
+        val recovering = RecoverySession(history, editor, appLabel, !privateUtterance, io = io, saved = { if (generation == recoveryGeneration) recoveryId = it })
+        recovery = recovering
         partial = ""; stable = ""
         val http = client ?: ChirpNetwork.client(app).also { client = it }
         val session = dictation(store.continuousListening,
             deadlines = store.health?.operationDeadlines ?: OperationDeadlines(),
             transportFactory = { event, failure -> transportFactory(http, paired, event, failure) },
             captureFactory = { frame, _, done ->
-                voiceLevel.wrapCapture(done) { meter, ended -> captureFactory(app, frame, meter, ended) }
+                voiceLevel.wrapCapture(done) { meter, ended ->
+                    recovering.wrap({ f, l, d -> captureFactory(app, f, l, d) }, frame, meter, ended)
+                }
             },
+            failed = recovering::failure,
             changed = { message, event ->
                 status = if (message == ConnectionFailure.Kind.OTHER && TailscaleControl.routes(paired.base)) when {
                     !tailscale.installed() -> StatusLine.TAILSCALE_MISSING
@@ -90,12 +117,13 @@ internal class QuickDictateModel(
                 text = if (!privateUtterance && LearnedStore(app).allowed) learnedPayload.apply(result.text) else result.text; raw = result.raw.takeIf { result.corrected && it != result.text }
                 status = StatusLine.COPIED_PASTE
                 closeAt = android.os.SystemClock.elapsedRealtime() + 4_000
-                val label = appLabel
                 val original = raw
-                if (!privateUtterance && !PrivateSession.enabled) io { history.record(text, original, label, EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT; packageName = targetPackage }) }
+                recovering.result(result.copy(text = text, raw = original ?: text))
                 completed?.invoke(text)
             },
+            kept = { heard, reason -> text = heard; raw = null; status = KeptStatus(reason); recovering.kept(heard) },
             ended = {
+                recovering.finish()
                 stream = null; partial = ""; stable = ""; sync()
                 client?.let(ChirpNetwork::release)
                 if (!copied && errorCode == null) errorCode = errorFor(status)
@@ -108,7 +136,9 @@ internal class QuickDictateModel(
             if (stream === session) {
                 waitingForLearn = false; learnedPayload = payload
                 val style = store.style(targetPackage)
-                session.start(store.correction && store.health.cleanupAvailable(), style.id, prompt = store.promptEdits[style.id], learned = payload)
+                val correction = store.correction && store.health.cleanupAvailable()
+                recovering.configure(correction, style.id, prompt = store.promptEdits[style.id], learned = payload)
+                session.start(correction, style.id, prompt = store.promptEdits[style.id], learned = payload)
                 if (stopBeforeLearn) session.stop()
                 sync()
             }
@@ -117,14 +147,15 @@ internal class QuickDictateModel(
     private fun fail(message: DictationStatus, code: Int) { status = message; errorCode = code }
     fun stop() { if (waitingForLearn) { stopBeforeLearn = true; stopping = true } else { stream?.stop(); sync() } }
     /** Every departure cancels, including a final still being polished. */
-    fun cancel() {
+    fun cancel(discardRecording: Boolean = true) {
+        if (discardRecording) this.discardRecording()
         waitingForLearn = false; stopBeforeLearn = false
-        val old = stream; stream = null; old?.cancel()
+        val old = stream; stream = null; if (old != null) recovery?.cancel(); old?.cancel()
         partial = ""; stable = ""; sync()
     }
     fun useRaw() { raw?.let { text = it; raw = null; completed?.invoke(it) } }
     override fun onCleared() {
-        completed = null; cancel(); text = ""; raw = null
+        completed = null; cancel(discardRecording = false); text = ""; raw = null
         client?.let(ChirpNetwork::dispose); client = null
     }
     companion object {

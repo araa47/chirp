@@ -35,6 +35,11 @@ import org.robolectric.util.ReflectionHelpers
 class ChirpAccessibilityServiceTest {
     class TestService : ChirpAccessibilityService() {
         var editorOptions = 0
+        internal val historyStore by lazy { DictationHistory(this, SoftwareHistoryKeys(), SoftwareHistoryKeys()) }
+        internal var retried: String? = null
+        override fun createHistory() = historyStore
+        override fun historyIo(work: () -> Unit) = work()
+        override fun retryRecording(id: String, complete: (Boolean) -> Unit) { retried = id; complete(false) }
         internal val learnedStore by lazy { LearnedStore(this, SoftwareHistoryKeys()) }
         override fun learningEditorInfo() = android.view.inputmethod.EditorInfo().apply {
             inputType = android.text.InputType.TYPE_CLASS_TEXT; packageName = "com.example.chat"; imeOptions = editorOptions
@@ -110,6 +115,26 @@ class ChirpAccessibilityServiceTest {
         focus()
     }
     @After fun cleanup() { service.onDestroy(); SettingsStore(app).continuousListening = false }
+
+    @Test fun `floating failure offers Retry for its saved recording and never writes into a new field`() {
+        service.historyStore.clear(); service.historyStore.enable()
+        start(); service.captures.last().frame(byteArrayOf(1, 2)); service.streams.last().event(ServerEvent.Failure("engine")); advance()
+        val row = service.historyStore.entries().single()
+        assertEquals("", row.text); assertTrue(row.partial)
+        val before = node.text.toString()
+        button("Retry recording").performClick()
+        assertEquals(row.id, service.retried); assertEquals(before, node.text.toString())
+        button("Discard recording").performClick(); assertFalse(service.historyStore.recovery.contains(row.id))
+    }
+
+    @Test fun `floating explicit Cancel erases a zero-text failure and fences a late save callback`() {
+        service.historyStore.clear(); service.historyStore.enable()
+        start(); service.captures.last().frame(byteArrayOf(1, 2)); service.streams.last().event(ServerEvent.Failure("engine"))
+        val id = service.historyStore.entries().single().id
+        panel!!.cancel.performClick(); advance()
+        assertFalse(service.historyStore.recovery.contains(id)); assertTrue(service.historyStore.entries().isEmpty())
+        assertNull("Cancel closes the failure panel", panel)
+    }
 
     @Test fun `keep listening rolls the floating mic past the cap and inserts the joined text once on Stop (381)`() {
         SettingsStore(app).continuousListening = true

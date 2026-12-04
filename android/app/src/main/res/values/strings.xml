@@ -24,4 +24,12 @@
     <string name="widget_record">Record</string>
     <string name="widget_description">Dictate to clipboard or record a note. No text is displayed.</string>
     <string name="share_to_notes">Save to Chirp Notes</string>
+    <string name="recovery_failed">Failed</string>
+    <string name="recovery_retry">Retry recording</string>
+    <string name="recovery_retrying">Retrying…</string>
+    <string name="recovery_discard">Discard recording</string>
+    <string name="recovery_no_text">Dictation failed — no text received</string>
+    <string name="recovery_help">Recording encrypted on this phone for up to 24 hours. Retry uses your paired computer and copies the recovered words.</string>
+    <string name="recovery_copied">Recovered words copied. Paste when ready.</string>
+    <string name="recovery_retry_failed">Couldn’t retry. Check your connection and whether the recording is still available.</string>
 </resources>

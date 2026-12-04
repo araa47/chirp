@@ -101,6 +101,8 @@ internal class VoicePanel(context: Context, voiceLevel: VoiceLevel? = null) : Li
     }
     val errorText = TextView(context).apply { textSize = 14f; setTextColor(palette.onErrorContainer); typeface = context.interTypeface() }
     val fix = flat(palette.onErrorContainer, "")
+    val retry = tonal(context.getString(R.string.recovery_retry))
+    val discard = flat(palette.accent, context.getString(R.string.recovery_discard))
     val transcript = TextView(context).apply {
         textSize = 17f; typeface = context.interTypeface(); setTextColor(palette.ink); setLineSpacing(0f, 1.15f); maxLines = 4; ellipsize = TextUtils.TruncateAt.START
         setPadding(context.dp(14), context.dp(10), context.dp(14), context.dp(10)); minHeight = context.dp(52)
@@ -196,7 +198,7 @@ internal class VoicePanel(context: Context, voiceLevel: VoiceLevel? = null) : Li
         strokeColor = ColorStateList.valueOf(palette.outline); strokeWidth = context.dp(1)
     }
 
-    fun render(model: PanelModel, actionUntil: Long? = null) {
+    fun render(model: PanelModel, actionUntil: Long? = null, recoverable: Boolean = false, retrying: Boolean = false) {
         val state = model.state
         banner.retention(model.retention)
         headline.text = when (state) {
@@ -259,7 +261,9 @@ internal class VoicePanel(context: Context, voiceLevel: VoiceLevel? = null) : Li
         rawCountdown.show(state == FloatingState.POLISHED, actionUntil)
         raw.visibility = if (state == FloatingState.POLISHED) VISIBLE else GONE
         copy.contentDescription = context.getString(R.string.panel_copy_description)
-        arrange(state, keeps && text.isNotEmpty())
+        retry.text = context.getString(if (retrying) R.string.recovery_retrying else R.string.recovery_retry)
+        retry.isEnabled = !retrying; discard.isEnabled = !retrying
+        arrange(state, keeps && text.isNotEmpty(), recoverable)
         requestLayout()
     }
     /**
@@ -267,15 +271,16 @@ internal class VoicePanel(context: Context, voiceLevel: VoiceLevel? = null) : Li
      * Done), so the long label fits the cover screen and large fonts; kept words after an error get Done · Copy
      * in a row; Polished gets Use raw. Errors without words have no Done: ✕ already closes them.
      */
-    private fun arrange(state: FloatingState, hasWords: Boolean) {
+    private fun arrange(state: FloatingState, hasWords: Boolean, recoverable: Boolean) {
         actions.removeAllViews()
         val buttons = when {
+            recoverable -> listOfNotNull(retry, copy.takeIf { hasWords }, discard)
             state == FloatingState.READY_TO_COPY -> listOfNotNull(copy.takeIf { hasWords }, scratchpad.takeIf { hasWords }, done)
             state == FloatingState.ERROR && hasWords -> listOf(done, copy)
             state == FloatingState.POLISHED -> listOf(raw)
             else -> emptyList()
         }
-        val stacked = state == FloatingState.READY_TO_COPY
+        val stacked = state == FloatingState.READY_TO_COPY || recoverable
         actions.orientation = if (stacked) VERTICAL else HORIZONTAL
         actions.gravity = if (state == FloatingState.POLISHED) Gravity.START else Gravity.END or Gravity.CENTER_VERTICAL
         for (button in listOf(done, scratchpad, raw, copy)) button.visibility = if (button in buttons) VISIBLE else GONE

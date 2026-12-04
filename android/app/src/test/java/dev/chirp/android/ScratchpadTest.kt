@@ -48,11 +48,12 @@ private val mac = Health(true, false, true, false, null, "synthetic",
 
 internal class Rig(context: Context, paired: Boolean = true, mic: Boolean = true, health: Health? = mac, historyOn: Boolean = false, url: String = "https://mac.example.test/chirp",
                   val tailscale: TailscalePromptTest.FakeTailscale = TailscalePromptTest.FakeTailscale(),
-                  val notes: NotesSessions? = NotesSessions(context, SoftwareHistoryKeys())) {
+                  val notes: NotesSessions? = NotesSessions(context, SoftwareHistoryKeys()),
+                  retry: (Context, String, (Boolean) -> Unit) -> Unit = DictationRetry::start) {
     val order = mutableListOf<String>()
     val wires = mutableListOf<Wire>()
     val captures = mutableListOf<ChirpImeServiceTest.FakeCapture>()
-    val history = DictationHistory(context, SoftwareHistoryKeys()).also { if (historyOn) it.enable() else it.disable() }
+    val history = DictationHistory(context, SoftwareHistoryKeys(), SoftwareHistoryKeys()).also { if (historyOn) it.enable() else it.disable() }
     val recorded = mutableListOf<Pair<String, String?>>()
     val model: ScratchpadModel
     init {
@@ -63,7 +64,7 @@ internal class Rig(context: Context, paired: Boolean = true, mic: Boolean = true
             transportFactory = { _, _, event, failure -> Wire(event, failure).also { wires += it } },
             micGranted = { mic },
             pairing = { if (paired) Pairing.from(url, "synthetic") else null },
-            fetchHealth = { _, _ -> null }, tailscale = tailscale, io = { it(); recorded.clear() }, notes = notes)
+            fetchHealth = { _, _ -> null }, tailscale = tailscale, io = { it(); recorded.clear() }, notes = notes, retry = retry)
     }
     val wire get() = wires.last()
     val capture get() = captures.last()
@@ -87,6 +88,30 @@ class ScratchpadTest {
     private fun screen(rig: Rig, actions: MutableList<DictationAction> = mutableListOf()) =
         compose.setContent { ChirpTheme { ScratchpadScreen(rig.model, mic = rig.model::toggle, copy = {}, share = {}, act = { actions += it }) } }
     private fun mic(active: Boolean = false) = compose.onNodeWithContentDescription(if (active) "Microphone: stop dictation" else "Microphone: tap to dictate")
+
+    @Test fun `Scratchpad failure shows Retry and Discard and Retry never inserts into a changed page`() {
+        var retried: String? = null
+        val rig = Rig(context, historyOn = true, retry = { _, id, done -> retried = id; done(false) })
+        rig.model.start(); rig.capture.frame(byteArrayOf(1, 2)); rig.wire.event(ServerEvent.Failure("engine")); rig.idle()
+        val row = rig.history.entries().single(); assertEquals(row.id, rig.model.recoveryId)
+        rig.model.field = TextFieldValue("A changed page")
+        screen(rig)
+        compose.onNodeWithText("Retry recording").assertIsDisplayed().performClick()
+        assertEquals(row.id, retried); assertEquals("A changed page", rig.model.field.text)
+        compose.onNodeWithText("Discard recording").performClick()
+        assertFalse(rig.history.recovery.contains(row.id)); assertTrue(rig.history.entries().isEmpty())
+    }
+
+    @Test fun `Scratchpad explicit Cancel erases zero-text failures before or after the save callback`() {
+        for (deliverSaveCallback in listOf(false, true)) {
+            val rig = Rig(context, historyOn = true)
+            rig.model.start(); rig.capture.frame(byteArrayOf(1, 2)); rig.wire.event(ServerEvent.Failure("engine"))
+            if (deliverSaveCallback) rig.idle()
+            val id = rig.history.entries().single().id
+            rig.model.cancel(); rig.idle()
+            assertNull(rig.model.recoveryId); assertFalse(rig.history.recovery.contains(id)); assertTrue(rig.history.entries().isEmpty())
+        }
+    }
 
     @Test fun `idle screen offers the mic and keeps copy and share off until there is text`() {
         val rig = Rig(context); screen(rig)

@@ -111,6 +111,7 @@ internal class RollingDictation(
     /** A fresh timer per segment, before its transport is made: each utterance logs its own timings. */
     private val deadlines: OperationDeadlines = OperationDeadlines(),
     private val timing: () -> SessionTimer? = { null },
+    private val failed: () -> Unit = {},
 ) : Dictation {
     private inner class Segment {
         lateinit var stream: DictationStream
@@ -168,7 +169,7 @@ internal class RollingDictation(
             handler = handler,
             correcting = { if (live) { segment.raw = it; if (segment === segments.firstOrNull()) correcting(it) } },
             kept = kept?.let { keep -> { heard, reason -> segment.outcome = { keep(heard, reason) } } },
-            timing = timing(), deadlines = deadlines, continuation = continuation,
+            timing = timing(), deadlines = deadlines, continuation = continuation, failed = failed,
         )
         begin(segment.stream)
     }
@@ -239,6 +240,7 @@ internal class JoinedDictation(
     private val correcting: (ServerEvent.Correcting) -> Unit = {},
     private val kept: ((String, DictationStatus) -> Unit)? = null,
     deadlines: OperationDeadlines = OperationDeadlines(),
+    failed: () -> Unit = {},
 ) : Dictation {
     private val texts = mutableListOf<String>()
     private val raws = mutableListOf<String>()
@@ -252,7 +254,7 @@ internal class JoinedDictation(
         ended = ::finish, handler = handler,
         correcting = { correcting(it.copy(raw = join(texts + it.raw))) },
         kept = { heard, why -> texts += heard; raws += heard; reason = why },
-        pauseSeconds = null, limitSeconds = CaptureLimit.UNLIMITED, deadlines = deadlines)
+        pauseSeconds = null, limitSeconds = CaptureLimit.UNLIMITED, deadlines = deadlines, failed = failed)
     override val stopping get() = rolling.stopping
     override val polishing get() = rolling.polishing
 
