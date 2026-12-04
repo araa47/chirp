@@ -3,11 +3,7 @@ package dev.chirp.android
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -31,7 +27,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.compose.LifecycleStartEffect
-import dev.chirp.android.ui.Ripple
+import dev.chirp.android.ui.VoiceWaveform
 import dev.chirp.android.ui.ChirpTokens
 import dev.chirp.android.ui.LocalChirpRoles
 import androidx.compose.foundation.verticalScroll
@@ -158,7 +154,10 @@ internal fun NotesScreen(model: NotesModel, record: () -> Unit, copy: () -> Unit
                 RetranscribeBanner(model)
                 if (recordingElsewhere != null) AssistChip(jumpToRecording, modifier = Modifier.padding(horizontal = gutter),
                     label = { Text(stringResource(R.string.notes_editor_recording_elsewhere, recordingElsewhere.displayTitle, recordingElsewhere.elapsedText.text()), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    leadingIcon = { Ripple(recordingElsewhere.level.toFloat(), Modifier.size(20.dp)) })
+                    leadingIcon = {
+                        if (recordingElsewhere.recording) VoiceWaveform(recordingElsewhere.voiceLevel, Modifier.size(20.dp))
+                        else Icon(painterResource(if (recordingElsewhere.paused) R.drawable.ic_pause else R.drawable.ic_note), null, Modifier.size(20.dp))
+                    })
                 // Independent recovery, connection and speaker notices coexist; cap the stack so notes stay usable.
                 NotesStatusStack(model, act, Modifier.padding(horizontal = gutter).heightIn(max = statusMaxHeight))
                 if (!editing && !wide && !externalTranscript) Row(Modifier.padding(horizontal = gutter)) {
@@ -249,7 +248,8 @@ private fun NotesTopBar(model: NotesModel, editing: Boolean, gutter: androidx.co
             val quiet = status == NotesStatus.IDLE
             FlowRow(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
                 itemVerticalAlignment = Alignment.CenterVertically) {
-                if (model.state.active) LiveDot(model.recording)
+                if (model.recording) VoiceWaveform(model.voiceLevel, Modifier.size(20.dp, 14.dp), LocalChirpRoles.current.record)
+                else if (model.state.active) Box(Modifier.size(8.dp).clip(CircleShape).background(scheme.outline))
                 if (!quiet) Text(status.text.text(), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.labelLarge,
                     color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (editing && model.state.active) Text(stringResource(R.string.notes_editor_elapsed, model.elapsedText.text()), style = dev.chirp.android.ui.ChirpTokens.timerSmall,
@@ -280,13 +280,6 @@ internal fun noteFacts(model: NotesModel): String {
         if (open > 0) add(pluralStringResource(R.plurals.notes_library_open_tasks, open, open))
         if (bytes > 0) add(android.text.format.Formatter.formatShortFileSize(context, bytes))
     }.joinToString(" · ")
-}
-
-@Composable
-private fun LiveDot(on: Boolean) {
-    val color = if (on) dev.chirp.android.ui.LocalChirpRoles.current.record else MaterialTheme.colorScheme.outline
-    val alpha = if (on) rememberInfiniteTransition(label = "live").animateFloat(1f, .3f, infiniteRepeatable(tween(1000), RepeatMode.Reverse), label = "dot").value else 1f
-    Box(Modifier.size(8.dp).alpha(alpha).clip(CircleShape).background(color).clearAndSetSemantics { })
 }
 
 @Composable
@@ -371,7 +364,7 @@ private fun NotesPage(model: NotesModel, blocks: List<NotesBlock>, list: LazyLis
             }, readable.animateItem(fadeInSpec = tween(450), placementSpec = null, fadeOutSpec = null))
         }
         if (blocks.isEmpty() && hearing.isBlank()) item(key = "empty") { NotesEmpty(model.state.active, { edit(null) }, readable) }
-        if (hearing.isNotBlank()) item(key = "hearing") { HearingLine(hearing, model.recording, readable.animateItem(fadeInSpec = tween(300), placementSpec = null)) }
+        if (hearing.isNotBlank()) item(key = "hearing") { HearingLine(hearing, model.voiceLevel.takeIf { model.recording }, readable.animateItem(fadeInSpec = tween(300), placementSpec = null)) }
     }
 }
 
@@ -499,9 +492,8 @@ private fun RecordingPill(model: NotesModel, stop: () -> Unit, modifier: Modifie
             // One quiet node: the note, its truthful state and the running time are read on focus, never announced as the clock ticks.
             Row(Modifier.padding(horizontal = 12.dp).clearAndSetSemantics { contentDescription = pillDescription; stateDescription = state },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // The ripple is the listening sign; paused shows no ripple, only its word.
                 if (model.busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                else if (model.recording) Ripple(model.level.toFloat(), Modifier.size(24.dp))
+                else if (model.recording) VoiceWaveform(model.voiceLevel, Modifier.size(24.dp))
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(state, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
                     Text(model.elapsedText.text(), style = dev.chirp.android.ui.ChirpTokens.timer)
@@ -545,7 +537,8 @@ private fun CommandButton(model: NotesModel, modifier: Modifier) {
             if (!enabled) disabled()
         }, shape = CircleShape, color = container, contentColor = content, shadowElevation = 3.dp) {
         Row(Modifier.padding(horizontal = 18.dp), Arrangement.Center, Alignment.CenterVertically) {
-            Icon(painterResource(if (listening) R.drawable.ic_mic else R.drawable.ic_sparkle), null, Modifier.size(20.dp))
+            if (listening) VoiceWaveform(model.commandVoiceLevel, Modifier.size(20.dp), content)
+            else Icon(painterResource(R.drawable.ic_sparkle), null, Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Text(stringResource(when { !listening -> R.string.notes_command_hold; pressed -> R.string.notes_command_release; else -> R.string.notes_command_tap }), style = MaterialTheme.typography.labelLarge,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)

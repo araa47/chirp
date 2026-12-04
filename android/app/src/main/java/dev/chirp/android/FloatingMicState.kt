@@ -43,7 +43,6 @@ internal data class PanelModel(
     val stable: String = "",
     val polishing: Boolean = false,
     val copyMode: Boolean = false,
-    val level: Double = 0.0,
     val retention: Boolean = false,
 ) {
     val fix: BubbleFix? get() = if (state == FloatingState.ERROR) status?.let(BubbleFix::forStatus) else null

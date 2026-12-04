@@ -46,7 +46,7 @@ import dev.chirp.android.ui.HomePalette
 import dev.chirp.android.ui.LocalHomePalette
 import dev.chirp.android.ui.homePalette
 import dev.chirp.android.ui.LocalChirpRoles
-import dev.chirp.android.ui.Ripple
+import dev.chirp.android.ui.VoiceWaveform
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -541,8 +541,8 @@ private fun RecordingNoteCard(model: NotesModel, click: () -> Unit) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (paused) Icon(painterResource(R.drawable.ic_pause), null, Modifier.size(28.dp), tint = home.muted)
-                else if (model.recording) Ripple(model.level.toFloat(), Modifier.size(28.dp).clearAndSetSemantics { })
-                else Ripple(0f, Modifier.size(28.dp).clearAndSetSemantics { }, animate = false)
+                else if (model.recording) VoiceWaveform(model.voiceLevel, Modifier.size(28.dp))
+                else Icon(painterResource(R.drawable.ic_note), null, Modifier.size(28.dp))
                 Text(model.displayTitle, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = home.ink)
             }
             if (paused) Text(stringResource(R.string.notes_library_recording_state, state, model.elapsedText.text()), style = ChirpTokens.timer,

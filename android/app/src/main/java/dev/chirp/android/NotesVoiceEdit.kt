@@ -34,8 +34,8 @@ internal sealed interface VoiceEditStatus {
 internal class NotesVoiceEdit(
     private val recorder: NotesRecorder,
     private val transportFactory: ((ServerEvent) -> Unit, () -> Unit) -> ImeTransport,
-    /** Opens the microphone for a command while Notes is not capturing: frames go to the sink; null when it cannot. */
-    private val microphone: (sink: (ByteArray) -> Boolean, ended: (DictationStatus?) -> Unit) -> Capture?,
+    /** Creates the microphone for a command while Notes is not capturing: frames go to the sink. */
+    private val microphone: (sink: (ByteArray) -> Boolean, level: (Double) -> Unit, ended: (DictationStatus?) -> Unit) -> Capture,
     /** The editor's selection `[start, end)` when the command ends (null or empty: the whole notes). */
     private val selection: () -> Pair<Int, Int>? = { null },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
@@ -43,6 +43,7 @@ internal class NotesVoiceEdit(
     var status: VoiceEditStatus = VoiceEditStatus.Idle
         private set(value) { if (field != value) { field = value; onChange?.invoke() } }
     var onChange: (() -> Unit)? = null
+    val voiceLevel = VoiceLevel()
 
     private var run = 0
     private var wire: ImeTransport? = null
@@ -82,7 +83,7 @@ internal class NotesVoiceEdit(
         // From this instant the command's audio goes to its own socket (held until Ready) and never into the notes.
         val capturing = when {
             recorder.divert(socket, audio) -> { diverted = true; true }
-            recorder.state != NotesRecorder.State.RECORDING -> openMicrophone(audio, mine)
+            recorder.state != NotesRecorder.State.RECORDING -> { openMicrophone(audio, mine); true }
             else -> false
         }
         if (!capturing) { abandon(NotesEditOutcome.Failed("busy")); return }
@@ -90,12 +91,13 @@ internal class NotesVoiceEdit(
         listenJob = scope.launch { delay(MAX_LISTEN_MS); if (run == mine && status.isListening) finish() }
     }
 
-    private fun openMicrophone(audio: PreReadyBuffer, mine: Int): Boolean {
+    private fun openMicrophone(audio: PreReadyBuffer, mine: Int) {
         lateinit var made: Capture
-        made = microphone({ audio.offer(it) }, { scope.launch { if (run == mine && capture === made && status.isListening) abandon(NotesEditOutcome.Failed("microphone")) } })
-            ?: return false
+        made = voiceLevel.wrapCapture({ scope.launch {
+            if (run == mine && capture === made && status.isListening) abandon(NotesEditOutcome.Failed("microphone"))
+        } }) { level, done -> microphone(audio::offer, level, done) }
         capture = made
-        return true
+        made.start()
     }
 
     /** End listening: capture goes back to the notes (or the microphone closes), the final arrives, the edit runs. */

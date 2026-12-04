@@ -89,14 +89,18 @@ internal class NotesRecorder(
         private set
     var passKind: PassKind? = null
         private set
-    var level = 0.0
-        private set
+    val voiceLevel = VoiceLevel()
     /**
      * Battery saver: nothing is on screen, so the level meter and live partials are not dispatched to the main thread.
      * Segments, structuring and reorganize run as always; turning it off brings the partial line up to date.
      */
     @Volatile var quiet = false
-        set(value) { if (field != value) { field = value; if (!value) updateLivePartial() } }
+        set(value) {
+            if (field == value) return
+            field = value
+            voiceLevel.suspended = value
+            if (!value) updateLivePartial()
+        }
     /** Structure and reorganize calls made, for the numbers-only Notes timings. */
     var passes = 0
         private set
@@ -286,9 +290,9 @@ internal class NotesRecorder(
         val seq = nextSeq++
         segment.seq = seq; segment.offset = offset; current = seq; segments[seq] = segment
         lateinit var made: Capture
-        made = captureFactory({ frame, rms -> if (router.route(frame, rms)) scope.launch { cut() } },
-            { value -> if (!quiet) scope.launch { if (capture === made && state.capturing) { level = value; changed() } } },
-            { problem -> scope.launch { if (capture === made) captureEnded(problem) } })
+        made = voiceLevel.wrapCapture({ problem -> scope.launch { if (capture === made) captureEnded(problem) } }) { level, done ->
+            captureFactory({ frame, rms -> if (router.route(frame, rms)) scope.launch { cut() } }, level, done)
+        }
         capture = made
         made.start()
         if (!startSegment(segment)) segmentFailed(segment, RecordingFailure.Connection(segment.transport.failureKind))
@@ -327,7 +331,7 @@ internal class NotesRecorder(
         else if (state.capturing) finishRecording(message)
     }
 
-    private fun stopCapture() { val stopping = capture; capture = null; level = 0.0; stopping?.stop() }
+    private fun stopCapture() { val stopping = capture; capture = null; stopping?.stop() }
 
     /** Closes the microphone and lets the capturing segment finalize as at a cut. */
     private fun releaseMicrophone() {

@@ -127,13 +127,16 @@ internal class KeyboardDictation(
     // Phone recogniser: this utterance (and its notice) came from it; a Mac failure before anything was heard hands over to it.
     private var onPhone = false
     private var handover = false
+    private val voiceLevel = VoiceLevel()
     val active get() = session != null
     val ownsComposition get() = active || applying
 
     // The touch listener owns real presses; accessibility services reach the mic through the click listener below.
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     fun attach(view: KeyboardStrip) {
+        strip?.setVoiceLevel(null)
         strip = view
+        view.setVoiceLevel(voiceLevel)
         // Real touches are push-to-talk: press starts, a short tap keeps listening (tap again to stop), a hold stops on release.
         // Click stays for accessibility services, which activate the mic without touch events.
         view.mic.setOnClickListener { toggle() }
@@ -364,7 +367,9 @@ internal class KeyboardDictation(
         val stream = RollingDictation(
             deadlines = store.health?.operationDeadlines ?: OperationDeadlines(),
             transportFactory = { event, failed -> val warm = warmed != null; takeTransport(paired, event, failed).also { timer?.attach(it, warm) } },
-            captureFactory = captureFactory,
+            captureFactory = { frame, _, done ->
+                voiceLevel.wrapCapture(done) { meter, ended -> captureFactory(frame, meter, ended) }
+            },
             changed = { status, partial ->
                 // The user just tried to dictate, so a dismissed Tailscale prompt may return as the reason.
                 val kind = status as? ConnectionFailure.Kind
@@ -379,7 +384,7 @@ internal class KeyboardDictation(
                 }
                 render()
             },
-            level = { strip?.level(it) },
+            level = {},
             retention = {
                 ++version // a late health response must not overwrite Ready's retention flag
                 noteReach(null); retained = it; store.health = store.health?.copy(debugRetention = it); render()
@@ -427,7 +432,7 @@ internal class KeyboardDictation(
             if (value.error) cue(Cue.ERROR)
             if (partial != null) { if (firstPartial == null) firstPartial = SystemClock.elapsedRealtime() - pressAt; text = partial.text; partialFrames.offer(partial) }
             render()
-        }, level = { strip?.level(it) }, final = { land(it) }, kept = { heard, reason -> land(ServerEvent.Final(heard, heard, false), reason) }, ended = {
+        }, voiceLevel = voiceLevel, final = { land(it) }, kept = { heard, reason -> land(ServerEvent.Final(heard, heard, false), reason) }, ended = {
             session = null
             if (!notice && visible) { notice = true; handler.postDelayed(expiry, 5000) }
             if (!undo) { composing?.cancel(awayStart, selectionEnd); composing = null }
@@ -573,6 +578,7 @@ internal class KeyboardDictation(
     }
     fun destroy() {
         destroyed = true; hidden(); scope.cancel(); handler.removeCallbacksAndMessages(null)
+        strip?.setVoiceLevel(null)
         strip = null; ChirpNetwork.dispose(client)
     }
     private fun showNotice(value: DictationStatus) {

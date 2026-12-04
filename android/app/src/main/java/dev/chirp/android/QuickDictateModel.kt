@@ -46,8 +46,7 @@ internal class QuickDictateModel(
         private set
     var stopping by mutableStateOf(false)
         private set
-    var level by mutableDoubleStateOf(0.0)
-        private set
+    val voiceLevel = VoiceLevel()
     var retained by mutableStateOf(false)
         private set
     var errorCode by mutableStateOf<Int?>(null)
@@ -74,7 +73,9 @@ internal class QuickDictateModel(
         val session = dictation(store.continuousListening,
             deadlines = store.health?.operationDeadlines ?: OperationDeadlines(),
             transportFactory = { event, failure -> transportFactory(http, paired, event, failure) },
-            captureFactory = { frame, meter, done -> captureFactory(app, frame, meter, done) },
+            captureFactory = { frame, _, done ->
+                voiceLevel.wrapCapture(done) { meter, ended -> captureFactory(app, frame, meter, ended) }
+            },
             changed = { message, event ->
                 status = if (message == ConnectionFailure.Kind.OTHER && TailscaleControl.routes(paired.base)) when {
                     !tailscale.installed() -> StatusLine.TAILSCALE_MISSING
@@ -84,7 +85,7 @@ internal class QuickDictateModel(
                 if (event != null) { partial = event.text; stable = event.stable }
                 sync()
             },
-            level = { level = it }, retention = { retained = it },
+            level = {}, retention = { retained = it },
             final = { result ->
                 text = if (!privateUtterance && LearnedStore(app).allowed) learnedPayload.apply(result.text) else result.text; raw = result.raw.takeIf { result.corrected && it != result.text }
                 status = StatusLine.COPIED_PASTE
@@ -95,7 +96,7 @@ internal class QuickDictateModel(
                 completed?.invoke(text)
             },
             ended = {
-                stream = null; partial = ""; stable = ""; level = 0.0; sync()
+                stream = null; partial = ""; stable = ""; sync()
                 client?.let(ChirpNetwork::release)
                 if (!copied && errorCode == null) errorCode = errorFor(status)
             },
@@ -119,7 +120,7 @@ internal class QuickDictateModel(
     fun cancel() {
         waitingForLearn = false; stopBeforeLearn = false
         val old = stream; stream = null; old?.cancel()
-        partial = ""; stable = ""; level = 0.0; sync()
+        partial = ""; stable = ""; sync()
     }
     fun useRaw() { raw?.let { text = it; raw = null; completed?.invoke(it) } }
     override fun onCleared() {

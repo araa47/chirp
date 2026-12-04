@@ -53,14 +53,14 @@ class KeyboardRenderTest {
     private val fixtures = listOf(
         Fixture("idle", "Tap mic · hold to talk", StripKind.IDLE) { it.show(statusOf("Tap mic · hold to talk"), "", false, false, false, false) },
         Fixture("connecting", "Connecting to your computer…", StripKind.CONNECTING) { it.show(statusOf("Connecting to your computer…"), "", true, false, false, false) },
-        Fixture("listening", "Listening…", StripKind.LISTENING) { it.show(statusOf("Listening…"), "Synthetic example for visual review", true, false, false, false); it.level(.45) },
-        Fixture("countdown", "Listening… · 15 s left", StripKind.LISTENING) { it.show(StatusLine.LISTENING, "", true, false, false, false, countdown = true, decorate = { line -> "$line · 15 s left" }); it.level(.45) },
+        Fixture("listening", "Listening…", StripKind.LISTENING) { it.show(statusOf("Listening…"), "Synthetic example for visual review", true, false, false, false) },
+        Fixture("countdown", "Listening… · 15 s left", StripKind.LISTENING) { it.show(StatusLine.LISTENING, "", true, false, false, false, countdown = true, decorate = { line -> "$line · 15 s left" }) },
         Fixture("polishing", "Polishing…", StripKind.POLISHING) { it.show(statusOf("Polishing…"), "", true, true, false, false, polishing = true, style = "Email") },
         Fixture("final", "Inserted", StripKind.SUCCESS) { it.show(statusOf("Inserted · tap mic to dictate again"), "", false, false, true, false, notice = true, undoable = true) },
         Fixture("tailscale", "Tailscale is off", StripKind.ERROR) { it.show(StatusLine.TAILSCALE_OFF, "", false, false, false, false) },
         Fixture("offline", "Computer offline · Check again", StripKind.ERROR) { it.show(StatusLine.OFFLINE, "", false, false, false, false, offline = true) },
-        Fixture("phone", "Listening…", StripKind.LISTENING) { it.show(statusOf("Listening…"), "", true, false, false, false, phone = "Phone speech recogniser"); it.level(.3) },
-        Fixture("retention", "Debug retention on · Listening…", StripKind.LISTENING) { it.show(statusOf("Listening…"), "", true, false, false, true); it.level(.3) },
+        Fixture("phone", "Listening…", StripKind.LISTENING) { it.show(statusOf("Listening…"), "", true, false, false, false, phone = "Phone speech recogniser") },
+        Fixture("retention", "Debug retention on · Listening…", StripKind.LISTENING) { it.show(statusOf("Listening…"), "", true, false, false, true) },
     )
     @Test fun `render every strip state in both themes, looks and cover and inner widths at an unchanged height`() {
         val app = RuntimeEnvironment.getApplication()
@@ -70,6 +70,7 @@ class KeyboardRenderTest {
         android.provider.Settings.Global.putFloat(app.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
         val service = Robolectric.buildService(RenderIme::class.java).create()
         val ime = service.get()
+        val window = Robolectric.buildActivity(android.app.Activity::class.java).setup()
         try {
             for (look in listOf(KeyboardLook.GBOARD, KeyboardLook.SAMSUNG)) for ((size, qualifier, width) in listOf(Triple("cover", "w411dp-h891dp", 411), Triple("inner", "w673dp-h841dp", 673))) for (name in listOf("light", "dark")) {
                 applyKeyboardLook(keyboardPrefs(app), look)
@@ -84,11 +85,19 @@ class KeyboardRenderTest {
                 // InputView applies this on its first window layout, which a detached render never gets.
                 Settings.getValues().mColors.setBackground(root, ColorType.MAIN_BACKGROUND)
                 val colors = StripColors.of(app)
+                (keys.parent as? ViewGroup)?.removeView(keys)
+                window.get().setContentView(keys)
+                val level = VoiceLevel()
+                strip.setVoiceLevel(level)
                 var idleHeight = 0
                 for (state in fixtures) {
                     PrivateSession.set(state.name == "final")
                     strip.privateChip.visibility = if (state.name == "final") View.VISIBLE else View.GONE
                     state.show(strip)
+                    val capture = level.Session().apply {
+                        if (state.kind == StripKind.LISTENING) start()
+                    }
+                    shadowOf(Looper.getMainLooper()).idle()
                     if (state.name == "final") strip.show(statusOf("cleaned"), "", false, false, true, false, notice = true, undoable = true,
                         actionUntil = android.os.SystemClock.elapsedRealtime() + 4000)
                     assertEquals("${state.name} ${look.name} $size $name", state.kind, strip.stripKind)
@@ -111,9 +120,10 @@ class KeyboardRenderTest {
                     root.draw(Canvas(bitmap))
                     File(output, file).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
                     bitmap.recycle()
+                    capture.end()
                 }
             }
-        } finally { PrivateSession.set(false); applyKeyboardLook(keyboardPrefs(app), KeyboardLook.DEFAULT); service.destroy() }
+        } finally { window.pause().stop().destroy(); PrivateSession.set(false); applyKeyboardLook(keyboardPrefs(app), KeyboardLook.DEFAULT); service.destroy() }
     }
     @Test fun `render Chirp keyboard looks with the Chirp row in both themes`() {
         val app = RuntimeEnvironment.getApplication()
@@ -121,6 +131,7 @@ class KeyboardRenderTest {
         val output = File(System.getProperty("chirp.screenshots")).apply { mkdirs() }
         val service = Robolectric.buildService(RenderIme::class.java).create()
         val ime = service.get()
+        val window = Robolectric.buildActivity(android.app.Activity::class.java).setup()
         try {
             for (look in listOf(KeyboardLook.GBOARD, KeyboardLook.SAMSUNG)) {
                 applyKeyboardLook(keyboardPrefs(app), look)
@@ -135,19 +146,29 @@ class KeyboardRenderTest {
                     val strip = keys.findViewWithTag<KeyboardStrip>("chirp_strip")
                     assertTrue(Settings.getValues().mColors.hasKeyBorders)
                     Settings.getValues().mColors.setBackground(root, ColorType.MAIN_BACKGROUND)
+                    (keys.parent as? ViewGroup)?.removeView(keys)
+                    window.get().setContentView(keys)
+                    val level = VoiceLevel()
+                    strip.setVoiceLevel(level)
                     for (state in listOf("idle", "listening")) {
                         strip.show(if (state == "listening") StatusLine.LISTENING else StatusLine.IDLE, "", state == "listening", false, false, false)
-                        strip.level(if (state == "listening") .45 else 0.0)
+                        val capture = level.Session()
+                        if (state == "listening") {
+                            capture.start()
+                            listOf(.2, .35, .8, .55, .3).forEach(capture::sample)
+                        }
+                        shadowOf(Looper.getMainLooper()).idle()
                         root.measure(View.MeasureSpec.makeMeasureSpec(411, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(900, View.MeasureSpec.AT_MOST))
                         root.layout(0, 0, 411, root.measuredHeight)
                         val bitmap = Bitmap.createBitmap(411, root.measuredHeight, Bitmap.Config.ARGB_8888)
                         root.draw(Canvas(bitmap))
                         File(output, "keyboard-look-${look.name.lowercase()}-$state-$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
                         bitmap.recycle()
+                        capture.end()
                     }
                 }
             }
-        } finally { PrivateSession.set(false); applyKeyboardLook(keyboardPrefs(app), KeyboardLook.DEFAULT); service.destroy() }
+        } finally { window.pause().stop().destroy(); PrivateSession.set(false); applyKeyboardLook(keyboardPrefs(app), KeyboardLook.DEFAULT); service.destroy() }
     }
 
     @Test fun `parent input view delivers real mic touches to Chirp instead of suggestion padding`() {        val app = RuntimeEnvironment.getApplication()

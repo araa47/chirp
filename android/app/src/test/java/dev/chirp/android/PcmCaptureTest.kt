@@ -30,13 +30,29 @@ class PcmCaptureTest {
         val done = CountDownLatch(1)
         val error = AtomicReference<DictationStatus?>()
         val frames = mutableListOf<ByteArray>()
-        PcmCapture({ bytes -> frames += bytes.copyOf(); bytes.fill(0); true }, {}, {
+        val levels = mutableListOf<Double>()
+        PcmCapture({ bytes -> frames += bytes.copyOf(); bytes.fill(0); true }, { levels += it }, {
             error.set(it); order += "done"; done.countDown()
         }, input).start()
         assertTrue(done.await(10, TimeUnit.SECONDS)); assertNull(error.get())
         assertEquals(6, frames.size); assertTrue(frames.all { it.size == 1280 && it[1] == 4.toByte() })
+        assertEquals(List(6) { VoiceLevel.fromPcm(1024.0 / 32768) }, levels)
         assertTrue(order.indexOf("release") < order.indexOf("done"))
     }
+    @Test fun `notes publish a level for every frame while passing unchanged RMS to segmentation`() {
+        val done = CountDownLatch(1)
+        val error = AtomicReference<DictationStatus?>()
+        val levels = mutableListOf<Double>()
+        val raw = mutableListOf<Float>()
+        NotesCapture({ _, rms -> raw += rms }, { levels += it }, {
+            error.set(it); done.countDown()
+        }, Endless(frameLimit = 8) { 256 }).start()
+        assertTrue(done.await(10, TimeUnit.SECONDS))
+        assertNull(error.get())
+        assertEquals(List(8) { 256f / 32768 }, raw)
+        assertEquals(List(8) { VoiceLevel.fromPcm(256.0 / 32768) }, levels)
+    }
+
     @Test fun `capture initialization failure still closes source and exposes no exception message`() {
         val done = CountDownLatch(1)
         val error = AtomicReference<DictationStatus?>()

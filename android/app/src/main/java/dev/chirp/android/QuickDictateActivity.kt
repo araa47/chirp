@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.chirp.android.ui.LocalChirpRoles
+import dev.chirp.android.ui.VoiceWaveform
 import dev.chirp.android.ui.Ripple
 
 /** Clipboard entry and the external Speak-button contract share one visible microphone owner. */
@@ -181,8 +182,9 @@ internal fun QuickDictateScreen(model: QuickDictateModel, prompt: String? = null
                 Text(stringResource(R.string.quick_dictate_title), style = MaterialTheme.typography.headlineSmall)
                 prompt?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
                 Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) {
-                    if (model.active && !model.stopping) Ripple(model.level.toFloat(), Modifier.fillMaxSize())
-                    else Ripple(model.level.toFloat(), Modifier.fillMaxSize(), animate = false)
+                    if (model.active && !model.stopping) {
+                        VoiceWaveform(model.voiceLevel, Modifier.align(Alignment.TopCenter).padding(top = 4.dp).size(44.dp, 22.dp))
+                    } else Ripple(0f, Modifier.fillMaxSize(), animate = false)
                     Icon(painterResource(R.drawable.ic_mic), null, Modifier.size(32.dp), tint = colors.primary)
                 }
                 Text(if (recognizing && model.copied) stringResource(R.string.quick_dictate_finished) else model.status.text(),

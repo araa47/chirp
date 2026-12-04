@@ -6,17 +6,20 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.GradientDrawable
+import android.os.Looper
 import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
+import dev.chirp.android.ui.VoiceWaveformView
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -33,7 +36,7 @@ class FloatingMicRenderTest {
     private val shots = listOf(
         Shot("idle", null), Shot("idle-copy", null, copy = true), Shot("hold", null, hold = true),
         Shot("connecting", PanelModel(FloatingState.CONNECTING)),
-        Shot("listening", PanelModel(FloatingState.LISTENING, text = heard, stable = "Synthetic example for", level = .5)),
+        Shot("listening", PanelModel(FloatingState.LISTENING, text = heard, stable = "Synthetic example for")),
         Shot("finishing", PanelModel(FloatingState.FINISHING, text = heard, stable = heard, polishing = true)),
         Shot("polished", PanelModel(FloatingState.POLISHED)),
         Shot("ready", PanelModel(FloatingState.READY_TO_COPY, text = "$heard. It waits here until you copy it.")),
@@ -49,14 +52,15 @@ class FloatingMicRenderTest {
     }
 
     /** Lays out one scene with the real placement rules and draws it. */
-    private fun scene(context: Context, widthDp: Int, night: Boolean, shot: Shot): Bitmap {
+    private fun scene(activity: Activity, context: Context, widthDp: Int, night: Boolean, shot: Shot): Bitmap {
         val width = context.dp(widthDp)
         val root = FrameLayout(context).apply { setBackgroundColor(if (night) 0xFF121212.toInt() else 0xFFF1F3F4.toInt()) }
+        val level = VoiceLevel()
         var panel: VoicePanel? = null
         var panelHeight = 0
         if (shot.model != null) {
             PrivateSession.set(shot.name == "polished")
-            panel = VoicePanel(context).apply { render(shot.model, android.os.SystemClock.elapsedRealtime() + 4000) }
+            panel = VoicePanel(context, level).apply { render(shot.model, android.os.SystemClock.elapsedRealtime() + 4000) }
             if (shot.model.state == FloatingState.POLISHED) panel.countdown.fraction = .6f
             val panelWidth = minOf(context.dp(360), width - context.dp(32))
             panel.measure(View.MeasureSpec.makeMeasureSpec(panelWidth, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
@@ -74,10 +78,11 @@ class FloatingMicRenderTest {
             val at = BubblePlacement.bubble(m, fieldArea, null)
             val bubble = BubbleView(context, VoicePalette.of(context)).apply { copyMode = shot.copy; holding = shot.hold; edge = at.edge }
             if (shot.hold) {
-                val ripple = RippleView(context).apply { color = VoicePalette.of(context).koiDecor; mode = RippleView.Mode.LIVE; level = .6f }
-                root.addView(ripple, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-                val inset = context.dp(4).toFloat()
-                ripple.anchor(at.x + inset, at.y + inset, at.x + m.size - inset, at.y + m.size - inset)
+                val waveform = VoiceWaveformView(context).apply { source = level; color = VoicePalette.of(context).koiDecor }
+                root.addView(waveform, FrameLayout.LayoutParams(context.dp(44), context.dp(16)).apply {
+                    leftMargin = at.x + (m.size - this.width) / 2
+                    topMargin = at.y - this.height
+                })
                 val palette = VoicePalette.of(context)
                 root.addView(TextView(context).apply {
                     text = "Synthetic words so far"; textSize = 15f; setTextColor(palette.ink); gravity = Gravity.CENTER_VERTICAL
@@ -88,6 +93,14 @@ class FloatingMicRenderTest {
             }
             root.addView(bubble, FrameLayout.LayoutParams(m.size, m.size).apply { leftMargin = at.x; topMargin = at.y })
         }
+        activity.setContentView(root)
+        shadowOf(Looper.getMainLooper()).idle()
+        val capture = level.Session()
+        if (shot.hold || shot.model?.state == FloatingState.LISTENING) {
+            capture.start()
+            listOf(.2, .35, .8, .55, .3).forEach(capture::sample)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
         root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
         root.layout(0, 0, width, height)
         if (panel != null && context.resources.configuration.fontScale >= 1.5f) {
@@ -102,7 +115,7 @@ class FloatingMicRenderTest {
                 assertFalse("Cancel and mic do not overlap", android.graphics.Rect.intersects(bounds(panel.cancel), bounds(panel.mic)))
             }
         }
-        return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { root.draw(Canvas(it)) }
+        return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { root.draw(Canvas(it)); capture.end() }
     }
 
     @Test fun `render floating mic states on cover and inner in light and dark`() = render()
@@ -120,7 +133,7 @@ class FloatingMicRenderTest {
                 }
                 val themed = ContextThemeWrapper(activity.createConfigurationContext(config), R.style.Theme_Chirp)
                 for ((screen, widthDp) in listOf("cover" to 360, "inner" to 720)) for (shot in shots) {
-                    val bitmap = scene(themed, widthDp, night, shot)
+                    val bitmap = scene(activity, themed, widthDp, night, shot)
                     val colours = HashSet<Int>()
                     for (y in 0 until bitmap.height step 4) for (x in 0 until bitmap.width step 4) colours += bitmap.getPixel(x, y)
                     assertTrue("${shot.name} is blank", colours.size > 8)
