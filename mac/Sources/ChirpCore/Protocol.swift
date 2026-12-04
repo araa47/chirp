@@ -156,6 +156,8 @@ public struct FinalResult: Sendable, Equatable {
     public var raw: String
     public var corrected: Bool
     public var correctionError: String?
+    /// How the returned text was produced, when the server reports it.
+    public var cleanupMode: CleanupMode?
     public var timings: Timings?
     /// The raw transcript's word timings, when asked for and the engine has them.
     public var words: [WordTiming]?
@@ -164,11 +166,12 @@ public struct FinalResult: Sendable, Equatable {
 
     public init(text: String, raw: String? = nil, corrected: Bool = false,
                 correctionError: String? = nil, timings: Timings? = nil, words: [WordTiming]? = nil,
-                speakers: ServerSpeakers? = nil) {
+                speakers: ServerSpeakers? = nil, cleanupMode: CleanupMode? = nil) {
         self.text = text
         self.raw = raw ?? text
         self.corrected = corrected
         self.correctionError = correctionError
+        self.cleanupMode = cleanupMode
         self.timings = timings
         self.words = words
         self.speakers = speakers
@@ -200,6 +203,7 @@ public enum ServerMessage: Sendable, Equatable {
         var profile: String?
         var corrected: Bool?
         var correctionError: String?
+        var cleanupMode: Lenient<CleanupMode>?
         var timingsMs: Timings?
         var words: [WordTiming]?
         var code: String?
@@ -229,7 +233,7 @@ public enum ServerMessage: Sendable, Equatable {
             let text = d.text ?? ""
             return .final(FinalResult(text: text, raw: d.raw, corrected: d.corrected ?? false,
                                       correctionError: d.correctionError, timings: d.timingsMs, words: d.words,
-                                      speakers: d.speakers?.value))
+                                      speakers: d.speakers?.value, cleanupMode: d.cleanupMode?.value))
         case "error":
             return .error(code: d.code ?? "engine", message: d.message ?? "Server error")
         default:
@@ -238,9 +242,13 @@ public enum ServerMessage: Sendable, Equatable {
     }
 }
 
+/// How to clean up a dictation. `auto` and `literal` both request Transcribe.
+public enum CleanupMode: String, Codable, Sendable { case auto, literal, organize }
+
 public struct StartOptions: Sendable, Equatable {
     public var client: String
     public var correction: Bool
+    public var cleanupMode: CleanupMode?
     /// The clean-up style (a `correction_profiles` id).
     public var correctionProfile: String
     /// Only sent for the `custom` profile, clamped to `CorrectionProfile.maxInstructionLength`. Never logged.
@@ -263,11 +271,13 @@ public struct StartOptions: Sendable, Equatable {
     public var continuation = false
     public init(client: String = "mac", correction: Bool = false, correctionProfile: String = CorrectionProfile.defaultID,
                 correctionInstructions: String? = nil, correctionPrompt: String? = nil, wordTimings: Bool = false,
-                learned: LearnedPayload? = nil, speakersSession: String? = nil, retranscribe: Bool = false) {
+                learned: LearnedPayload? = nil, speakersSession: String? = nil, retranscribe: Bool = false,
+                cleanupMode: CleanupMode? = nil) {
         self.retranscribe = retranscribe
         self.learned = learned
         self.client = client
         self.correction = correction
+        self.cleanupMode = cleanupMode
         self.correctionProfile = correctionProfile
         self.correctionInstructions = correctionInstructions
         self.correctionPrompt = correctionPrompt
@@ -304,6 +314,7 @@ public enum ClientMessage {
             message["correction_prompt"] = CorrectionProfile.clampPrompt(prompt)
         }
         if o.wordTimings { message["word_timings"] = true }
+        if let cleanupMode = o.cleanupMode { message["cleanup_mode"] = cleanupMode.rawValue }
         if let learned = o.learned, !learned.isEmpty { message["learned"] = learned.wire }
         if let session = o.speakersSession, SpeakerSession.isValid(session) { message["speakers"] = ["session": session] }
         if o.retranscribe { message["retranscribe"] = true }
@@ -311,11 +322,13 @@ public enum ClientMessage {
         return json(message)
     }
     public static let stop = json(["type": "stop"])
-    /// `stop` with Live Notes clean-up context (the end of the previous segment's final); nil sends the plain `stop`.
-    /// Only for a server whose health has `notes_context`. Never logged.
-    public static func stop(context: String?) -> String {
-        guard let context, !context.isEmpty else { return stop }
-        return json(["type": "stop", "context": context])
+    /// Live Notes context requires `notes_context`. A dictation mode overrides `start` and requires `dictation_organize`.
+    public static func stop(context: String? = nil, cleanupMode: CleanupMode? = nil, correction: Bool? = nil) -> String {
+        var message: [String: Any] = ["type": "stop"]
+        if let context, !context.isEmpty { message["context"] = context }
+        if let cleanupMode { message["cleanup_mode"] = cleanupMode.rawValue }
+        if let correction { message["correction"] = correction }
+        return json(message)
     }
     public static let cancel = json(["type": "cancel"])
 
@@ -365,7 +378,7 @@ public struct SpeakersVoices: Decodable, Sendable, Equatable {
 
 /// Operations whose effective server budgets are advertised in authenticated health, in seconds.
 public enum ServerOperation: String, CodingKey, CaseIterable, Sendable {
-    case dictation, notesCorrection, notesStructure, notesReorganize, notesEdit
+    case dictation, dictationOrganize, notesCorrection, notesStructure, notesReorganize, notesEdit
 }
 
 /// Missing or invalid individual budgets fall back independently, including on older servers.
@@ -408,6 +421,8 @@ public struct Health: Decodable, Sendable, Equatable {
     /// Authenticated health only; nil from a server that predates "keep clean-up model loaded".
     public var correctionKeepLoaded: Bool?
     public var correctionLoaded: Bool?
+    /// `POST /v1/dictation/organize` and `cleanup_mode` are supported (authenticated health only).
+    public var dictationOrganize: Bool?
     /// `POST /v1/notes/structure` exists (authenticated health only); nil from a server that predates Live Notes.
     public var notesStructure: Bool?
     /// `POST /v1/notes/reorganize` exists (authenticated health only); nil from a server that predates it.
@@ -445,7 +460,7 @@ public struct Health: Decodable, Sendable, Equatable {
                 notesEdit: Bool? = nil, notesSpeakers: Bool? = nil, speakersModel: SpeakersModel? = nil,
                 speakerVoices: Bool? = nil, speakersVoices: SpeakersVoices? = nil, version: String? = nil, commit: String? = nil, api: Int? = nil, capabilities: [String]? = nil,
                 startedAt: Double? = nil, source: String? = nil, operationDeadlines: OperationDeadlines? = nil,
-                speechModel: String? = nil, notesRetranscribe: Bool? = nil) {
+                speechModel: String? = nil, notesRetranscribe: Bool? = nil, dictationOrganize: Bool? = nil) {
         self.ok = ok
         self.engine = engine
         self.speechModel = speechModel
@@ -458,6 +473,7 @@ public struct Health: Decodable, Sendable, Equatable {
         self.correctionProfiles = correctionProfiles
         self.correctionKeepLoaded = correctionKeepLoaded
         self.correctionLoaded = correctionLoaded
+        self.dictationOrganize = dictationOrganize
         self.notesStructure = notesStructure
         self.notesCorrection = notesCorrection
         self.notesReorganize = notesReorganize
@@ -487,6 +503,21 @@ public struct Health: Decodable, Sendable, Equatable {
     /// The server takes `start.retranscribe`: a note's kept audio can be transcribed again. Without it a client says
     /// "Update Chirp on your computer to re-transcribe" (never a plain stream: previews and no lease priority).
     public var supportsRetranscribe: Bool { notesRetranscribe == true || capabilities?.contains("notes_retranscribe") == true }
+}
+
+/// `POST /v1/dictation/organize`: the Rewrite result, or faithful Transcribe/raw text with a `correctionError`.
+public struct DictationOrganizeResponse: Decodable, Sendable, Equatable {
+    public var raw: String
+    public var text: String
+    public var corrected: Bool
+    public var correctionError: String?
+
+    public init(raw: String, text: String, corrected: Bool, correctionError: String? = nil) {
+        self.raw = raw
+        self.text = text
+        self.corrected = corrected
+        self.correctionError = correctionError
+    }
 }
 
 /// `POST /v1/notes/structure`: the open window's transcript plus the settled headings for continuity. Only
