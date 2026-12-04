@@ -218,12 +218,14 @@ internal fun HistoryScreen(store: DictationHistory? = null, now: () -> Long = Sy
     }
     val icons = rememberAppIcons()
     val resources = LocalResources.current
+    val retryCopiedMessage = stringResource(R.string.recovery_copied)
+    val retryFailedMessage = stringResource(R.string.recovery_retry_failed)
     fun retry(entry: HistoryEntry) {
         if (retrying != null) return
         retrying = entry.id
         DictationRetry.start(context, entry.id) { ok ->
             retrying = null; reload++
-            scope.launch { snackbar.showSnackbar(context.getString(if (ok) R.string.recovery_copied else R.string.recovery_retry_failed)) }
+            scope.launch { snackbar.showSnackbar(if (ok) retryCopiedMessage else retryFailedMessage) }
         }
     }
     val actions = DetailActions(retry = ::retry, retrying = retrying, copy = { label, text -> copyPrivately(context, label, text) },
