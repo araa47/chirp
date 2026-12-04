@@ -46,7 +46,7 @@ On Apple Silicon the server validates and reuses the cached English TDT v2 model
 uv run chirp-server model fetch
 ```
 
-`--model-dir /path/to/model` takes precedence over both. At startup the server loads the model and silently warms it with a real decode, on the same dedicated thread that later runs every decode and streaming-context operation.
+`--model-dir /path/to/model` takes precedence over both. At startup the server loads Parakeet and silently warms it with a real decode, on the same dedicated thread that later runs every decode and streaming-context operation.
 
 Useful flags:
 
@@ -58,11 +58,60 @@ Useful flags:
 | `--onnx-intra-op-num-threads N` | Parakeet ONNX threads within operators; `0` lets ONNX Runtime choose |
 | `--onnx-inter-op-num-threads N` | Parakeet ONNX threads across operators; only effective with parallel execution |
 | `--engine sensevoice` | Local CPU Mandarin/English recognition; see [SenseVoice](#sensevoice-cpu-backend) |
+| `--engine granite` | Experimental Granite TurboCTC Q8_0 with Silero on Apple Silicon. See [Granite TurboCTC](#granite-turboctc-on-apple-silicon). |
 | `--precision float32\|bfloat16` | MLX Parakeet weights; `float16` is the default, see [Parakeet MLX precision](#parakeet-mlx-precision) |
 | `--streaming incremental` | Upstream cached-context streaming instead of the measured rolling default |
 | `--finalization segments` | Opt-in pause-precommit finalization |
 | `--debug-retain` | Opt into local debug recording — see [Privacy and debugging](#privacy-and-debugging) |
 | `--config /path/to/server.toml` | Config file instead of `~/.config/chirp/server.toml` |
+
+## Granite TurboCTC on Apple Silicon
+
+Granite is an experimental opt-in foreground server engine for English dictation on native Apple
+Silicon macOS with Python 3.13.
+From `server/`, install the locked extra and fetch its weights explicitly:
+
+```sh
+uv sync --locked --inexact --extra granite
+.venv/bin/chirp-server model fetch --engine granite
+.venv/bin/chirp-server --engine granite doctor --quick
+.venv/bin/chirp-server --engine granite
+```
+
+Use a free `--port` for a separate local evaluation, or stop the current server before starting
+on its port. To roll back, stop the Granite process and resume your usual server command, or run
+`.venv/bin/chirp-server --engine mlx` to select Parakeet explicitly. This uses your existing
+Parakeet weights. The Granite selection lasts for the foreground process.
+
+The extra pins transcribe-cpp and its Metal-capable native wheel at 0.4.2, and sherpa-onnx and
+its core wheel at 1.13.8. The GGUF is the Apache-2.0
+[TurboCTC Q8_0 conversion](https://huggingface.co/handy-computer/granite-speech-5.0-470m-turboctc-gguf/tree/0cf5be9f4bcd479989e6a24d142094d34d552daa)
+at revision `0cf5be9f4bcd479989e6a24d142094d34d552daa`, built from the
+[English IBM checkpoint](https://huggingface.co/ibm-granite/granite-speech-5.0-470m-turboctc/commit/18ca3c1de6cd092b5a30c39fb0f04550b38ed1a0).
+Both assets are verified by SHA-256 at fetch and startup. Startup and inference use local files.
+To use a pre-fetched copy, pass `--model-dir` with the directory containing both files.
+
+| File | SHA-256 |
+|---|---|
+| `granite-speech-5.0-470m-turboctc-Q8_0.gguf` | `0408fe0b33be19af5be423d8ba6b43768608b6f065e1ac97b78c84b55c140738` |
+| [silero_vad.onnx](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx) | `9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6` |
+
+Chirp sends rolling, revisable previews. The final uses one decode of the complete original
+16 kHz audio, including pauses, up to Chirp's 120-second request limit. Silero gates each preview
+and final on speech presence. Chirp sets a 100 ms minimum speech duration and uses the Silero
+defaults for all other detector settings. Brief or quiet speech can still fall below the gate.
+Some stock-voice renditions of “No”, “Done”, “Up”, and other single words returned a blank final.
+Dictation uses rolling previews and full finalization. Retranscription decodes at stop. The
+server drains in-flight inference on cancellation and discards its result.
+
+In all 48 stock-voice dictation clips, Parakeet's raw text started with a capital letter and
+ended with punctuation. Granite's raw text had an uncapitalized start and an unpunctuated ending
+on all 48 clips. Normalized word error rate ignores these formatting differences.
+
+Granite emits text without word timestamps. Live Notes and retranscription still return text.
+With speaker labelling enabled and a speaker available, Live Notes can attribute a segment to
+one speaker as an approximate turn. For timed words and speaker changes within a segment, use
+MLX Parakeet.
 
 ## SenseVoice CPU backend
 
@@ -906,6 +955,7 @@ Starting `chirp-server`, running the ordinary test suite, and running `scripts/b
 |---|---|---|
 | `chirp-server model fetch` | Pinned MLX v2 weights in `~/Library/Application Support/Chirp/models/parakeet-mlx/` | Delete that directory; Koi's existing model is untouched |
 | `chirp-server model fetch --engine onnx` | Pinned ONNX v2 int8 weights in `~/Library/Application Support/Chirp/models/parakeet-onnx/` | Delete that directory |
+| `chirp-server model fetch --engine granite` | Verified Granite Q8_0 and Silero assets in `~/Library/Application Support/Chirp/models/granite-speech-5.0-470m-turboctc-q8/` | Delete that directory |
 | `chirp-server model fetch --cleanup [model]` | Pinned Qwen cleanup weights in the shared Hugging Face cache | See [Where the weights live](#where-the-weights-live) |
 | `scripts/generate_fixtures.py` | Synthetic WAVs + reference manifest in `~/Library/Caches/Chirp/fixtures/` | Delete that directory |
 | `uv run --extra onnx python scripts/bench.py --engine onnx` | No download; requires explicit ONNX extra install and already local weights | Remove explicitly fetched Chirp weights if no longer needed |

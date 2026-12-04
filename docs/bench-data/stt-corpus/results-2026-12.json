@@ -1,0 +1,2515 @@
+{
+  "manifest_sha256": "f597231d29174888558e5531357591d4d3a5fd2f45f2861f62d11523bf3cc272",
+  "batch": [
+    {
+      "id": "chirp-v2-fp16-070",
+      "machine": "m5pro",
+      "model": "mlx-community/parakeet-tdt-0.6b-v2@8ae155301e23d820d82aa60d24817c900e69e487",
+      "runtime": "parakeet-mlx==0.7.0 mlx==0.32.4 numpy==2.5.4 chirp-server@4a65b591",
+      "engine": "chirp-mlx-070",
+      "precision": "fp16",
+      "decoder": "greedy+onsetfix",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.02104173853052777,
+          "errors": 61,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.023949579831932775,
+          "errors": 57,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.03519417475728155,
+          "errors": 29,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.029411764705882353,
+          "errors": 23,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.05321100917431193,
+          "errors": 29,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.0,
+          "errors": 0,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.015124555160142349,
+          "errors": 17,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.035864978902953586,
+          "errors": 17,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.007707129094412331,
+          "errors": 4,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        0.0,
+        0.0
+      ],
+      "empty_speech": [],
+      "nonempty_negatives": 0,
+      "short": {
+        "clips": 27,
+        "p50_ms": 73.953,
+        "p90_ms": 105.325,
+        "rtf": 0.0166
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 807.544,
+        "p90_ms": 909.28,
+        "rtf": 0.0171
+      },
+      "all_short_repeated": {
+        "clips": 201,
+        "p50_ms": 76.842,
+        "p90_ms": 121.187,
+        "rtf": 0.0153
+      },
+      "cold_load_s": 3.2969,
+      "first_call_ms": 102.122,
+      "cold_runs": 3,
+      "peak_rss_mib": 1193.1,
+      "peak_footprint_mib": 2338.3
+    },
+    {
+      "id": "chirp-v2-fp16-nofix",
+      "machine": "m5pro",
+      "model": "mlx-community/parakeet-tdt-0.6b-v2@8ae155301e23d820d82aa60d24817c900e69e487",
+      "runtime": "parakeet-mlx==0.5.3 mlx==0.32.4 numpy==2.5.4 chirp-server@4a65b591",
+      "engine": "chirp-mlx",
+      "precision": "fp16",
+      "decoder": "greedy",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.02104173853052777,
+          "errors": 61,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.023949579831932775,
+          "errors": 57,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.03519417475728155,
+          "errors": 29,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.029411764705882353,
+          "errors": 23,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.05321100917431193,
+          "errors": 29,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.0,
+          "errors": 0,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.015124555160142349,
+          "errors": 17,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.035864978902953586,
+          "errors": 17,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.007707129094412331,
+          "errors": 4,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        0.0,
+        0.0
+      ],
+      "empty_speech": [],
+      "nonempty_negatives": 0,
+      "short": {
+        "clips": 27,
+        "p50_ms": 38.623,
+        "p90_ms": 52.43,
+        "rtf": 0.0093
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 287.939,
+        "p90_ms": 663.695,
+        "rtf": 0.0079
+      },
+      "all_short_repeated": {
+        "clips": 201,
+        "p50_ms": 41.023,
+        "p90_ms": 63.0,
+        "rtf": 0.0086
+      },
+      "cold_load_s": 1.5109,
+      "first_call_ms": 87.873,
+      "cold_runs": 3,
+      "peak_rss_mib": 895.5,
+      "peak_footprint_mib": 2408.4
+    },
+    {
+      "id": "chirp-v2-fp16",
+      "machine": "m5pro",
+      "model": "mlx-community/parakeet-tdt-0.6b-v2@8ae155301e23d820d82aa60d24817c900e69e487",
+      "runtime": "parakeet-mlx==0.5.3 mlx==0.32.4 numpy==2.5.4 chirp-server@4a65b591",
+      "engine": "chirp-mlx",
+      "precision": "fp16",
+      "decoder": "greedy+onsetfix",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.02104173853052777,
+          "errors": 61,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.023949579831932775,
+          "errors": 57,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.03519417475728155,
+          "errors": 29,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.029411764705882353,
+          "errors": 23,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.05321100917431193,
+          "errors": 29,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.0,
+          "errors": 0,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.015124555160142349,
+          "errors": 17,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.035864978902953586,
+          "errors": 17,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.007707129094412331,
+          "errors": 4,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        0,
+        0
+      ],
+      "empty_speech": [],
+      "nonempty_negatives": 0,
+      "short": {
+        "clips": 27,
+        "p50_ms": 35.074,
+        "p90_ms": 56.154,
+        "rtf": 0.0089
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 290.311,
+        "p90_ms": 582.218,
+        "rtf": 0.0069
+      },
+      "all_short_repeated": {
+        "clips": 201,
+        "p50_ms": 39.688,
+        "p90_ms": 60.039,
+        "rtf": 0.0081
+      },
+      "cold_load_s": 1.0747,
+      "first_call_ms": 48.958,
+      "cold_runs": 3,
+      "peak_rss_mib": 711.5,
+      "peak_footprint_mib": 2392.6
+    },
+    {
+      "id": "chirp-v2-int8",
+      "machine": "m5pro",
+      "model": "mlx-community/parakeet-tdt-0.6b-v2@8ae155301e23d820d82aa60d24817c900e69e487",
+      "runtime": "parakeet-mlx==0.5.3 mlx==0.32.4 numpy==2.5.4 chirp-server@4a65b591",
+      "engine": "chirp-mlx",
+      "precision": "int8",
+      "decoder": "greedy+onsetfix",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.02138668506381511,
+          "errors": 62,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.024369747899159664,
+          "errors": 58,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.03519417475728155,
+          "errors": 29,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.030690537084398978,
+          "errors": 24,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.05321100917431193,
+          "errors": 29,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.0,
+          "errors": 0,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.015124555160142349,
+          "errors": 17,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.035864978902953586,
+          "errors": 17,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.007707129094412331,
+          "errors": 4,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        0.0,
+        0.001068376068376068
+      ],
+      "empty_speech": [],
+      "nonempty_negatives": 0,
+      "short": {
+        "clips": 27,
+        "p50_ms": 39.966,
+        "p90_ms": 55.73,
+        "rtf": 0.0103
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 276.351,
+        "p90_ms": 413.41,
+        "rtf": 0.0066
+      },
+      "all_short_repeated": {
+        "clips": 201,
+        "p50_ms": 42.95,
+        "p90_ms": 62.147,
+        "rtf": 0.0089
+      },
+      "cold_load_s": 0.3854,
+      "first_call_ms": 44.396,
+      "cold_runs": 3,
+      "peak_rss_mib": 719.7,
+      "peak_footprint_mib": 1820.7
+    },
+    {
+      "id": "fluidspeech-fp16",
+      "machine": "m5pro",
+      "model": "FluidVoice-Labs/fluid-speech-pro-mlx@aeb1d4e43487586b15d86c0a1dd4511e1cf6b7a0",
+      "runtime": "parakeet-mlx==0.7.0 mlx==0.32.4 numpy==2.5.4",
+      "engine": "parakeet-mlx-fluidvoice",
+      "precision": "fp16",
+      "decoder": "greedy",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.020006898930665748,
+          "errors": 58,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.023529411764705882,
+          "errors": 56,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.04733009708737864,
+          "errors": 39,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.02557544757033248,
+          "errors": 20,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.07155963302752294,
+          "errors": 39,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.0,
+          "errors": 0,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.015124555160142349,
+          "errors": 17,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.04008438818565401,
+          "errors": 19,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.0038535645472061657,
+          "errors": 2,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        -0.005405405405405406,
+        0.0030737704918032786
+      ],
+      "empty_speech": [],
+      "nonempty_negatives": 0,
+      "short": {
+        "clips": 27,
+        "p50_ms": 61.303,
+        "p90_ms": 85.972,
+        "rtf": 0.0154
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 490.229,
+        "p90_ms": 658.274,
+        "rtf": 0.0112
+      },
+      "all_short_repeated": {
+        "clips": 201,
+        "p50_ms": 66.106,
+        "p90_ms": 98.458,
+        "rtf": 0.0141
+      },
+      "cold_load_s": 0.9318,
+      "first_call_ms": 68.307,
+      "cold_runs": 3,
+      "peak_rss_mib": 923.0,
+      "peak_footprint_mib": 10108.3
+    },
+    {
+      "id": "fluidspeech-int8",
+      "machine": "m5pro",
+      "model": "FluidVoice-Labs/fluid-speech-pro-mlx@aeb1d4e43487586b15d86c0a1dd4511e1cf6b7a0",
+      "runtime": "parakeet-mlx==0.7.0 mlx==0.32.4 numpy==2.5.4",
+      "engine": "parakeet-mlx-fluidvoice",
+      "precision": "int8+fp16",
+      "decoder": "greedy",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.02104173853052777,
+          "errors": 61,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.024369747899159664,
+          "errors": 58,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.04733009708737864,
+          "errors": 39,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.02557544757033248,
+          "errors": 20,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.07155963302752294,
+          "errors": 39,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.0,
+          "errors": 0,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.017793594306049824,
+          "errors": 20,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.0379746835443038,
+          "errors": 18,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.005780346820809248,
+          "errors": 3,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        -0.004007285974499092,
+        0.0037568306010928934
+      ],
+      "empty_speech": [],
+      "nonempty_negatives": 0,
+      "short": {
+        "clips": 27,
+        "p50_ms": 42.62,
+        "p90_ms": 59.801,
+        "rtf": 0.0112
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 351.99,
+        "p90_ms": 463.01,
+        "rtf": 0.008
+      },
+      "all_short_repeated": {
+        "clips": 201,
+        "p50_ms": 48.275,
+        "p90_ms": 76.236,
+        "rtf": 0.0101
+      },
+      "cold_load_s": 0.7999,
+      "first_call_ms": 63.391,
+      "cold_runs": 3,
+      "peak_rss_mib": 946.1,
+      "peak_footprint_mib": 10789.0
+    },
+    {
+      "id": "mlxaudio-granite-ctc",
+      "machine": "m5pro",
+      "model": "ibm-granite/granite-speech-5.0-470m-turboctc@b8e0718e5b6d70b2e079add8a07c7689c95b89f1",
+      "runtime": "mlx-audio==0.6.8 mlx==0.32.4 numpy==2.5.5",
+      "engine": "mlx-audio",
+      "precision": "bf16",
+      "decoder": "greedy",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.023456364263539153,
+          "errors": 68,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.026470588235294117,
+          "errors": 63,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.03398058252427184,
+          "errors": 28,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.03836317135549872,
+          "errors": 30,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.05137614678899083,
+          "errors": 28,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.0,
+          "errors": 0,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.014234875444839857,
+          "errors": 16,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.035864978902953586,
+          "errors": 17,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.009633911368015413,
+          "errors": 5,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        -0.0014154281670205222,
+        0.006585788561525131
+      ],
+      "empty_speech": [],
+      "nonempty_negatives": 1,
+      "short": {
+        "clips": 27,
+        "p50_ms": 11.941,
+        "p90_ms": 15.735,
+        "rtf": 0.003
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 45.03,
+        "p90_ms": 102.63,
+        "rtf": 0.0009
+      },
+      "all_short_repeated": {
+        "clips": 201,
+        "p50_ms": 12.539,
+        "p90_ms": 15.917,
+        "rtf": 0.0026
+      },
+      "cold_load_s": 0.3756,
+      "first_call_ms": 34.001,
+      "cold_runs": 3,
+      "peak_rss_mib": 1282.4,
+      "peak_footprint_mib": 8204.7
+    },
+    {
+      "id": "mlxaudio-phonon-25",
+      "machine": "m5pro",
+      "model": "FermionResearch/Phonon-2.5-English@da200358d638886bc96c758c672ad5568828b119",
+      "runtime": "mlx-audio==0.6.8 mlx==0.32.4 numpy==2.5.5",
+      "engine": "mlx-audio",
+      "precision": "five-value+int6",
+      "decoder": "greedy",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.024491203863401173,
+          "errors": 71,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.02857142857142857,
+          "errors": 68,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.04611650485436893,
+          "errors": 38,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.0319693094629156,
+          "errors": 25,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.06972477064220184,
+          "errors": 38,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.0,
+          "errors": 0,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.017793594306049824,
+          "errors": 20,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.04852320675105485,
+          "errors": 23,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.005780346820809248,
+          "errors": 3,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        -0.0014229811454998208,
+        0.008115737473535639
+      ],
+      "empty_speech": [],
+      "nonempty_negatives": 0,
+      "short": {
+        "clips": 27,
+        "p50_ms": 46.103,
+        "p90_ms": 61.153,
+        "rtf": 0.0121
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 260.699,
+        "p90_ms": 311.59,
+        "rtf": 0.0061
+      },
+      "all_short_repeated": {
+        "clips": 27,
+        "p50_ms": 46.103,
+        "p90_ms": 61.153,
+        "rtf": 0.0121
+      },
+      "cold_load_s": 0.4982,
+      "first_call_ms": 60.399,
+      "cold_runs": 3,
+      "peak_rss_mib": 1217.8,
+      "peak_footprint_mib": 8330.6
+    },
+    {
+      "id": "mlxaudio-qwen3-1.7b-8bit",
+      "machine": "m5pro",
+      "model": "mlx-community/Qwen3-ASR-1.7B-8bit@a8379a2e2f9e313c9292cdf1af4055ab56d50d55",
+      "runtime": "mlx-audio==0.6.8 mlx==0.32.4 numpy==2.5.5",
+      "engine": "mlx-audio",
+      "precision": "8bit",
+      "decoder": "greedy",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.018627112797516384,
+          "errors": 54,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.0226890756302521,
+          "errors": 54,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.04611650485436893,
+          "errors": 38,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.024296675191815855,
+          "errors": 19,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.06972477064220184,
+          "errors": 38,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.0,
+          "errors": 0,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.014234875444839857,
+          "errors": 16,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.04008438818565401,
+          "errors": 19,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.0,
+          "errors": 0,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        -0.007424907188660141,
+        0.0026376524892845372
+      ],
+      "empty_speech": [],
+      "nonempty_negatives": 2,
+      "short": {
+        "clips": 27,
+        "p50_ms": 213.712,
+        "p90_ms": 338.62,
+        "rtf": 0.0548
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 1547.879,
+        "p90_ms": 2149.612,
+        "rtf": 0.0363
+      },
+      "all_short_repeated": {
+        "clips": 27,
+        "p50_ms": 213.712,
+        "p90_ms": 338.62,
+        "rtf": 0.0548
+      },
+      "cold_load_s": 2.2232,
+      "first_call_ms": 795.82,
+      "cold_runs": 3,
+      "peak_rss_mib": 2536.8,
+      "peak_footprint_mib": 2965.6
+    },
+    {
+      "id": "mlxaudio-ultra-bf16",
+      "machine": "m5pro",
+      "model": "moondream/parakeet-ultra@73175eb7aeb0d82f1e2a6b53b3aabc10a90bcd0b",
+      "runtime": "mlx-audio==0.6.8 mlx==0.32.4 numpy==2.5.5",
+      "engine": "mlx-audio",
+      "precision": "bf16",
+      "decoder": "greedy",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.018972059330803724,
+          "errors": 55,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.02142857142857143,
+          "errors": 51,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.04975728155339806,
+          "errors": 41,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.02557544757033248,
+          "errors": 20,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.07522935779816514,
+          "errors": 41,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.0,
+          "errors": 0,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.014234875444839857,
+          "errors": 16,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.03164556962025317,
+          "errors": 15,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.007707129094412331,
+          "errors": 4,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        -0.006219765031098825,
+        0.002017484868863481
+      ],
+      "empty_speech": [],
+      "nonempty_negatives": 0,
+      "short": {
+        "clips": 27,
+        "p50_ms": 57.785,
+        "p90_ms": 75.881,
+        "rtf": 0.0147
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 437.235,
+        "p90_ms": 645.246,
+        "rtf": 0.0099
+      },
+      "all_short_repeated": {
+        "clips": 201,
+        "p50_ms": 60.397,
+        "p90_ms": 83.771,
+        "rtf": 0.0126
+      },
+      "cold_load_s": 0.5756,
+      "first_call_ms": 99.874,
+      "cold_runs": 3,
+      "peak_rss_mib": 1408.2,
+      "peak_footprint_mib": 6185.6
+    },
+    {
+      "id": "mlxaudio-v3-bf16",
+      "machine": "m5pro",
+      "model": "mlx-community/parakeet-tdt-0.6b-v3@ed2b7e8c15f9aaa0b5772e2efb986255eaef7e15",
+      "runtime": "mlx-audio==0.6.8 mlx==0.32.4 numpy==2.5.5",
+      "engine": "mlx-audio",
+      "precision": "bf16",
+      "decoder": "greedy",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.024836150396688513,
+          "errors": 72,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.02815126050420168,
+          "errors": 67,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.04611650485436893,
+          "errors": 38,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.034526854219948847,
+          "errors": 27,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.06972477064220184,
+          "errors": 38,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.0,
+          "errors": 0,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.017793594306049824,
+          "errors": 20,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.04219409282700422,
+          "errors": 20,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.009633911368015413,
+          "errors": 5,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        -0.0007044734061289193,
+        0.008919382504288163
+      ],
+      "empty_speech": [],
+      "nonempty_negatives": 0,
+      "short": {
+        "clips": 27,
+        "p50_ms": 31.876,
+        "p90_ms": 46.125,
+        "rtf": 0.0082
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 265.116,
+        "p90_ms": 408.606,
+        "rtf": 0.0061
+      },
+      "all_short_repeated": {
+        "clips": 201,
+        "p50_ms": 33.764,
+        "p90_ms": 46.94,
+        "rtf": 0.0071
+      },
+      "cold_load_s": 0.7399,
+      "first_call_ms": 58.197,
+      "cold_runs": 3,
+      "peak_rss_mib": 2501.3,
+      "peak_footprint_mib": 7058.6
+    },
+    {
+      "id": "mlxwhisper-turbo-fp16",
+      "machine": "m5pro",
+      "model": "mlx-community/whisper-large-v3-turbo@a4aaeec0636e6fef84abdcbe3544cb2bf7e9f6fb",
+      "runtime": "mlx-whisper==0.4.3 mlx==0.32.4 numpy==2.5.5",
+      "engine": "mlx-whisper",
+      "precision": "fp16",
+      "decoder": "greedy-t0",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.024491203863401173,
+          "errors": 71,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.02815126050420168,
+          "errors": 67,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.025485436893203883,
+          "errors": 21,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.0319693094629156,
+          "errors": 25,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.03853211009174312,
+          "errors": 21,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.0,
+          "errors": 0,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.02224199288256228,
+          "errors": 25,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.035864978902953586,
+          "errors": 17,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.007707129094412331,
+          "errors": 4,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        -0.0013971358714634993,
+        0.008423180592991915
+      ],
+      "empty_speech": [],
+      "nonempty_negatives": 2,
+      "short": {
+        "clips": 27,
+        "p50_ms": 186.546,
+        "p90_ms": 214.005,
+        "rtf": 0.0482
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 767.184,
+        "p90_ms": 898.193,
+        "rtf": 0.0165
+      },
+      "all_short_repeated": {
+        "clips": 27,
+        "p50_ms": 186.546,
+        "p90_ms": 214.005,
+        "rtf": 0.0482
+      },
+      "cold_load_s": 1.9327,
+      "first_call_ms": 357.01,
+      "cold_runs": 3,
+      "peak_rss_mib": 1830.3,
+      "peak_footprint_mib": 3861.5
+    },
+    {
+      "id": "tcpp-granite-ctc-q8-silero-100ms",
+      "machine": "m5pro",
+      "model": "handy-computer/granite-speech-5.0-470m-turboctc-gguf@0cf5be9f4bcd479989e6a24d142094d34d552daa:granite-speech-5.0-470m-turboctc-Q8_0.gguf",
+      "runtime": "transcribe-cpp==0.4.2 transcribe-cpp-native==0.4.2 numpy==2.5.5 sherpa-onnx==1.13.8 sherpa-onnx-core==1.13.8",
+      "engine": "transcribe.cpp",
+      "precision": "q8_0",
+      "decoder": "greedy+silero-100ms-presence",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.019661952397378408,
+          "errors": 57,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.02142857142857143,
+          "errors": 51,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.03033980582524272,
+          "errors": 25,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.0319693094629156,
+          "errors": 25,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.04220183486238532,
+          "errors": 23,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.007168458781362007,
+          "errors": 2,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.012455516014234875,
+          "errors": 14,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.02531645569620253,
+          "errors": 12,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.011560693641618497,
+          "errors": 6,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        -0.005515339538090313,
+        0.0024204702627939143
+      ],
+      "empty_speech": [],
+      "nonempty_negatives": 0,
+      "short": {
+        "clips": 27,
+        "p50_ms": 36.506,
+        "p90_ms": 51.764,
+        "rtf": 0.0094
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 239.249,
+        "p90_ms": 343.797,
+        "rtf": 0.0055
+      },
+      "all_short_repeated": {
+        "clips": 201,
+        "p50_ms": 39.531,
+        "p90_ms": 55.642,
+        "rtf": 0.0081
+      },
+      "cold_load_s": 0.2038,
+      "first_call_ms": 46.076,
+      "cold_runs": 3,
+      "peak_rss_mib": 385.0,
+      "peak_footprint_mib": 368.9
+    },
+    {
+      "id": "tcpp-granite-ctc-q8-silero",
+      "machine": "m5pro",
+      "model": "handy-computer/granite-speech-5.0-470m-turboctc-gguf@0cf5be9f4bcd479989e6a24d142094d34d552daa:granite-speech-5.0-470m-turboctc-Q8_0.gguf",
+      "runtime": "transcribe-cpp==0.4.2 transcribe-cpp-native==0.4.2 numpy==2.5.5 sherpa-onnx==1.13.8 sherpa-onnx-core==1.13.8",
+      "engine": "transcribe.cpp",
+      "precision": "q8_0",
+      "decoder": "greedy+silero-default-presence",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.019661952397378408,
+          "errors": 57,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.02142857142857143,
+          "errors": 51,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.03033980582524272,
+          "errors": 25,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.0319693094629156,
+          "errors": 25,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.04220183486238532,
+          "errors": 23,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.007168458781362007,
+          "errors": 2,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.012455516014234875,
+          "errors": 14,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.02531645569620253,
+          "errors": 12,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.011560693641618497,
+          "errors": 6,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        -0.005515339538090313,
+        0.0024204702627939143
+      ],
+      "empty_speech": [],
+      "nonempty_negatives": 0,
+      "short": {
+        "clips": 27,
+        "p50_ms": 30.863,
+        "p90_ms": 42.839,
+        "rtf": 0.0082
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 218.968,
+        "p90_ms": 287.836,
+        "rtf": 0.0048
+      },
+      "all_short_repeated": {
+        "clips": 201,
+        "p50_ms": 34.459,
+        "p90_ms": 47.998,
+        "rtf": 0.0071
+      },
+      "cold_load_s": 0.1113,
+      "first_call_ms": 39.765,
+      "cold_runs": 3,
+      "peak_rss_mib": 374.9,
+      "peak_footprint_mib": 350.8
+    },
+    {
+      "id": "tcpp-granite-ctc-q8",
+      "machine": "m5pro",
+      "model": "handy-computer/granite-speech-5.0-470m-turboctc-gguf@0cf5be9f4bcd479989e6a24d142094d34d552daa:granite-speech-5.0-470m-turboctc-Q8_0.gguf",
+      "runtime": "transcribe-cpp==0.4.2 transcribe-cpp-native==0.4.2 numpy==2.5.5",
+      "engine": "transcribe.cpp",
+      "precision": "q8_0",
+      "decoder": "greedy",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.019661952397378408,
+          "errors": 57,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.02142857142857143,
+          "errors": 51,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.03033980582524272,
+          "errors": 25,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.0319693094629156,
+          "errors": 25,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.04220183486238532,
+          "errors": 23,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.007168458781362007,
+          "errors": 2,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.012455516014234875,
+          "errors": 14,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.02531645569620253,
+          "errors": 12,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.011560693641618497,
+          "errors": 6,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        -0.005515339538090313,
+        0.0024204702627939143
+      ],
+      "empty_speech": [],
+      "nonempty_negatives": 2,
+      "short": {
+        "clips": 27,
+        "p50_ms": 22.527,
+        "p90_ms": 27.333,
+        "rtf": 0.006
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 103.287,
+        "p90_ms": 132.51,
+        "rtf": 0.0023
+      },
+      "all_short_repeated": {
+        "clips": 201,
+        "p50_ms": 24.077,
+        "p90_ms": 28.673,
+        "rtf": 0.0049
+      },
+      "cold_load_s": 0.0854,
+      "first_call_ms": 32.246,
+      "cold_runs": 3,
+      "peak_rss_mib": 408.0,
+      "peak_footprint_mib": 347.9
+    },
+    {
+      "id": "tcpp-moonshine-medium-q8",
+      "machine": "m5pro",
+      "model": "handy-computer/moonshine-streaming-medium-gguf@56302cde2ae162d1357a833d91775bcd06e91e1b:moonshine-streaming-medium-Q8_0.gguf",
+      "runtime": "transcribe-cpp==0.4.2 transcribe-cpp-native==0.4.2 numpy==2.5.5",
+      "engine": "transcribe.cpp",
+      "precision": "q8_0",
+      "decoder": "greedy",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.04725767506036564,
+          "errors": 137,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.05504201680672269,
+          "errors": 131,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.16262135922330098,
+          "errors": 134,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.11636828644501279,
+          "errors": 91,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.22018348623853212,
+          "errors": 120,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.05017921146953405,
+          "errors": 14,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.015124555160142349,
+          "errors": 17,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.04852320675105485,
+          "errors": 23,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.011560693641618497,
+          "errors": 6,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        0.0073580939032936235,
+        0.05223625810856948
+      ],
+      "empty_speech": [
+        "fleurs/12782801286775256949",
+        "fleurs/8268356342449509719"
+      ],
+      "nonempty_negatives": 1,
+      "short": {
+        "clips": 27,
+        "p50_ms": 109.518,
+        "p90_ms": 159.892,
+        "rtf": 0.0262
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 1364.204,
+        "p90_ms": 2142.803,
+        "rtf": 0.0311
+      },
+      "all_short_repeated": {
+        "clips": 201,
+        "p50_ms": 118.578,
+        "p90_ms": 204.711,
+        "rtf": 0.0241
+      },
+      "cold_load_s": 0.1092,
+      "first_call_ms": 81.106,
+      "cold_runs": 3,
+      "peak_rss_mib": 905.0,
+      "peak_footprint_mib": 784.3
+    },
+    {
+      "id": "tcpp-ultra-q8",
+      "machine": "m5pro",
+      "model": "handy-computer/parakeet-ultra-gguf@a1539be1b849ea7463b88343e5277b373d0c4ea9:parakeet-ultra-Q8_0.gguf",
+      "runtime": "transcribe-cpp==0.4.2 transcribe-cpp-native==0.4.2 numpy==2.5.5",
+      "engine": "transcribe.cpp",
+      "precision": "q8_0",
+      "decoder": "greedy",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.018627112797516384,
+          "errors": 54,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.02100840336134454,
+          "errors": 50,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.04975728155339806,
+          "errors": 41,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.02557544757033248,
+          "errors": 20,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.07522935779816514,
+          "errors": 41,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.0,
+          "errors": 0,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.014234875444839857,
+          "errors": 16,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.029535864978902954,
+          "errors": 14,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.007707129094412331,
+          "errors": 4,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        -0.006497948016415869,
+        0.0016683350016683356
+      ],
+      "empty_speech": [],
+      "nonempty_negatives": 0,
+      "short": {
+        "clips": 27,
+        "p50_ms": 40.102,
+        "p90_ms": 54.544,
+        "rtf": 0.0103
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 311.626,
+        "p90_ms": 439.844,
+        "rtf": 0.0069
+      },
+      "all_short_repeated": {
+        "clips": 201,
+        "p50_ms": 42.206,
+        "p90_ms": 55.922,
+        "rtf": 0.0087
+      },
+      "cold_load_s": 0.1228,
+      "first_call_ms": 50.288,
+      "cold_runs": 3,
+      "peak_rss_mib": 337.2,
+      "peak_footprint_mib": 369.8
+    },
+    {
+      "id": "tcpp-unified-q8",
+      "machine": "m5pro",
+      "model": "handy-computer/parakeet-unified-en-0.6b-gguf@843b1b175ace04f5a89d379c79e2518c0d065b25:parakeet-unified-en-0.6b-Q8_0.gguf",
+      "runtime": "transcribe-cpp==0.4.2 transcribe-cpp-native==0.4.2 numpy==2.5.5",
+      "engine": "transcribe.cpp",
+      "precision": "q8_0",
+      "decoder": "greedy",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.018627112797516384,
+          "errors": 54,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.020588235294117647,
+          "errors": 49,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.03762135922330097,
+          "errors": 31,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.024296675191815855,
+          "errors": 19,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.05688073394495413,
+          "errors": 31,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.0,
+          "errors": 0,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.012455516014234875,
+          "errors": 14,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.03375527426160337,
+          "errors": 16,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.009633911368015413,
+          "errors": 5,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        -0.005825908156271417,
+        0.0007039774727208743
+      ],
+      "empty_speech": [],
+      "nonempty_negatives": 0,
+      "short": {
+        "clips": 27,
+        "p50_ms": 39.936,
+        "p90_ms": 52.963,
+        "rtf": 0.0103
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 221.462,
+        "p90_ms": 312.327,
+        "rtf": 0.0051
+      },
+      "all_short_repeated": {
+        "clips": 201,
+        "p50_ms": 42.105,
+        "p90_ms": 55.121,
+        "rtf": 0.0086
+      },
+      "cold_load_s": 0.1034,
+      "first_call_ms": 48.126,
+      "cold_runs": 3,
+      "peak_rss_mib": 369.4,
+      "peak_footprint_mib": 331.6
+    },
+    {
+      "id": "tcpp-v2-q8",
+      "machine": "m5pro",
+      "model": "handy-computer/parakeet-tdt-0.6b-v2-gguf@58239cf6d0ecb0af921e7936c1e5e0a8dba91dbb:parakeet-tdt-0.6b-v2-Q8_0.gguf",
+      "runtime": "transcribe-cpp==0.4.2 transcribe-cpp-native==0.4.2 numpy==2.5.5",
+      "engine": "transcribe.cpp",
+      "precision": "q8_0",
+      "decoder": "greedy",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.02173163159710245,
+          "errors": 63,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.024789915966386553,
+          "errors": 59,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.03762135922330097,
+          "errors": 31,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.030690537084398978,
+          "errors": 24,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.05688073394495413,
+          "errors": 31,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.0,
+          "errors": 0,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.01601423487544484,
+          "errors": 18,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.035864978902953586,
+          "errors": 17,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.007707129094412331,
+          "errors": 4,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        -0.0013513513513513514,
+        0.0030927835051546386
+      ],
+      "empty_speech": [],
+      "nonempty_negatives": 0,
+      "short": {
+        "clips": 27,
+        "p50_ms": 35.936,
+        "p90_ms": 46.226,
+        "rtf": 0.0093
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 203.376,
+        "p90_ms": 291.542,
+        "rtf": 0.0046
+      },
+      "all_short_repeated": {
+        "clips": 201,
+        "p50_ms": 37.881,
+        "p90_ms": 49.622,
+        "rtf": 0.0077
+      },
+      "cold_load_s": 0.1061,
+      "first_call_ms": 44.637,
+      "cold_runs": 3,
+      "peak_rss_mib": 367.5,
+      "peak_footprint_mib": 330.0
+    },
+    {
+      "id": "whispercpp-turbo-q5",
+      "machine": "m5pro",
+      "model": "ggerganov/whisper.cpp@5359861c739e955e79d9a303bcbc70fb988958b1:ggml-large-v3-turbo-q5_0.bin",
+      "runtime": "whisper.cpp==1.9.6 git@96ec4d9823e9d0211944172da35f9f29134af990 Metal",
+      "engine": "whisper.cpp",
+      "precision": "q5_0",
+      "decoder": "greedy-t0",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.025870989996550534,
+          "errors": 75,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.029411764705882353,
+          "errors": 70,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.11650485436893204,
+          "errors": 96,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.03324808184143223,
+          "errors": 26,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.09724770642201835,
+          "errors": 53,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.15412186379928317,
+          "errors": 43,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.02224199288256228,
+          "errors": 25,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.04008438818565401,
+          "errors": 19,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.009633911368015413,
+          "errors": 5,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        -0.00035448422545196825,
+        0.010678608336203925
+      ],
+      "empty_speech": [],
+      "nonempty_negatives": 2,
+      "short": {
+        "clips": 27,
+        "p50_ms": 270.81,
+        "p90_ms": 292.271,
+        "rtf": 0.0699
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 740.625,
+        "p90_ms": 828.337,
+        "rtf": 0.0152
+      },
+      "all_short_repeated": {
+        "clips": 27,
+        "p50_ms": 270.81,
+        "p90_ms": 292.271,
+        "rtf": 0.0699
+      },
+      "cold_load_s": 0.2771,
+      "first_call_ms": 238.094,
+      "cold_runs": 3,
+      "peak_rss_mib": 849.3,
+      "peak_footprint_mib": 908.2
+    },
+    {
+      "id": "canary",
+      "machine": "contabo",
+      "model": "istupakov/canary-180m-flash-onnx@92c2231a4e2b2524277fea759be967d2e6edfc49",
+      "runtime": "onnx-asr==0.12.0 onnxruntime==1.31.1 numpy==2.5.4",
+      "engine": "onnx-asr",
+      "precision": "int8",
+      "decoder": "greedy-en",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.10589858571921353,
+          "errors": 307,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.10378151260504202,
+          "errors": 247,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.10922330097087378,
+          "errors": 90,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.09974424552429667,
+          "errors": 78,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.163302752293578,
+          "errors": 89,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.0035842293906810036,
+          "errors": 1,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.10676156583629894,
+          "errors": 120,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.10337552742616034,
+          "errors": 49,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.11560693641618497,
+          "errors": 60,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        0.05248522766770942,
+        0.11989372301560942
+      ],
+      "empty_speech": [
+        "edge/mid-pause-2.0s",
+        "edge/pink-snr15",
+        "fleurs/11987168412167267165",
+        "fleurs/3986128848664857815",
+        "synthetic/message-04-karen",
+        "synthetic/message-07-tessa",
+        "synthetic/numbers-05-reed",
+        "synthetic/tech-03-rishi"
+      ],
+      "nonempty_negatives": 0,
+      "short": {
+        "clips": 0,
+        "p50_ms": null,
+        "p90_ms": null,
+        "rtf": null
+      },
+      "long": {
+        "clips": 0,
+        "p50_ms": null,
+        "p90_ms": null,
+        "rtf": null
+      },
+      "all_short_repeated": {
+        "clips": 0,
+        "p50_ms": null,
+        "p90_ms": null,
+        "rtf": null
+      },
+      "cold_load_s": 3.2916,
+      "first_call_ms": 689.5682,
+      "cold_runs": 3,
+      "peak_rss_mib": 1244.359375,
+      "peak_footprint_mib": null
+    },
+    {
+      "id": "distil",
+      "machine": "contabo",
+      "model": "distil-whisper/distil-large-v3.5-ct2@9793ccc07920e0f830e1dba0343efcdf0ef8c903",
+      "runtime": "faster-whisper==1.2.1 ctranslate2==4.9.1 numpy==2.5.4",
+      "engine": "faster-whisper",
+      "precision": "int8",
+      "decoder": "greedy-en",
+      "clips": 71,
+      "words": {
+        "short-all": {
+          "wer": 0.023109243697478993,
+          "errors": 22,
+          "words": 952
+        },
+        "short-human": {
+          "wer": 0.026957637997432605,
+          "errors": 21,
+          "words": 779
+        },
+        "long-all": {
+          "wer": 0.09799554565701558,
+          "errors": 44,
+          "words": 449
+        },
+        "fleurs": {
+          "wer": 0.031496062992125984,
+          "errors": 8,
+          "words": 254
+        },
+        "long-human": {
+          "wer": 0.09799554565701558,
+          "errors": 44,
+          "words": 449
+        },
+        "long-synthetic": {
+          "wer": null,
+          "errors": 0,
+          "words": 0
+        },
+        "ls-clean": {
+          "wer": 0.024464831804281346,
+          "errors": 8,
+          "words": 327
+        },
+        "ls-other": {
+          "wer": 0.025252525252525252,
+          "errors": 5,
+          "words": 198
+        },
+        "synthetic": {
+          "wer": 0.005780346820809248,
+          "errors": 1,
+          "words": 173
+        }
+      },
+      "short_delta_ci": [
+        -0.0034482758620689655,
+        0.01846153846153846
+      ],
+      "empty_speech": [],
+      "nonempty_negatives": 0,
+      "short": {
+        "clips": 0,
+        "p50_ms": null,
+        "p90_ms": null,
+        "rtf": null
+      },
+      "long": {
+        "clips": 0,
+        "p50_ms": null,
+        "p90_ms": null,
+        "rtf": null
+      },
+      "all_short_repeated": {
+        "clips": 0,
+        "p50_ms": null,
+        "p90_ms": null,
+        "rtf": null
+      },
+      "cold_load_s": 7.8293,
+      "first_call_ms": 25989.5056,
+      "cold_runs": 3,
+      "peak_rss_mib": 1543.40234375,
+      "peak_footprint_mib": null
+    },
+    {
+      "id": "fluid",
+      "machine": "contabo",
+      "model": "FluidVoice-Labs/fluid-speech-pro-onnx@fa588e9f87f1b9ad0ca2e2d8f7eaf84dc3803581",
+      "runtime": "onnx-asr==0.12.0 onnxruntime==1.31.1 numpy==2.5.4",
+      "engine": "chirp-onnx",
+      "precision": "int8",
+      "decoder": "greedy",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.020351845463953088,
+          "errors": 59,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.023109243697478993,
+          "errors": 55,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.04733009708737864,
+          "errors": 39,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.028132992327365727,
+          "errors": 22,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.07155963302752294,
+          "errors": 39,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.0,
+          "errors": 0,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.015124555160142349,
+          "errors": 17,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.03375527426160337,
+          "errors": 16,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.007707129094412331,
+          "errors": 4,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        -0.005241090146750525,
+        0.00380359612724758
+      ],
+      "empty_speech": [],
+      "nonempty_negatives": 0,
+      "short": {
+        "clips": 32,
+        "p50_ms": 3351.7163,
+        "p90_ms": 4766.438544000266,
+        "rtf": 0.6652
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 18994.1889,
+        "p90_ms": 27155.398302998947,
+        "rtf": 0.4478
+      },
+      "all_short_repeated": {
+        "clips": 32,
+        "p50_ms": 3351.7163,
+        "p90_ms": 4766.438544000266,
+        "rtf": 0.6652
+      },
+      "cold_load_s": 4.5903,
+      "first_call_ms": 3013.8826,
+      "cold_runs": 3,
+      "peak_rss_mib": 1586.21875,
+      "peak_footprint_mib": null
+    },
+    {
+      "id": "moon-medium",
+      "machine": "contabo",
+      "model": "moonshine-ai/moonshine-streaming-medium-cdn@sha256:8a95af5f6d7b73ccae94837545d060f16008be2b4d7f3647b98863bf6ac83823",
+      "runtime": "moonshine-voice==0.1.6 numpy==2.5.4",
+      "engine": "moonshine-voice",
+      "precision": "vendor-ort",
+      "decoder": "vendor-en",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.06105553639185926,
+          "errors": 177,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.06974789915966387,
+          "errors": 166,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.06432038834951456,
+          "errors": 53,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.0907928388746803,
+          "errors": 71,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.06605504587155964,
+          "errors": 36,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.06093189964157706,
+          "errors": 17,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.046263345195729534,
+          "errors": 52,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.09071729957805907,
+          "errors": 43,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.02119460500963391,
+          "errors": 11,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        0.030425219941348974,
+        0.05053651782623745
+      ],
+      "empty_speech": [],
+      "nonempty_negatives": 1,
+      "short": {
+        "clips": 32,
+        "p50_ms": 4585.706,
+        "p90_ms": 7797.397997001099,
+        "rtf": 0.8822
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 37156.7548,
+        "p90_ms": 51377.703811000174,
+        "rtf": 0.8617
+      },
+      "all_short_repeated": {
+        "clips": 32,
+        "p50_ms": 4585.706,
+        "p90_ms": 7797.397997001099,
+        "rtf": 0.8822
+      },
+      "cold_load_s": 2.5989,
+      "first_call_ms": 3172.4309,
+      "cold_runs": 3,
+      "peak_rss_mib": 886.0625,
+      "peak_footprint_mib": null
+    },
+    {
+      "id": "tc-granite-silero",
+      "machine": "contabo",
+      "model": "handy-computer/granite-speech-5.0-470m-turboctc-gguf@0cf5be9f4bcd479989e6a24d142094d34d552daa:granite-speech-5.0-470m-turboctc-Q8_0.gguf",
+      "runtime": "transcribe-cpp==0.4.2 transcribe-cpp-native==0.4.2 numpy==2.5.4 sherpa-onnx==2.0.3 sherpa-onnx-core==2.0.3",
+      "engine": "transcribe.cpp",
+      "precision": "q8_0",
+      "decoder": "ctc+silero-100ms-presence",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.020006898930665748,
+          "errors": 58,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.02142857142857143,
+          "errors": 51,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.03033980582524272,
+          "errors": 25,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.0319693094629156,
+          "errors": 25,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.04220183486238532,
+          "errors": 23,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.007168458781362007,
+          "errors": 2,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.012455516014234875,
+          "errors": 14,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.02531645569620253,
+          "errors": 12,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.01348747591522158,
+          "errors": 7,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        -0.005244182235332677,
+        0.0027797081306462808
+      ],
+      "empty_speech": [],
+      "nonempty_negatives": 0,
+      "short": {
+        "clips": 32,
+        "p50_ms": 1464.8479,
+        "p90_ms": 2288.3217849994253,
+        "rtf": 0.2643
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 10903.5672,
+        "p90_ms": 15138.683528999536,
+        "rtf": 0.2529
+      },
+      "all_short_repeated": {
+        "clips": 32,
+        "p50_ms": 1464.8479,
+        "p90_ms": 2288.3217849994253,
+        "rtf": 0.2643
+      },
+      "cold_load_s": 0.3966,
+      "first_call_ms": 1004.9247,
+      "cold_runs": 3,
+      "peak_rss_mib": 833.20703125,
+      "peak_footprint_mib": null
+    },
+    {
+      "id": "tc-granite",
+      "machine": "contabo",
+      "model": "handy-computer/granite-speech-5.0-470m-turboctc-gguf@0cf5be9f4bcd479989e6a24d142094d34d552daa:granite-speech-5.0-470m-turboctc-Q8_0.gguf",
+      "runtime": "transcribe-cpp==0.4.2 transcribe-cpp-native==0.4.2 numpy==2.5.4",
+      "engine": "transcribe.cpp",
+      "precision": "q8_0",
+      "decoder": "ctc",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.020006898930665748,
+          "errors": 58,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.02142857142857143,
+          "errors": 51,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.03033980582524272,
+          "errors": 25,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.0319693094629156,
+          "errors": 25,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.04220183486238532,
+          "errors": 23,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.007168458781362007,
+          "errors": 2,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.012455516014234875,
+          "errors": 14,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.02531645569620253,
+          "errors": 12,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.01348747591522158,
+          "errors": 7,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        -0.005244182235332677,
+        0.0027797081306462808
+      ],
+      "empty_speech": [],
+      "nonempty_negatives": 2,
+      "short": {
+        "clips": 32,
+        "p50_ms": 1344.1566,
+        "p90_ms": 2181.2272400002257,
+        "rtf": 0.2586
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 10479.1256,
+        "p90_ms": 14134.352856999612,
+        "rtf": 0.242
+      },
+      "all_short_repeated": {
+        "clips": 32,
+        "p50_ms": 1344.1566,
+        "p90_ms": 2181.2272400002257,
+        "rtf": 0.2586
+      },
+      "cold_load_s": 0.3081,
+      "first_call_ms": 1114.8387,
+      "cold_runs": 3,
+      "peak_rss_mib": 794.3515625,
+      "peak_footprint_mib": null
+    },
+    {
+      "id": "v2",
+      "machine": "contabo",
+      "model": "istupakov/parakeet-tdt-0.6b-v2-onnx@0bbb45a3365852604aef28b538a8f066f4ccaa85",
+      "runtime": "onnx-asr==0.12.0 onnxruntime==1.31.1 numpy==2.5.4",
+      "engine": "chirp-onnx",
+      "precision": "int8",
+      "decoder": "greedy",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.023456364263539153,
+          "errors": 68,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.026050420168067228,
+          "errors": 62,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.04854368932038835,
+          "errors": 40,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.03580562659846547,
+          "errors": 28,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.07339449541284404,
+          "errors": 40,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.0,
+          "errors": 0,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.015124555160142349,
+          "errors": 17,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.035864978902953586,
+          "errors": 17,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.011560693641618497,
+          "errors": 6,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        -0.0006884681583476764,
+        0.005808325266214909
+      ],
+      "empty_speech": [],
+      "nonempty_negatives": 0,
+      "short": {
+        "clips": 32,
+        "p50_ms": 922.3725,
+        "p90_ms": 1510.4563369986863,
+        "rtf": 0.1788
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 8235.6979,
+        "p90_ms": 11653.405570999894,
+        "rtf": 0.188
+      },
+      "all_short_repeated": {
+        "clips": 32,
+        "p50_ms": 922.3725,
+        "p90_ms": 1510.4563369986863,
+        "rtf": 0.1788
+      },
+      "cold_load_s": 8.0127,
+      "first_call_ms": 878.0158,
+      "cold_runs": 3,
+      "peak_rss_mib": 1601.71484375,
+      "peak_footprint_mib": null
+    },
+    {
+      "id": "v3",
+      "machine": "contabo",
+      "model": "istupakov/parakeet-tdt-0.6b-v3-onnx@8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce",
+      "runtime": "onnx-asr==0.12.0 onnxruntime==1.31.1 numpy==2.5.4",
+      "engine": "chirp-onnx",
+      "precision": "int8",
+      "decoder": "greedy",
+      "clips": 214,
+      "words": {
+        "short-all": {
+          "wer": 0.03449465332873405,
+          "errors": 100,
+          "words": 2899
+        },
+        "short-human": {
+          "wer": 0.03865546218487395,
+          "errors": 92,
+          "words": 2380
+        },
+        "long-all": {
+          "wer": 0.038834951456310676,
+          "errors": 32,
+          "words": 824
+        },
+        "fleurs": {
+          "wer": 0.05115089514066496,
+          "errors": 40,
+          "words": 782
+        },
+        "long-human": {
+          "wer": 0.05871559633027523,
+          "errors": 32,
+          "words": 545
+        },
+        "long-synthetic": {
+          "wer": 0.0,
+          "errors": 0,
+          "words": 279
+        },
+        "ls-clean": {
+          "wer": 0.02491103202846975,
+          "errors": 28,
+          "words": 1124
+        },
+        "ls-other": {
+          "wer": 0.05063291139240506,
+          "errors": 24,
+          "words": 474
+        },
+        "synthetic": {
+          "wer": 0.015414258188824663,
+          "errors": 8,
+          "words": 519
+        }
+      },
+      "short_delta_ci": [
+        0.004316069057104913,
+        0.026009582477754964
+      ],
+      "empty_speech": [
+        "ls-clean/237-134493-0008"
+      ],
+      "nonempty_negatives": 0,
+      "short": {
+        "clips": 32,
+        "p50_ms": 955.8316,
+        "p90_ms": 1685.4930079989572,
+        "rtf": 0.1909
+      },
+      "long": {
+        "clips": 7,
+        "p50_ms": 8385.1969,
+        "p90_ms": 11219.684096999117,
+        "rtf": 0.1944
+      },
+      "all_short_repeated": {
+        "clips": 32,
+        "p50_ms": 955.8316,
+        "p90_ms": 1685.4930079989572,
+        "rtf": 0.1909
+      },
+      "cold_load_s": 7.1755,
+      "first_call_ms": 781.2202,
+      "cold_runs": 3,
+      "peak_rss_mib": 1585.609375,
+      "peak_footprint_mib": null
+    }
+  ],
+  "websocket": [
+    {
+      "id": "ws.chirp-v2-fp16.production",
+      "short_n": 9,
+      "long_n": 3,
+      "preview_ms": 174.19808404520154,
+      "short_ms": 138.23166606016457,
+      "long_ms": 325.20654099062085,
+      "capture_ms": 6754.354041069746,
+      "rtt_ms": 0.09506242349743843
+    },
+    {
+      "id": "ws.tcpp-granite-ctc-q8-silero-100ms.silero",
+      "short_n": 9,
+      "long_n": 3,
+      "preview_ms": 776.5816249884665,
+      "short_ms": 76.0169168934226,
+      "long_ms": 205.88466618210077,
+      "capture_ms": 6699.9423750676215,
+      "rtt_ms": 0.1782914623618126
+    },
+    {
+      "id": "ws.tcpp-granite-ctc-q8-silero.silero",
+      "short_n": 9,
+      "long_n": 3,
+      "preview_ms": 978.7773750722408,
+      "short_ms": 72.58499995805323,
+      "long_ms": 189.06345800496638,
+      "capture_ms": 6708.89970799908,
+      "rtt_ms": 0.10920793283730745
+    },
+    {
+      "id": "ws.tcpp-granite-ctc-q8.guarded",
+      "short_n": 9,
+      "long_n": 3,
+      "preview_ms": 170.4662088304758,
+      "short_ms": 38.12570800073445,
+      "long_ms": 88.95870810374618,
+      "capture_ms": 6669.573749881238,
+      "rtt_ms": 0.10845798533409834
+    },
+    {
+      "id": "ws.tcpp-granite-ctc-q8.raw",
+      "short_n": 9,
+      "long_n": 3,
+      "preview_ms": 171.09383293427527,
+      "short_ms": 37.53337496891618,
+      "long_ms": 76.57475001178682,
+      "capture_ms": 6664.046083111316,
+      "rtt_ms": 0.10475004091858864
+    },
+    {
+      "id": "tc-granite-silero.server-remote",
+      "short_n": 9,
+      "long_n": 3,
+      "preview_ms": 2173.532708082348,
+      "short_ms": 5775.853832950816,
+      "long_ms": 20828.05695780553,
+      "capture_ms": 10791.196500184014,
+      "rtt_ms": 96.33033350110054
+    },
+    {
+      "id": "v2.server-loopback",
+      "short_n": 9,
+      "long_n": 3,
+      "preview_ms": 376.2074220012437,
+      "short_ms": 1664.1461540002638,
+      "long_ms": 7216.786056998899,
+      "capture_ms": 8303.720329999123,
+      "rtt_ms": 0.5131769994477509
+    },
+    {
+      "id": "v2.server-remote",
+      "short_n": 9,
+      "long_n": 3,
+      "preview_ms": 384.6780420280993,
+      "short_ms": 1570.8453750703484,
+      "long_ms": 6226.109791081399,
+      "capture_ms": 8187.325791921467,
+      "rtt_ms": 97.49272849876434
+    }
+  ],
+  "method": {
+    "batch_latency": "Per-clip median of at least three warm calls, then median across matched clips within each machine. Mac: 27 short, seven long; Contabo: 32 short, seven long. Timings in milliseconds.",
+    "accuracy": "First warm hypothesis, pooled normalized English word edits. Distil-Whisper accuracy covers 71 clips and is excluded from comparisons. Nonempty negative count uses stripped raw text.",
+    "websocket": "Median across nine short or three long observations. Client clocks on warmed persistent WebSockets; 50 ms PCM frames. Stop-to-final starts immediately before sending stop; first preview starts at the first audio frame sent.",
+    "limits": "Contabo used two vCPUs and a 3,000 MiB cap; no GPU. Mac used the shared M5 Pro. Measurements are observational."
+  }
+}

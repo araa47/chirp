@@ -63,7 +63,11 @@ def test_server_install_requires_no_dotfiles_and_preserves_configuration(tmp_pat
     assert not (home / ".dotfiles").exists()
 
 
-def test_reinstall_keeps_the_sensevoice_runtime_the_app_added(tmp_path):
+@pytest.mark.parametrize(
+    "packages, extras",
+    [("sherpa_onnx", ["sensevoice"]), ("transcribe_cpp|sherpa_onnx", ["granite", "sensevoice"])],
+)
+def test_reinstall_keeps_installed_speech_runtimes(tmp_path, packages, extras):
     home = tmp_path / "home"
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
@@ -73,7 +77,7 @@ def test_reinstall_keeps_the_sensevoice_runtime_the_app_added(tmp_path):
     (fake_bin / "uv").write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$TRACE"\n')
     python = home / "Library/Application Support/Chirp/server/.venv/bin/python"
     python.parent.mkdir(parents=True)
-    python.write_text("#!/bin/sh\nexit 0\n")  # find_spec("sherpa_onnx") succeeds.
+    python.write_text(f'#!/bin/sh\nprintf "%s\\n" "$2" | /usr/bin/grep -Eq "{packages}"\n')
     for tool in [*fake_bin.iterdir(), python]:
         tool.chmod(0o755)
     trace = tmp_path / "trace"
@@ -91,7 +95,8 @@ def test_reinstall_keeps_the_sensevoice_runtime_the_app_added(tmp_path):
         },
     )
     assert result.returncode == 0, result.stderr
-    assert trace.read_text().splitlines()[-2:] == ["--extra", "sensevoice"]
+    expected = [arg for extra in extras for arg in ("--extra", extra)]
+    assert trace.read_text().splitlines()[5:] == expected
 
 
 def _bundled_source(root: Path, commit: str | None) -> Path:

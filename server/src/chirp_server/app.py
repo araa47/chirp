@@ -567,7 +567,13 @@ def create_app(settings=None, engine=None, token=None, corrector=None, speakers=
     settings = settings or Settings.read()
     speakers = speakers or SpeakerLabels()
     if engine is None:
-        if settings.engine == "sensevoice":
+        if settings.engine == "granite":
+            from .engine.granite import Granite
+            from .engine.granite_models import MODEL_ID
+
+            engine = Granite(settings.model_dir)
+            settings.speech_model = MODEL_ID
+        elif settings.engine == "sensevoice":
             from .engine.sensevoice import SenseVoice
 
             engine = SenseVoice(settings.model_dir, settings.sensevoice_num_threads)
