@@ -334,6 +334,33 @@ class ChirpAccessibilityServiceTest {
         assertEquals("prefix Synthetic.suffix", node.text.toString())
         advance(1200); assertFalse(overlay!!.holding); assertTrue(bubbleShown)
     }
+    @Test fun `an upward bubble slide before service startup or midway through holding selects Rewrite`() {
+        SettingsStore(app).health = Health(true, false, true, false, null, dictationOrganize = true)
+        var now = SystemClock.uptimeMillis()
+        touch(MotionEvent.ACTION_DOWN, 20f, 100f, now)
+        touch(MotionEvent.ACTION_MOVE, 20f, 20f, now + 40); advance()
+        serve()
+        assertEquals(CleanupMode.REWRITE, service.streams.last().modeAtStart)
+        touch(MotionEvent.ACTION_UP, 20f, 20f, now + 100); advance()
+        assertEquals(CleanupMode.REWRITE, service.streams.last().modeAtStop)
+        service.streams.last().final(); advance(1300)
+        focus()
+        now = SystemClock.uptimeMillis()
+        touch(MotionEvent.ACTION_DOWN, 20f, 100f, now); advance(300); serve()
+        assertEquals(CleanupMode.TRANSCRIBE, service.streams.last().modeAtStart)
+        touch(MotionEvent.ACTION_MOVE, 20f, 20f, now + 500)
+        touch(MotionEvent.ACTION_UP, 20f, 20f, now + 700); advance()
+        assertEquals(CleanupMode.REWRITE, service.streams.last().modeAtStop)
+        service.onInterrupt()
+    }
+    @Test fun `a failed floating Rewrite inserts the original and shows the failure`() {
+        SettingsStore(app).health = Health(true, false, true, false, null, dictationOrganize = true)
+        start(); panel!!.rewrite.performClick()
+        button("Stop").performClick(); advance()
+        service.streams.last().event(ServerEvent.Final("original words", "original words", false, "unavailable")); advance()
+        assertEquals("prefix original wordssuffix", node.text.toString())
+        assertTrue(shows("Rewrite unavailable — kept original"))
+    }
     @Test fun `each error shows exactly one fix`() {
         shadowOf(app).denyPermissions(Manifest.permission.RECORD_AUDIO)
         tapBubble(); assertTrue(shows("Allow the microphone for Chirp")); assertEquals(listOf("Allow"), errorActions())

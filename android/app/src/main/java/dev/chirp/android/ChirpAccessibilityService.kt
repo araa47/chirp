@@ -44,6 +44,7 @@ import androidx.core.view.isVisible
 open class ChirpAccessibilityService : AccessibilityService(), FloatingMicOverlay.Host {
     private enum class Surface { BUBBLE, HOLD, PANEL }
     private val handler = Handler(Looper.getMainLooper())
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
     private val store by lazy { SettingsStore(this) }
     private val manager by lazy { getSystemService(WindowManager::class.java) }
     private val learning by lazy { createLearning().apply { eligible = { !locked() && !privateUtterance && learningPermitted(focused) } } }
@@ -73,6 +74,12 @@ open class ChirpAccessibilityService : AccessibilityService(), FloatingMicOverla
         recovery?.cancel(); id?.let { historyIo { history.delete(it) } }; recoveryId = null; render()
     }
     private val gesture = MicGesture()
+    private var cleanupMode = CleanupMode.TRANSCRIBE
+    private fun chooseMode(mode: CleanupMode) {
+        if (!dictating || stream?.stopping == true || mode == CleanupMode.REWRITE && (!store.rewriteAllowed || store.health?.dictationOrganize != true)) return
+        cleanupMode = mode; recovery?.mode(mode); stream?.cleanupMode = mode; render()
+    }
+    override fun rewrite() = chooseMode(CleanupMode.REWRITE)
     private var overlay: FloatingMicOverlay? = null
     private var focused: AccessibilityNodeInfo? = null
     private var target: FocusedInsertion? = null
@@ -266,11 +273,13 @@ open class ChirpAccessibilityService : AccessibilityService(), FloatingMicOverla
         if (surface == Surface.PANEL && overlay?.panel != null) return
         surface = Surface.PANEL
         val view = overlay().openPanel()
+        view.rewrite.setOnClickListener { chooseMode(cleanupMode.toggled()) }
         view.mic.setOnClickListener { if (!dictating) begin() else stop() } // TalkBack's double tap.
         view.mic.setOnTouchListener { _, event ->
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> act(gesture.down(SystemClock.uptimeMillis(), dictating))
-                MotionEvent.ACTION_UP -> act(gesture.up(SystemClock.uptimeMillis()))
+                MotionEvent.ACTION_DOWN -> { view.mic.parent?.requestDisallowInterceptTouchEvent(true); act(gesture.down(event.eventTime, dictating, event.rawY)) }
+                MotionEvent.ACTION_MOVE -> if (gesture.move(event.rawY, dp(40).toFloat())) chooseMode(CleanupMode.REWRITE)
+                MotionEvent.ACTION_UP -> act(gesture.up(event.eventTime))
                 MotionEvent.ACTION_CANCEL -> act(gesture.cancel())
             }; true
         }
@@ -302,6 +311,7 @@ open class ChirpAccessibilityService : AccessibilityService(), FloatingMicOverla
 
     private fun begin() {
         if (dictating) return
+        cleanupMode = CleanupMode.TRANSCRIBE
         if (locked()) { onInterrupt(); return }
         learning.watcher.finish()
         forgetUndo(); clearKept()
@@ -361,12 +371,14 @@ open class ChirpAccessibilityService : AccessibilityService(), FloatingMicOverla
             val recovering = RecoverySession(history, info, info.packageName, !privateUtterance && learningPermitted(source), io = ::historyIo, saved = { if (generation == recoveryGeneration) { recoveryId = it; render() } })
             recovery = recovering
             val session = dictation(store.continuousListening,
+                rewriteAllowed = { store.rewriteAllowed && store.health?.dictationOrganize == true && samePairing(loadPairing(), paired) },
+                rewrite = { raw, done -> rewriteRecording(scope, network, paired, raw, store.health?.operationDeadlines ?: OperationDeadlines(), done) },
                 deadlines = store.health?.operationDeadlines ?: OperationDeadlines(),
                 transportFactory = { event, failure -> createTransport(network, paired, event, failure) },
                 captureFactory = { frame, _, done ->
                     voiceLevel.wrapCapture(done) { meter, ended -> recovering.wrap(::createCapture, frame, meter, ended) }
                 },
-                failed = recovering::failure,
+                failed = { recovering.mode(cleanupMode); recovering.failure() },
                 changed = { text, event -> changed(text, event, paired) },
                 level = {},
                 retention = { retained = it; store.health = store.health?.copy(debugRetention = it); render() },
@@ -382,13 +394,14 @@ open class ChirpAccessibilityService : AccessibilityService(), FloatingMicOverla
                     ended()
                 },
             )
+            session.cleanupMode = cleanupMode
             stream = session; pendingStart = false
             val pkg = focused?.packageName?.toString()
             learning.prepare(pkg, !privateUtterance && learningPermitted(focused)) { payload ->
                 if (stream === session) {
                     learnedPayload = payload
                     val style = store.style(pkg)
-                    recovering.configure(store.correction, style.id, prompt = store.promptEdits[style.id], learned = payload)
+                    recovering.configure(store.correction, style.id, prompt = store.promptEdits[style.id], learned = payload, mode = cleanupMode)
                     session.start(store.correction, style.id, prompt = store.promptEdits[style.id], learned = payload)
                     if (pendingStop) session.stop()
                 }
@@ -422,7 +435,8 @@ open class ChirpAccessibilityService : AccessibilityService(), FloatingMicOverla
         committing = true
         val inserted = try { !locked() && target?.insert(result.text) == true } catch (_: RuntimeException) { false } finally { committing = false }
         partial = ""; stable = ""
-        if (!inserted) { target?.forget(); target = null; keep(result.text, FloatingState.READY_TO_COPY); return }
+        status = if (result.correctionError != null) { if (cleanupMode == CleanupMode.REWRITE) StatusLine.REWRITE_KEPT else StatusLine.KEPT_ORIGINAL } else null
+        if (!inserted) { target?.forget(); target = null; keep(result.text, FloatingState.READY_TO_COPY, status); return }
         val insertion = target
         val node = focused
         if (!privateUtterance && !PrivateSession.enabled && node != null && insertion != null && learningPermitted(node)) {
@@ -461,6 +475,7 @@ open class ChirpAccessibilityService : AccessibilityService(), FloatingMicOverla
         if (surface != Surface.PANEL) expand() else render()
     }
     private fun stop() {
+        recovery?.mode(cleanupMode)
         pendingStop = true; stream?.stop(); haptic(); render()
     }
     /** The field lost focus or the app changed mid-utterance: stop listening; the final then lands in Ready to copy. */
@@ -552,15 +567,19 @@ open class ChirpAccessibilityService : AccessibilityService(), FloatingMicOverla
             Surface.PANEL -> overlay?.panel?.let { panel ->
                 val wasPolished = panel.countdown.isVisible
                 panel.render(model, actionUntil, recoverable = recoveryId != null, retrying = retrying)
+                panel.rewrite.visibility = if (dictating) android.view.View.VISIBLE else android.view.View.GONE
+                panel.rewrite.isEnabled = stream?.stopping != true && store.rewriteAllowed && store.health?.dictationOrganize == true
+                panel.rewrite.isCheckable = true; panel.rewrite.isChecked = cleanupMode == CleanupMode.REWRITE
+                panel.rewrite.stateDescription = getString(cleanupMode.label)
                 if (state == FloatingState.POLISHED && !wasPolished) panel.countdown.run(UNDO_MS)
                 overlay?.placePanel()
             }
             Surface.HOLD -> overlay?.hold(
                 when (state) {
-                    FloatingState.CONNECTING -> getString(R.string.bubble_connecting)
-                    FloatingState.LISTENING -> partial.ifEmpty { getString(R.string.panel_listening) }
-                    FloatingState.FINISHING -> getString(if (polishing) R.string.panel_polishing else R.string.panel_finishing)
-                    FloatingState.INSERTED -> getString(R.string.bubble_inserted)
+                    FloatingState.CONNECTING -> if (cleanupMode == CleanupMode.REWRITE) getString(R.string.cleanup_mode_rewrite) + " · " + getString(R.string.bubble_connecting) else getString(R.string.bubble_connecting)
+                    FloatingState.LISTENING -> if (cleanupMode == CleanupMode.REWRITE) getString(R.string.cleanup_mode_rewrite) else partial.ifEmpty { getString(R.string.panel_listening) }
+                    FloatingState.FINISHING -> (if (cleanupMode == CleanupMode.REWRITE) getString(R.string.cleanup_mode_rewrite) + " · " else "") + getString(if (polishing) R.string.panel_polishing else R.string.panel_finishing)
+                    FloatingState.INSERTED -> status?.takeIf { it == StatusLine.REWRITE_KEPT || it == StatusLine.KEPT_ORIGINAL }?.resolve(resources) ?: getString(R.string.bubble_inserted)
                     else -> ""
                 },
                 listening = state == FloatingState.CONNECTING || state == FloatingState.LISTENING, touchable = !pendingStop)
@@ -581,7 +600,7 @@ open class ChirpAccessibilityService : AccessibilityService(), FloatingMicOverla
     }
     override fun onUnbind(intent: Intent?): Boolean { onInterrupt(); return super.onUnbind(intent) }
     override fun onDestroy() {
-        onInterrupt(); unregisterReceiver(screen); handler.removeCallbacksAndMessages(null); super.onDestroy()
+        onInterrupt(); scope.coroutineContext[kotlinx.coroutines.Job]?.cancel(); unregisterReceiver(screen); handler.removeCallbacksAndMessages(null); super.onDestroy()
     }
     companion object {
         private const val START = "dev.chirp.android.START_DICTATION"

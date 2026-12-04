@@ -30,6 +30,14 @@ internal class QuickDictateModel(
     private val retry: (Context, String, (Boolean) -> Unit) -> Unit = DictationRetry::start,
 ) : ViewModel() {
     private val app = context.applicationContext as android.app.Application
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
+    var cleanupMode by mutableStateOf(CleanupMode.TRANSCRIBE)
+        private set
+    val rewriteAvailable get() = store.rewriteAllowed && store.health?.dictationOrganize == true
+    fun chooseMode(mode: CleanupMode) {
+        if (stopping || mode == CleanupMode.REWRITE && !rewriteAvailable) return
+        cleanupMode = mode; recovery?.mode(mode); stream?.cleanupMode = mode
+    }
     private var client: OkHttpClient? = null
     private var stream: Dictation? = null
     private var privateUtterance = false
@@ -83,6 +91,7 @@ internal class QuickDictateModel(
     private fun sync() { active = stream != null; stopping = stream?.stopping == true }
     fun start() {
         if (active || copied) return
+        cleanupMode = CleanupMode.TRANSCRIBE
         errorCode = null
         if (!micGranted()) { fail(StatusLine.ALLOW_MICROPHONE, RecognizerIntent.RESULT_AUDIO_ERROR); return }
         val paired = pairing() ?: run { fail(StatusLine.NOT_PAIRED, RecognizerIntent.RESULT_SERVER_ERROR); return }
@@ -95,6 +104,8 @@ internal class QuickDictateModel(
         partial = ""; stable = ""
         val http = client ?: ChirpNetwork.client(app).also { client = it }
         val session = dictation(store.continuousListening,
+            rewriteAllowed = { store.rewriteAllowed && store.health?.dictationOrganize == true && samePairing(pairing(), paired) },
+            rewrite = { raw, done -> rewriteRecording(scope, http, paired, raw, store.health?.operationDeadlines ?: OperationDeadlines(), done) },
             deadlines = store.health?.operationDeadlines ?: OperationDeadlines(),
             transportFactory = { event, failure -> transportFactory(http, paired, event, failure) },
             captureFactory = { frame, _, done ->
@@ -102,7 +113,7 @@ internal class QuickDictateModel(
                     recovering.wrap({ f, l, d -> captureFactory(app, f, l, d) }, frame, meter, ended)
                 }
             },
-            failed = recovering::failure,
+            failed = { recovering.mode(cleanupMode); recovering.failure() },
             changed = { message, event ->
                 status = if (message == ConnectionFailure.Kind.OTHER && TailscaleControl.routes(paired.base)) when {
                     !tailscale.installed() -> StatusLine.TAILSCALE_MISSING
@@ -115,10 +126,9 @@ internal class QuickDictateModel(
             level = {}, retention = { retained = it },
             final = { result ->
                 text = if (!privateUtterance && LearnedStore(app).allowed) learnedPayload.apply(result.text) else result.text; raw = result.raw.takeIf { result.corrected && it != result.text }
-                status = StatusLine.COPIED_PASTE
+                status = if (result.correctionError != null) { if (cleanupMode == CleanupMode.REWRITE) StatusLine.REWRITE_KEPT else StatusLine.KEPT_ORIGINAL } else StatusLine.COPIED_PASTE
                 closeAt = android.os.SystemClock.elapsedRealtime() + 4_000
-                val original = raw
-                recovering.result(result.copy(text = text, raw = original ?: text))
+                recovering.result(result.copy(text = text))
                 completed?.invoke(text)
             },
             kept = { heard, reason -> text = heard; raw = null; status = KeptStatus(reason); recovering.kept(heard) },
@@ -137,7 +147,7 @@ internal class QuickDictateModel(
                 waitingForLearn = false; learnedPayload = payload
                 val style = store.style(targetPackage)
                 val correction = store.correction && store.health.cleanupAvailable()
-                recovering.configure(correction, style.id, prompt = store.promptEdits[style.id], learned = payload)
+                recovering.configure(correction, style.id, prompt = store.promptEdits[style.id], learned = payload, mode = cleanupMode)
                 session.start(correction, style.id, prompt = store.promptEdits[style.id], learned = payload)
                 if (stopBeforeLearn) session.stop()
                 sync()
@@ -145,7 +155,7 @@ internal class QuickDictateModel(
         }
     }
     private fun fail(message: DictationStatus, code: Int) { status = message; errorCode = code }
-    fun stop() { if (waitingForLearn) { stopBeforeLearn = true; stopping = true } else { stream?.stop(); sync() } }
+    fun stop() { recovery?.mode(cleanupMode); if (waitingForLearn) { stopBeforeLearn = true; stopping = true } else { stream?.stop(); sync() } }
     /** Every departure cancels, including a final still being polished. */
     fun cancel(discardRecording: Boolean = true) {
         if (discardRecording) this.discardRecording()
@@ -155,7 +165,7 @@ internal class QuickDictateModel(
     }
     fun useRaw() { raw?.let { text = it; raw = null; completed?.invoke(it) } }
     override fun onCleared() {
-        completed = null; cancel(discardRecording = false); text = ""; raw = null
+        completed = null; cancel(discardRecording = false); scope.coroutineContext[kotlinx.coroutines.Job]?.cancel(); text = ""; raw = null
         client?.let(ChirpNetwork::dispose); client = null
     }
     companion object {

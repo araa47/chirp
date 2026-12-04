@@ -25,6 +25,8 @@ internal class HistoryEntry(val id: String, val time: Long, val text: String, va
     override fun toString() = "HistoryEntry(<redacted>)"
 }
 
+internal data class HistoryRewriteRevision(val generation: Long, val privacy: Long)
+
 internal enum class HistoryRetention(val days: Int, val label: String) {
     DAY(1, "1 day"), WEEK(7, "7 days"), MONTH(30, "30 days");
     val millis get() = days * 86_400_000L
@@ -62,15 +64,16 @@ internal class DictationHistory(
     val available: Boolean get() = !deviceProtected && !app.isDeviceProtectedStorage &&
         app.getSystemService(UserManager::class.java)?.isUserUnlocked != false
 
-    fun enable() { prefs.edit { putBoolean("enabled", true) } }
+    fun enable() = synchronized(LOCK) { prefs.edit { putBoolean("enabled", true); putLong("rewrite_generation", prefs.getLong("rewrite_generation", 0) + 1) } }
     /** Fence new writers, optionally deleting retained entries and the key under the same lock. */
     fun disable(deleteHistory: Boolean = false) = synchronized(LOCK) {
         DictationRetry.cancelAll(); epoch++; recovery.clear()
-        prefs.edit { putBoolean("enabled", false) }
+        prefs.edit { putBoolean("enabled", false); putLong("rewrite_generation", prefs.getLong("rewrite_generation", 0) + 1) }
         if (deleteHistory) clear()
     }
 
     fun clear() = synchronized(LOCK) {
+        prefs.edit { putLong("rewrite_generation", prefs.getLong("rewrite_generation", 0) + 1) }
         DictationRetry.cancelAll(); epoch++; recovery.clear()
         AtomicFile(file).delete()
         prefs.edit { remove("oldest") }
@@ -95,7 +98,7 @@ internal class DictationHistory(
         if (!enabled || !available || settings.privateSession || !allowed(info)) return null
         val inserted = text.trim()
         if (inserted.isEmpty() || inserted.length > MAX_CHARS) return null
-        val original = raw?.trim()?.takeIf { it.isNotEmpty() && it != inserted && it.length <= MAX_CHARS }
+        val original = raw?.takeIf { it.isNotBlank() && it.length <= MAX_CHARS }
         val entry = HistoryEntry(id, clock(), inserted, original, appLabel?.trim()?.take(80)?.takeIf { it.isNotEmpty() }, partial, info?.packageName)
         synchronized(LOCK) {
             if (!enabled || settings.privateSession) return null // Re-check while holding the write lock.
@@ -114,29 +117,55 @@ internal class DictationHistory(
     }
 
     internal fun retryMetadata(id: String): JSONObject? = synchronized(LOCK) {
-        if (!available || settings.privateSession || id in removed || load().none { it.id == id && it.audioExpiresAt != null }) null
-        else recovery.metadata(id)
+        if (!enabled || !available || settings.privateSession || id in removed) return@synchronized null
+        val entry = load().firstOrNull { it.id == id && it.audioExpiresAt != null } ?: return@synchronized null
+        recovery.metadata(id)?.put("history_revision", JSONObject().put("text", entry.text).apply { entry.raw?.let { put("raw", it) } })
     }
 
     /** Revision check and deletion share the same lock: a late Retry cannot recreate a deleted row. */
-    internal fun finishRetry(id: String, text: String, raw: String, expectedEpoch: Long = recoveryEpoch, privacyRevision: Long = PrivateSession.revision): Boolean = synchronized(LOCK) {
-        if (!available || settings.privateSession || epoch != expectedEpoch || PrivateSession.revision != privacyRevision || id in removed || recovery.metadata(id) == null) return false
+    internal fun finishRetry(id: String, text: String, raw: String, expectedEpoch: Long = recoveryEpoch, privacyRevision: Long = PrivateSession.revision,
+                             expectedText: String? = null, expectedRaw: String? = null): Boolean = synchronized(LOCK) {
+        if (!enabled || !available || settings.privateSession || epoch != expectedEpoch || PrivateSession.revision != privacyRevision || id in removed || recovery.metadata(id) == null) return false
         val current = load(); val entry = current.firstOrNull { it.id == id && it.audioExpiresAt != null } ?: return false
-        val updated = HistoryEntry(entry.id, entry.time, text, raw.takeIf { it.isNotEmpty() && it != text }, entry.app, false, entry.packageName)
+        if (expectedText != null && (entry.text != expectedText || entry.raw != expectedRaw)) return false
+        val updated = HistoryEntry(entry.id, entry.time, text, raw.takeIf { it.isNotEmpty() }, entry.app, false, entry.packageName)
         save(current.map { if (it.id == id) updated else it })
+        retryCopyVersions[id] = textRevision
         recovery.delete(id)
         true
     }
 
     /** The main-thread clipboard handoff has its own fence after the acknowledged IO commit. */
     internal fun copyRetryResult(id: String, expectedEpoch: Long, privacyRevision: Long, copy: () -> Unit): Boolean = synchronized(LOCK) {
-        if (!available || settings.privateSession || epoch != expectedEpoch || PrivateSession.revision != privacyRevision || id in removed) return false
+        val savedVersion = retryCopyVersions.remove(id) ?: return false
+        if (!enabled || !available || settings.privateSession || epoch != expectedEpoch || PrivateSession.revision != privacyRevision || id in removed || savedVersion != textRevision) return false
         copy(); true
     }
 
     /** "Use raw" replaced the insertion: history keeps what is actually in the field. */
     fun usedRaw(id: String) = update(id) { entry ->
-        entry.raw?.let { raw -> entry.copy(text = raw, raw = null) } ?: entry
+        entry.raw?.let { raw -> entry.copy(text = raw) } ?: entry
+    }
+
+    /** Captured before the request: disabling/re-enabling history or privacy invalidates the response. */
+    fun rewriteRevision(): HistoryRewriteRevision? = synchronized(LOCK) {
+        if (!enabled || !available || settings.privateSession) null
+        else HistoryRewriteRevision(prefs.getLong("rewrite_generation", 0), PrivateSession.generation)
+    }
+
+    /** A late rewrite cannot restore a deleted entry or overwrite an intervening edit. */
+    fun rewritten(expected: HistoryEntry, result: ServerEvent.Final, revision: HistoryRewriteRevision): Boolean {
+        if (!available || result.correctionError != null || result.text.isBlank() || result.text.length > MAX_CHARS ||
+            expected.raw == null || result.raw != expected.raw) return false
+        synchronized(LOCK) {
+            if (!enabled || settings.privateSession || rewriteRevision() != revision) return false
+            val entries = load()
+            val current = entries.firstOrNull { it.id == expected.id } ?: return false
+            if (current.time != expected.time || current.text != expected.text || current.raw != expected.raw) return false
+            val raw = expected.raw
+            save(entries.map { if (it.id == expected.id) it.copy(text = result.text, raw = raw) else it })
+            return true
+        }
     }
 
     fun discardAudio(id: String) = synchronized(LOCK) {
@@ -205,7 +234,7 @@ internal class DictationHistory(
 
     private fun save(entries: List<HistoryEntry>) {
         val atomic = AtomicFile(file)
-        if (entries.isEmpty()) { atomic.delete(); prefs.edit { remove("oldest") }; return }
+        if (entries.isEmpty()) { atomic.delete(); textRevision++; prefs.edit { remove("oldest") }; return }
         val json = JSONArray()
         entries.forEach { entry ->
             json.put(JSONObject().put("id", entry.id).put("time", entry.time).put("text", entry.text).apply {
@@ -221,6 +250,7 @@ internal class DictationHistory(
         try {
             stream.write(HEADER); stream.write(cipher.iv); stream.write(sealed)
             atomic.finishWrite(stream)
+            textRevision++
         } catch (error: Exception) { atomic.failWrite(stream); throw error }
         prefs.edit { putLong("oldest", entries.minOf { it.time }) }
     }
@@ -234,6 +264,8 @@ internal class DictationHistory(
         private val HEADER = byteArrayOf('C'.code.toByte(), 'H'.code.toByte(), 1)
         internal val LOCK = Any()
         private var epoch = 0L
+        private var textRevision = 0L
+        private val retryCopyVersions = mutableMapOf<String, Long>()
         private val removed = mutableSetOf<String>()
 
         /** Password fields and incognito editors (IME_FLAG_NO_PERSONALIZED_LEARNING) are never recorded. */

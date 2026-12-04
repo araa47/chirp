@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Looper
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import org.junit.After
@@ -24,6 +25,12 @@ import java.io.File
 
 /** Records what the Scratchpad asks of the transport; no sockets, no microphone. */
 internal class Wire(val event: (ServerEvent) -> Unit, val failure: () -> Unit) : ImeTransport {
+    var mode = CleanupMode.TRANSCRIBE
+    var modeAtStart: CleanupMode? = null
+    var modeAtStop: CleanupMode? = null
+    var stopCorrection: Boolean? = null
+    override fun cleanupMode(mode: CleanupMode) { this.mode = mode }
+    override fun correctionAtStop(enabled: Boolean) { stopCorrection = enabled }
     var correction: Boolean? = null
     var profile = ""
     var prompt: String? = null
@@ -32,11 +39,11 @@ internal class Wire(val event: (ServerEvent) -> Unit, val failure: () -> Unit) :
     var cancelled = false
     override fun connect() {}
     override fun start(correction: Boolean, profile: String, instructions: String, prompt: String?): Boolean {
-        this.correction = correction; this.profile = profile; this.prompt = prompt; return true
+        modeAtStart = mode; this.correction = correction; this.profile = profile; this.prompt = prompt; return true
     }
     override fun start(correction: Boolean) = start(correction, "default", "", null)
     override fun audio(bytes: ByteArray) = true
-    override fun stop(): Boolean { stops++; return true }
+    override fun stop(): Boolean { modeAtStop = mode; stops++; return true }
     override fun close(cancel: Boolean, immediate: Boolean) { closed = true; cancelled = cancel }
     fun ready() = event(ServerEvent.Ready(false))
     fun partial(seq: Long, text: String) = event(ServerEvent.Partial(seq, text, ""))
@@ -125,7 +132,9 @@ class ScratchpadTest {
     @Test fun `dictation walks connecting listening finishing and inserts the final into the text`() {
         val rig = Rig(context); screen(rig)
         mic().performClick()
-        compose.onNodeWithText("Connecting to your computer…").assertExists()
+        try { compose.onNodeWithText("Connecting to your computer…").assertExists() } catch (error: AssertionError) {
+            throw AssertionError("active=${rig.model.active}, stopping=${rig.model.stopping}, status=${rig.model.status.english()}, time=${rig.model.listeningSince}\n" + compose.onRoot().printToString(), error)
+        }
         assertTrue(rig.capture.started)
         rig.wire.ready(); compose.waitForIdle()
         compose.onNodeWithText("Listening…").assertExists()
@@ -149,10 +158,36 @@ class ScratchpadTest {
     @Test fun `Cancel under the mic discards the utterance and the clock runs while listening`() {
         val rig = Rig(context); screen(rig)
         mic().performClick(); rig.wire.ready(); compose.waitForIdle()
-        compose.onNodeWithText("0:00", substring = true).assertExists()
+        try { compose.onNodeWithText("0:00", substring = true).assertExists() } catch (error: AssertionError) {
+            throw AssertionError("active=${rig.model.active}, stopping=${rig.model.stopping}, status=${rig.model.status.english()}, time=${rig.model.listeningSince}\n" + compose.onRoot().printToString(), error)
+        }
         compose.onNodeWithText("Cancel").performClick(); compose.waitForIdle()
         assertFalse(rig.model.active)
         compose.onNodeWithText("Cancel").assertDoesNotExist()
+    }
+
+    @Test fun `touch tap and accessibility activation each start once and a held upward slide selects Rewrite`() {
+        val rig = Rig(context, health = mac.copy(dictationOrganize = true)); screen(rig)
+        mic().performTouchInput { down(center); advanceEventTime(40); up() }
+        compose.waitForIdle()
+        assertTrue(rig.model.active); assertFalse(rig.model.stopping); assertEquals(0, rig.wire.stops)
+        rig.wire.ready()
+        mic(active = true).performSemanticsAction(SemanticsActions.OnClick) { it() }
+        rig.idle(); assertEquals(1, rig.wire.stops)
+        rig.wire.final("First."); compose.waitForIdle()
+        mic().performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.waitForIdle()
+        assertTrue(rig.model.active); assertFalse(rig.model.stopping)
+        rig.model.cancel(); compose.waitForIdle()
+        mic().performTouchInput {
+            down(center); advanceEventTime(400)
+            moveTo(androidx.compose.ui.geometry.Offset(center.x, -height.toFloat()))
+            advanceEventTime(40); up()
+        }
+        compose.waitForIdle(); rig.wire.ready(); rig.idle()
+        assertEquals(CleanupMode.REWRITE, rig.wire.modeAtStop)
+        assertEquals(1, rig.wire.stops)
+        rig.model.cancel()
     }
 
     @Test fun `text stays editable while idle and is read only while dictating`() {
@@ -177,9 +212,9 @@ class ScratchpadTest {
         assertEquals("keep that here", replaced.text)
     }
 
-    @Test fun `spoken commands follow the same opt in as the keyboard`() {
-        assertEquals("\n", ScratchpadText.insert(TextFieldValue(""), "new line", true).text)
-        assertEquals("note\n\n", ScratchpadText.insert(TextFieldValue(""), "note new paragraph", true).text)
+    @Test fun `legacy spoken commands keep the words just like the keyboard`() {
+        assertEquals("new line", ScratchpadText.insert(TextFieldValue(""), "new line", true).text)
+        assertEquals("note new paragraph", ScratchpadText.insert(TextFieldValue(""), "note new paragraph", true).text)
         assertEquals("note new paragraph", ScratchpadText.insert(TextFieldValue(""), "note new paragraph", false).text)
     }
 

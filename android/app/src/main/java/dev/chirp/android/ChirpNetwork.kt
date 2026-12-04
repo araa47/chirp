@@ -82,6 +82,27 @@ object ChirpNetwork {
             return try { SavedVoices.decode(text) } catch (_: Exception) { throw VoiceLibraryError("failed") }
         }
     }
+    /** Explicit rewrite of saved speech; text stays in memory and goes only to the paired computer. */
+    fun organize(client: OkHttpClient, pairing: Pairing, raw: String, deadlines: OperationDeadlines = OperationDeadlines()): ServerEvent.Final {
+        require(raw.isNotBlank())
+        if (raw.codePointCount(0, raw.length) > 32_000) throw DictationRewriteError("dictation_too_long")
+        val request = Request.Builder().url(pairing.endpoint("v1/dictation/organize"))
+            .header("Authorization", "Bearer ${pairing.token}")
+            .post(org.json.JSONObject().put("raw", raw).toString().toRequestBody("application/json".toMediaType())).build()
+        val budget = deadlines.timeoutMs("dictation_organize", 50_000)
+        client.newBuilder().readTimeout(budget, TimeUnit.MILLISECONDS).callTimeout(budget, TimeUnit.MILLISECONDS)
+            .build().newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw DictationRewriteError(if (response.code == 413) "dictation_too_long" else "unavailable")
+                val source = response.body.source()
+                source.request(1_000_001)
+                if (source.buffer.size > 1_000_000) throw IOException("Rewrite answer too large")
+                val json = org.json.JSONObject(source.readUtf8())
+                val text = json.getString("text")
+                if (text.isBlank() || text.length > 100_000 || json.getString("raw") != raw) throw IOException("Rewrite answer invalid")
+                return ServerEvent.Final(text, raw, json.getBoolean("corrected"),
+                    json.optString("correction_error").takeIf { it.isNotBlank() && it != "null" })
+            }
+    }
     fun health(call: okhttp3.Call): Health {
         call.execute().use { response ->
             if (!response.isSuccessful) throw IOException("Health unavailable")
@@ -133,6 +154,9 @@ internal class NetworkHousekeeping(
 }
 
 internal interface ImeTransport {
+    /** Applies to start and to the final stop, so a choice made while holding wins. */
+    fun cleanupMode(mode: CleanupMode) {}
+    fun correctionAtStop(enabled: Boolean) {}
     /** Optional versioned preferences for this utterance, set before start. */
     fun learned(payload: LearnedPayload?) {}
     fun retranscription(context: String?) {}
@@ -174,6 +198,10 @@ internal class StreamTransport(
     private var closed = false
     private var connected = false
     private var startSent = false
+    private var stopCorrection: Boolean? = null
+    override fun correctionAtStop(enabled: Boolean) { stopCorrection = enabled }
+    private var mode: CleanupMode? = null
+    override fun cleanupMode(mode: CleanupMode) { this.mode = mode }
     private var correction = false
     private var profile = "default"
     private var instructions = ""
@@ -252,7 +280,7 @@ internal class StreamTransport(
         return !closed
     }
     private fun sendStart() {
-        startSent = socket?.send(Protocol.start(correction, profile, instructions, prompt, speakers, learnedPayload, retranscribe, continues)) == true
+        startSent = socket?.send(Protocol.start(correction, profile, instructions, prompt, speakers, learnedPayload, retranscribe, continues, mode)) == true
         if (!startSent) failed()
     }
     private fun failed() {
@@ -269,7 +297,7 @@ internal class StreamTransport(
         if (ws.queueSize() + bytes.size > maxQueued) return false // Bound network backpressure as well.
         return ws.send(bytes.toByteString())
     }
-    override fun stop(): Boolean = active && ready && socket?.send(Protocol.stop(retranscribeContext)) == true
+    override fun stop(): Boolean = active && ready && socket?.send(Protocol.stop(retranscribeContext, mode, stopCorrection)) == true
 
     /** Cancel retires the socket: v1 has no cancel acknowledgement or session IDs on finals. */
     override fun close(cancel: Boolean, immediate: Boolean) {
@@ -282,3 +310,6 @@ internal class StreamTransport(
         if (immediate) ws?.cancel() else ws?.close(1000, null)
     }
 }
+
+/** A bounded code only; server text and request details never reach diagnostics. */
+internal class DictationRewriteError(val code: String) : IOException("Rewrite unavailable")

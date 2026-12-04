@@ -18,7 +18,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.time.Duration
 
-/** The keyboard side of a dictation past the 120 s cap: each segment's final lands at the caret, the next composes after it. */
+/** Rolling sockets keep one owned keyboard composition until the whole recording finishes or is cancelled. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [31, 37])
 class LongDictationTest {
@@ -35,7 +35,10 @@ class LongDictationTest {
         capture.frame(ByteArray(1280) { i -> if (!loud) 0 else if (i % 2 == 0) 0x40 else 0x1f })
     }
     private fun rollOver() { speak(DictationSegmenter.MIN_SEGMENT, true); speak(DictationSegmenter.PAUSE_CUT, false); advance(0) }
-    private fun final(stream: ChirpImeServiceTest.FakeTransport, text: String) { stream.event(ServerEvent.Final(text, text, false)); advance(0) }
+    private fun final(stream: ChirpImeServiceTest.FakeTransport, text: String) {
+        stream.event(ServerEvent.Final(text, text, false))
+        advance(16) // Finalized prefixes reach the owned composition through the normal coalesced editor frame.
+    }
     /** Starts in "Hello.", speaks one segment's partial and rolls into a second segment with its own partial. */
     private fun twoSegments() {
         editor.reset("Hello.", 6, 6); host.info.initialSelStart = 6; host.info.initialSelEnd = 6
@@ -57,7 +60,7 @@ class LongDictationTest {
     }
     @After fun teardown() { voice.destroy(); controller.destroy() }
 
-    @Test fun `each final lands at the caret in order and the next segment composes after it`() {
+    @Test fun `segment finals update the owned recording in order and Undo restores the entire original field`() {
         twoSegments()
         assertEquals(2, streams.size); assertEquals(CaptureLimit.ROLLING_SECONDS, capture.limitSeconds)
         assertEquals("Hello. one", editor.text) // the second segment waits for the first to land
@@ -73,9 +76,10 @@ class LongDictationTest {
         voice.toggle(); advance(0); final(streams[1], "Two more.")
         assertFalse(voice.active)
         assertEquals("Hello. One. Two more.", editor.text); assertEquals(-1, composing().first)
-        // Undo takes back the last segment only; earlier ones are already the field's text.
+        // Undo restores the field from before this recording, including every finalized segment.
         strip.revert.performClick()
-        assertEquals("Hello. One.", editor.text)
+        assertEquals("Hello.", editor.text)
+        assertEquals(-1 to -1, composing())
     }
     @Test fun `a later segment that finishes first waits and both land in order`() {
         TimingLog(host).clear()
@@ -87,11 +91,14 @@ class LongDictationTest {
         // Each utterance logs its own content-free timings.
         assertEquals(listOf(TimingOutcome.FINAL, TimingOutcome.FINAL), TimingLog(host).entries().map { it.outcome })
     }
-    @Test fun `cancel discards only what has not landed`() {
+    @Test fun `cancel restores the original field even after an earlier segment finalized`() {
         twoSegments(); final(streams[0], "One.")
         strip.cancel.performClick()
-        assertFalse(voice.active); assertEquals("Hello. One.", editor.text)
+        assertFalse(voice.active); assertEquals("Hello.", editor.text)
+        assertEquals(-1 to -1, composing())
         assertTrue(streams[1].cancelled)
+        final(streams[1], "Late second segment.")
+        assertEquals("Hello.", editor.text)
     }
     @Test fun `a failing live segment keeps earlier finals and what it heard`() {
         twoSegments()
@@ -124,6 +131,39 @@ class LongDictationTest {
         assertFalse(voice.active); assertEquals("One.", editor.text)
         assertNotEquals("Didn't catch that", strip.status.text.toString())
     }
+    @Test fun `an empty final segment preserves the complete finalized recording and its original raw words`() {
+        editor.reset("Hello.", 6, 6); host.info.initialSelStart = 6; host.info.initialSelEnd = 6
+        voice.input(host.info, false); voice.toggle(); streams[0].ready()
+        streams[0].partial(1, "one um"); advance(16)
+        rollOver(); streams[1].ready()
+        streams[0].event(ServerEvent.Final("One.", "one um", true)); advance(16)
+        assertEquals("Hello. One.", editor.text)
+        assertTrue(voice.active); assertEquals(View.GONE, strip.raw.visibility)
+        voice.toggle(); advance(0); final(streams[1], "")
+        assertFalse(voice.active); assertEquals("Hello. One.", editor.text)
+        assertEquals(-1 to -1, composing())
+        assertEquals(View.VISIBLE, strip.raw.visibility)
+        strip.raw.performClick()
+        assertEquals("Hello. one um", editor.text)
+        assertNotEquals("Didn't catch that", strip.status.text.toString())
+    }
+
+    @Test fun `polishing immediately shows the full raw recording and keeps it through the next editor frame`() {
+        twoSegments()
+        streams[0].event(ServerEvent.Final("One.", "one um", true)); advance(16)
+        assertEquals("Hello. One. two", editor.text)
+        voice.toggle(); advance(0)
+        streams[1].event(ServerEvent.Correcting(2, "two uh", "default"))
+        assertEquals("Hello. one um two uh", editor.text)
+        assertEquals("Polishing…", strip.status.text.toString())
+        advance(16)
+        assertEquals("Hello. one um two uh", editor.text)
+        streams[1].event(ServerEvent.Final("Two.", "two uh", true)); advance(450)
+        assertEquals("Hello. One. Two.", editor.text)
+        strip.raw.performClick()
+        assertEquals("Hello. one um two uh", editor.text)
+    }
+
     @Test fun `keep listening still cancels at once (381)`() {
         SettingsStore(host).continuousListening = true
         twoSegments()

@@ -206,7 +206,7 @@ class DictationHistoryTest {
         val other = history.record("Other", null, null, text)!!
         history.usedRaw(cleaned.id)
         val updated = history.entries().first { it.id == cleaned.id }
-        assertEquals("cleaned text um", updated.text); assertNull(updated.raw)
+        assertEquals("cleaned text um", updated.text); assertEquals("cleaned text um", updated.raw)
         history.delete(other.id)
         assertEquals(listOf(cleaned.id), history.entries().map { it.id })
     }

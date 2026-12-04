@@ -117,7 +117,7 @@ class HistoryKeyboardTest {
         assertEquals("Synthetic.", entry.text); assertEquals("synthetic", entry.raw); assertEquals("Example Chat", entry.app)
         strip.raw.performClick()
         assertEquals("synthetic", host.editor.committed)
-        assertEquals("synthetic", store.entries().single().text); assertNull(store.entries().single().raw)
+        assertEquals("synthetic", store.entries().single().text); assertEquals("synthetic", store.entries().single().raw)
     }
 
     @Test fun `cancelled empty and incognito dictations are never recorded`() {

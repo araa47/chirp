@@ -55,7 +55,7 @@ internal data class PanelModel(
         FloatingState.LISTENING -> UiText.Res(R.string.panel_headline_listening)
         FloatingState.FINISHING -> UiText.Res(if (polishing) R.string.panel_polishing else R.string.panel_finishing)
         FloatingState.INSERTED, FloatingState.POLISHED -> UiText.Res(R.string.panel_inserted)
-        FloatingState.READY_TO_COPY -> UiText.Res(if (copyMode) R.string.panel_copy_mode else R.string.panel_not_inserted)
+        FloatingState.READY_TO_COPY -> status ?: UiText.Res(if (copyMode) R.string.panel_copy_mode else R.string.panel_not_inserted)
         FloatingState.ERROR -> status ?: UiText.Raw("")
     }
 }

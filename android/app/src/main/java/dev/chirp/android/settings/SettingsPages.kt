@@ -79,13 +79,12 @@ private fun PairSettingsPage(state: SetupState, actions: SettingsActions) {
     PairingForm(state, actions.pairing)
 }
 
-/** Clean-up and styles, stop behaviour, spoken commands, auto-enter, and the other ways to dictate. */
+/** Clean-up and styles, stop behaviour, auto-enter, and the other ways to dictate. */
 @Composable
 private fun DictationPage(state: SetupState, actions: SettingsActions) {
     val context = LocalContext.current
     val store = remember { SettingsStore(context) }
     var cleanup by remember { mutableStateOf(store.correction) }
-    var commands by remember { mutableStateOf(store.spokenCommands) }
     var pauseMedia by remember { mutableStateOf(store.pauseMediaWhileDictating) }
     if (state.health.cleanupAvailable()) {
         SettingsGroup(stringResource(R.string.settings_cleanup)) {
@@ -101,10 +100,7 @@ private fun DictationPage(state: SetupState, actions: SettingsActions) {
         SwitchRow(stringResource(R.string.settings_pause_media), pauseMedia, { pauseMedia = it; store.pauseMediaWhileDictating = it },
             summary = stringResource(R.string.settings_pause_media_summary))
     }
-    SettingsGroup(stringResource(R.string.settings_spoken_commands)) {
-        SwitchRow(stringResource(R.string.settings_spoken_commands), commands, { commands = it; store.spokenCommands = it }, summary = stringResource(R.string.settings_off_by_default),
-            infoTitle = stringResource(R.string.settings_spoken_commands), infoBody = stringResource(R.string.settings_spoken_commands_info))
-    }
+
     SettingsGroup(stringResource(R.string.settings_press_send), caption = stringResource(R.string.auto_enter_body)) { SettingsItem { AutoEnterSettings() } }
     LearningSettings()
 }

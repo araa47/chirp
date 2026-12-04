@@ -41,6 +41,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -316,15 +318,20 @@ private fun MicButton(model: ScratchpadModel, onClick: () -> Unit) {
     val onRecord = roles.onRecord
     val micLabel = stringResource(if (model.active) R.string.scratchpad_mic_stop else R.string.scratchpad_mic_start)
     Box(Modifier.fillMaxWidth().height(168.dp), contentAlignment = Alignment.Center) {
+        if (model.active) RecordingModeControls(model.cleanupMode, !model.stopping && model.rewriteAvailable, model::chooseMode, Modifier.align(Alignment.TopEnd))
         if (listening) VoiceWaveform(model.voiceLevel, Modifier.align(Alignment.TopCenter).padding(top = 4.dp).size(48.dp, 24.dp))
         // Polishing: the gold moon disc with pulsing sparkles, as iOS Dictate.
         val polishing = model.polishing
         val pulse = if (polishing) androidx.compose.animation.core.rememberInfiniteTransition(label = "polish").animateFloat(1f, .45f,
             androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "sparkle").value else 1f
-        Surface(onClick, Modifier.size(96.dp).semantics {
+        // Touch belongs to recordingPress; accessibility activates exactly one start or stop through OnClick.
+        Surface(Modifier.size(96.dp).recordingPress(model.active, !model.stopping,
+            start = onClick, stop = model::stop, rewrite = { model.chooseMode(CleanupMode.REWRITE) }, cancel = { model.cancel() }).semantics(mergeDescendants = true) {
             role = Role.Button
             contentDescription = micLabel
-        }, enabled = !model.stopping, shape = CircleShape,
+            if (model.stopping) disabled()
+            this.onClick { if (model.stopping) false else { onClick(); true } }
+        }, shape = CircleShape,
             color = if (polishing) roles.moonFill else if (model.active) roles.record else MaterialTheme.colorScheme.primary,
             contentColor = if (polishing) roles.onMoonFill else if (model.active) onRecord else MaterialTheme.colorScheme.onPrimary) {
             Box(contentAlignment = Alignment.Center) {

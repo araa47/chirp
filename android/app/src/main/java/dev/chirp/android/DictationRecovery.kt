@@ -30,9 +30,10 @@ import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
 /** The original clean-up choice, never inferred from the editor that happens to have focus on Retry. */
-internal class RecoveryContext(val correction: Boolean, val profile: String, val instructions: String = "", val prompt: String? = null, val learned: LearnedPayload? = null) {
-    fun json() = JSONObject().put("correction", correction).put("profile", profile).put("instructions", instructions)
+internal class RecoveryContext(val correction: Boolean, val profile: String, val instructions: String = "", val prompt: String? = null, val learned: LearnedPayload? = null, val mode: CleanupMode = CleanupMode.TRANSCRIBE) {
+    fun json() = JSONObject().put("correction", correction).put("cleanup_mode", mode.wire).put("profile", profile).put("instructions", instructions)
         .apply { prompt?.let { put("prompt", it) }; learned?.takeUnless { it.isEmpty }?.let { put("learned", it.wire()) } }
+    fun withMode(mode: CleanupMode) = RecoveryContext(correction, profile, instructions, prompt, learned, mode)
     override fun toString() = "RecoveryContext(<redacted>)"
     companion object {
         fun read(json: JSONObject) = RecoveryContext(json.getBoolean("correction"), json.getString("profile"),
@@ -47,7 +48,7 @@ internal class RecoveryContext(val correction: Boolean, val profile: String, val
                     } },
                     (0 until (styles?.length() ?: 0)).mapNotNull { index -> LearnedStyle.entries.firstOrNull { it.wire == styles!!.getString(index) } },
                     (0 until (examples?.length() ?: 0)).map { index -> examples!!.getJSONObject(index).let { LearnedPayload.Example(it.getString("said"), it.getString("wanted")) } })
-            })
+            }, CleanupMode.saved(json.optString("cleanup_mode")))
     }
 }
 
@@ -108,8 +109,9 @@ internal class RecoveryAudioStore(
         DataOutputStream(FileOutputStream(File(folder(id), "audio.bin"), true)).use { it.writeInt(sealed.size); it.write(sealed) }
     }
     /** The encrypted manifest is written before History, allowing a failed History save to be recovered on next read. */
-    fun associate(id: String, entry: HistoryEntry, frames: Int? = null) {
+    fun associate(id: String, entry: HistoryEntry, frames: Int? = null, context: RecoveryContext? = null) {
         val json = metadata(id) ?: error("recording expired")
+        context?.let { json.put("context", it.json()) }
         frames?.let { json.put("frames", it) }
         FileOutputStream(File(folder(id), "audio.bin"), true).use { it.fd.sync() }
         json.put("entry", JSONObject().put("id", entry.id).put("time", entry.time).put("text", entry.text).put("partial", entry.partial)
@@ -170,7 +172,7 @@ internal class RecoverySession(
     private val privacy = PrivateSession.revision
     private val retentionEligible = eligible && history.enabled && history.available && DictationHistory.allowed(editor) && !PrivateSession.enabled
     private val time = history.now()
-    private var context: RecoveryContext? = null
+    @Volatile private var context: RecoveryContext? = null
     private var created = false
     private var index = 0
     private var captureDone = false
@@ -185,9 +187,12 @@ internal class RecoverySession(
     private val texts = mutableListOf<String>()
     private val raws = mutableListOf<String>()
     private fun allowed() = eligible && history.recoveryAllowed(editor, epoch, id) && privacy == PrivateSession.revision
-    fun configure(correction: Boolean, profile: String, instructions: String = "", prompt: String? = null, learned: LearnedPayload? = null) {
-        context = RecoveryContext(correction, profile, instructions, prompt, learned)
+    fun configure(correction: Boolean, profile: String, instructions: String = "", prompt: String? = null,
+                  learned: LearnedPayload? = null, mode: CleanupMode = CleanupMode.TRANSCRIBE) {
+        context = RecoveryContext(correction, profile, instructions, prompt, learned, mode)
     }
+    /** A live choice stays in memory until the completed recording's manifest is durably associated. */
+    fun mode(mode: CleanupMode) { context = context?.withMode(mode) }
     fun wrap(factory: ((ByteArray) -> Boolean, (Double) -> Unit, (DictationStatus?) -> Unit) -> Capture,
              frame: (ByteArray) -> Boolean, level: (Double) -> Unit, done: (DictationStatus?) -> Unit): Capture = factory(captureFrame@ { bytes ->
         if (!retentionEligible) return@captureFrame frame(bytes)
@@ -218,12 +223,12 @@ internal class RecoverySession(
         finished = true
         if (cancelled || !allowed()) { history.recovery.delete(id); dispatch { saved(null) }; return }
         val text = texts.map(String::trim).filter(String::isNotEmpty).joinToString(" ")
-        val raw = raws.map(String::trim).filter(String::isNotEmpty).joinToString(" ").takeIf { it.isNotEmpty() && it != text }
+        val raw = raws.map(String::trim).filter(String::isNotEmpty).joinToString(" ").takeIf { it.isNotEmpty() }
         val recoverable = failed && audio
         val entry = HistoryEntry(id, time, text, raw, label, failed, editor.packageName, if (recoverable) time + RecoveryAudioStore.TTL_MS else null)
         try {
             if (audio) history.recovery.associate(id, HistoryEntry(entry.id, entry.time, entry.text, entry.raw, entry.app,
-                entry.partial, entry.packageName, time + RecoveryAudioStore.TTL_MS), index)
+                entry.partial, entry.packageName, time + RecoveryAudioStore.TTL_MS), index, context)
             if (history.saveSession(entry, editor, epoch)) {
                 if (!recoverable) history.recovery.delete(id)
                 dispatch { saved(id.takeIf { recoverable }) }
@@ -236,14 +241,22 @@ internal class RecoverySession(
     companion object { internal const val MAX_PENDING_BYTES = 1_048_576 }
 }
 
-internal class RecoveryReplay(private val streams: ((ServerEvent) -> Unit, () -> Unit) -> ImeTransport) {
+internal class RecoveryReplay(
+    private val correctionAllowed: (CleanupMode) -> Boolean = { true },
+    private val sessionAllowed: () -> Boolean = { true },
+    private val streams: ((ServerEvent) -> Unit, () -> Unit) -> ImeTransport,
+) {
     suspend fun transcribe(pcm: ByteArray, context: RecoveryContext, continuation: Boolean): ServerEvent.Final {
         val events = Channel<ServerEvent>(Channel.UNLIMITED)
         val transport = streams({ events.trySend(it) }, { events.trySend(ServerEvent.Failure("connection")) })
         try {
+            check(sessionAllowed())
+            check(context.mode != CleanupMode.REWRITE || correctionAllowed(context.mode))
             if (continuation) transport.continuation()
+            transport.cleanupMode(context.mode)
             transport.learned(context.learned)
-            check(transport.start(context.correction, context.profile, context.instructions, context.prompt))
+            val correction = (context.correction || context.mode == CleanupMode.REWRITE) && correctionAllowed(context.mode)
+            check(transport.start(correction, context.profile, context.instructions, context.prompt))
             val ready = withTimeout(15_000) { events.receive() }; check(ready is ServerEvent.Ready)
             var offset = 0
             while (offset < pcm.size) {
@@ -257,6 +270,11 @@ internal class RecoveryReplay(private val streams: ((ServerEvent) -> Unit, () ->
                 } } finally { frame.fill(0) }
                 offset += 3200
             }
+            currentCoroutineContext().ensureActive()
+            check(sessionAllowed())
+            check(context.mode != CleanupMode.REWRITE || correctionAllowed(context.mode))
+            transport.cleanupMode(context.mode)
+            transport.correctionAtStop((context.correction || context.mode == CleanupMode.REWRITE) && correctionAllowed(context.mode))
             check(transport.stop())
             return withTimeout(120_000) {
                 var answer: ServerEvent.Final? = null
@@ -269,6 +287,21 @@ internal class RecoveryReplay(private val streams: ((ServerEvent) -> Unit, () ->
             }
         } finally { transport.close(cancel = true); events.close() }
     }
+}
+
+/** Joins a recovered recording before applying an explicit whole-recording Rewrite. */
+internal suspend fun finishRecoveredRecording(mode: CleanupMode, texts: List<String>, raws: List<String>,
+                                              learned: LearnedPayload? = null,
+                                              rewrite: suspend (String) -> ServerEvent.Final): ServerEvent.Final {
+    val text = texts.map(String::trim).filter(String::isNotEmpty).joinToString(" ")
+    val raw = raws.map(String::trim).filter(String::isNotEmpty).joinToString(" ")
+    check(text.isNotEmpty())
+    if (mode == CleanupMode.REWRITE && texts.size > 1) {
+        val result = rewrite(raw)
+        check(result.correctionError == null && result.raw == raw && result.text.isNotBlank())
+        return result.copy(text = learned?.apply(result.text) ?: result.text)
+    }
+    return ServerEvent.Final(text, raw, text != raw)
 }
 
 /** Process-wide duplicate fence; retry survives the surface being dismissed, and never touches an editor. */
@@ -289,24 +322,44 @@ internal object DictationRetry {
                 val epoch = history.recoveryEpoch
                 val privacy = PrivateSession.revision
                 val metadata = withContext(Dispatchers.IO) { synchronized(DictationHistory.LOCK) { history.retryMetadata(id) } } ?: return@launch
-                val paired = SettingsStore(app).pairing() ?: return@launch
+                val settings = SettingsStore(app)
+                val paired = settings.pairing() ?: return@launch
+                val expires = metadata.getLong("expires")
+                val stillAllowed = { history.enabled && history.available && !PrivateSession.enabled && history.recoveryEpoch == epoch &&
+                    PrivateSession.revision == privacy && history.now() < expires && samePairing(settings.pairing(), paired) }
+                val correctionAllowed = { mode: CleanupMode -> samePairing(settings.pairing(), paired) &&
+                    (if (mode == CleanupMode.REWRITE) settings.rewriteAllowed && settings.health?.dictationOrganize == true else settings.correction) }
+                check(stillAllowed())
                 val http = ChirpNetwork.client(app).also { client = it }
-                val replay = RecoveryReplay { event, failure -> StreamTransport(http, paired, dispatch = { it() }, event = event, failure = failure) }
+                val replay = RecoveryReplay(correctionAllowed, stillAllowed) { event, failure ->
+                    StreamTransport(http, paired, dispatch = { it() }, event = event, failure = failure)
+                }
                 val original = RecoveryContext.read(metadata.getJSONObject("context"))
+                check(original.mode != CleanupMode.REWRITE || correctionAllowed(original.mode))
                 val texts = mutableListOf<String>(); val raws = mutableListOf<String>()
                 val segments = withContext(Dispatchers.IO) { history.recovery.segments(id).iterator() }
                 while (withContext(Dispatchers.IO) { segments.hasNext() }) {
                     val pcm = withContext(Dispatchers.IO) { segments.next() }
                     try {
-                        val result = replay.transcribe(pcm, original, texts.isNotEmpty())
+                        val more = withContext(Dispatchers.IO) { segments.hasNext() }
+                        val context = if (more) original.withMode(CleanupMode.TRANSCRIBE) else original
+                        val result = replay.transcribe(pcm, context, texts.isNotEmpty())
                         check(result.correctionError == null)
                         texts += original.learned?.apply(result.text) ?: result.text; raws += result.raw
                     } finally { pcm.fill(0) }
                 }
-                val text = texts.map(String::trim).filter(String::isNotEmpty).joinToString(" ")
-                check(text.isNotEmpty())
-                val raw = raws.map(String::trim).filter(String::isNotEmpty).joinToString(" ")
-                success = withContext(Dispatchers.IO) { history.finishRetry(id, text, raw, epoch, privacy) }
+                val result = finishRecoveredRecording(original.mode, texts, raws, original.learned) { raw ->
+                    check(stillAllowed() && correctionAllowed(original.mode))
+                    withContext(Dispatchers.IO) {
+                        ChirpNetwork.organize(http, paired, raw, settings.health?.operationDeadlines ?: OperationDeadlines())
+                    }
+                }
+                val text = result.text
+                val raw = result.raw
+                check(stillAllowed() && (original.mode != CleanupMode.REWRITE || correctionAllowed(original.mode)))
+                val revision = metadata.getJSONObject("history_revision")
+                success = withContext(Dispatchers.IO) { history.finishRetry(id, text, raw, epoch, privacy,
+                    revision.getString("text"), revision.optString("raw").takeIf { revision.has("raw") }) }
                 if (success) success = history.copyRetryResult(id, epoch, privacy) { sensitiveCopy(app, text) }
             } catch (_: Exception) { /* The original sealed audio stays available until its original expiry. */ }
             finally { client?.let(ChirpNetwork::dispose); jobs.remove(id); running.remove(id); complete(success) }

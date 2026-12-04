@@ -279,7 +279,7 @@ internal class HistoryPanel(context: Context) : LinearLayout(context) {
     }
     fun row(entry: HistoryEntry, now: Long, owner: KeyboardHistory) {
         val (age, spokenAge) = historyAge(resources, now, entry.time)
-        val polished = context.getString(R.string.keyboard_history_polished).takeIf { entry.raw != null }
+        val polished = context.getString(R.string.keyboard_history_polished).takeIf { entry.raw != null && entry.raw != entry.text }
         val meta = listOfNotNull(age, entry.app, polished, context.getString(if (entry.text.isBlank()) R.string.recovery_failed else R.string.keyboard_history_partial).takeIf { entry.partial }).joinToString(" · ")
         val ripple = TypedValue().also { context.theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true) }
         val row = LinearLayout(context).apply {
@@ -309,7 +309,7 @@ internal class HistoryPanel(context: Context) : LinearLayout(context) {
         })
         if (entry.audioExpiresAt != null) ViewCompat.addAccessibilityAction(row, context.getString(R.string.recovery_retry)) { _, _ -> owner.retry(entry); true }
         ViewCompat.addAccessibilityAction(row, context.getString(R.string.keyboard_history_copy)) { _, _ -> owner.copy(entry); true }
-        if (entry.raw != null) ViewCompat.addAccessibilityAction(row, context.getString(R.string.keyboard_history_insert_raw)) { _, _ -> owner.insertEntry(entry, raw = true); true }
+        if (entry.raw != null && entry.raw != entry.text) ViewCompat.addAccessibilityAction(row, context.getString(R.string.keyboard_history_insert_raw)) { _, _ -> owner.insertEntry(entry, raw = true); true }
         ViewCompat.addAccessibilityAction(row, context.getString(R.string.keyboard_history_delete)) { _, _ -> owner.delete(entry); true }
         if (list.isNotEmpty()) list.addView(divider(), LayoutParams(LayoutParams.MATCH_PARENT, 1).apply { marginStart = context.dp(16) })
         list.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -318,7 +318,7 @@ internal class HistoryPanel(context: Context) : LinearLayout(context) {
         StripMenu(anchor).apply {
             if (entry.audioExpiresAt != null) item(R.drawable.ic_mic, context.getString(R.string.recovery_retry)) { owner.retry(entry) }
             item(R.drawable.ic_copy, context.getString(R.string.keyboard_history_copy)) { owner.copy(entry) }
-            if (entry.raw != null) item(R.drawable.ic_undo, context.getString(R.string.keyboard_history_insert_raw)) { owner.insertEntry(entry, raw = true) }
+            if (entry.raw != null && entry.raw != entry.text) item(R.drawable.ic_undo, context.getString(R.string.keyboard_history_insert_raw)) { owner.insertEntry(entry, raw = true) }
             item(R.drawable.ic_delete, context.getString(R.string.keyboard_history_delete)) { owner.delete(entry) }
             show()
         }

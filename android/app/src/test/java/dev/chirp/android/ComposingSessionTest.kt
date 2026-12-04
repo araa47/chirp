@@ -249,23 +249,23 @@ class ComposingSessionTest {
         assertTrue(session.useRaw(editor.committed.length))
         assertEquals("prefix And then we went", editor.committed)
     }
-    @Test fun `spoken commands become line breaks only when enabled`() {
-        assertEquals("prefix okay,\n", shaped("prefix ", raw("Okay, new line."), commands = true).committed)
-        assertEquals("prefix \n\n", shaped("prefix ", raw("New paragraph."), commands = true).committed)
+    @Test fun `old command preferences keep spoken words literal`() {
+        assertEquals("prefix okay, new line.", shaped("prefix ", raw("Okay, new line."), commands = true).committed)
+        assertEquals("prefix New paragraph.", shaped("prefix ", raw("New paragraph."), commands = true).committed)
         assertEquals("prefix okay, new line.", shaped("prefix ", raw("Okay, new line.")).committed)
         assertEquals("prefix New paragraph.", shaped("prefix ", raw("New paragraph.")).committed)
-        assertEquals("prefix and then\n", shaped("prefix ", raw("And then new line"), commands = true).committed)
+        assertEquals("prefix and then new line", shaped("prefix ", raw("And then new line"), commands = true).committed)
     }
-    @Test fun `command final reports the inserted length and bypasses the separator`() {
+    @Test fun `words that name a line break are inserted as ordinary speech`() {
         val editor = Editor().apply { committed = "word" }
         val session = ComposingSession(editor.connection); session.shapeFinal(true)
         assertTrue(session.final(raw("New line")))
-        assertEquals("word\n", editor.committed); assertEquals(1, session.committedLength)
+        assertEquals("word New line", editor.committed); assertEquals(9, session.committedLength)
     }
-    @Test fun `corrected command text is still shaped and raw keeps the spoken words`() {
+    @Test fun `corrected speech retains command-like words and raw keeps the original`() {
         val editor = Editor(); val session = ComposingSession(editor.connection); session.shapeFinal(true)
         assertTrue(session.final(ServerEvent.Final("Okay, new line.", "okay new line", true)))
-        assertEquals("prefix okay,\n", editor.committed)
+        assertEquals("prefix okay, new line.", editor.committed)
         assertTrue(session.useRaw(editor.committed.length))
         assertEquals("prefix okay new line", editor.committed)
     }

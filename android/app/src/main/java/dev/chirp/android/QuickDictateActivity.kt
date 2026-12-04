@@ -181,7 +181,8 @@ internal fun QuickDictateScreen(model: QuickDictateModel, prompt: String? = null
                 verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 Text(stringResource(R.string.quick_dictate_title), style = MaterialTheme.typography.headlineSmall)
                 prompt?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
-                Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(96.dp).recordingPress(model.active, !model.stopping,
+                    start = model::start, stop = model::stop, rewrite = { model.chooseMode(CleanupMode.REWRITE) }, cancel = model::cancel), contentAlignment = Alignment.Center) {
                     if (model.active && !model.stopping) {
                         VoiceWaveform(model.voiceLevel, Modifier.align(Alignment.TopCenter).padding(top = 4.dp).size(44.dp, 22.dp))
                     } else Ripple(0f, Modifier.fillMaxSize(), animate = false)
@@ -203,6 +204,7 @@ internal fun QuickDictateScreen(model: QuickDictateModel, prompt: String? = null
                     withStyle(SpanStyle(color = colors.onSurface)) { append(stable) }
                     withStyle(SpanStyle(color = colors.onSurfaceVariant)) { append(content.removePrefix(stable)) }
                 }, Modifier.fillMaxWidth().heightIn(min = 72.dp), style = MaterialTheme.typography.bodyLarge)
+                if (model.active) RecordingModeControls(model.cleanupMode, !model.stopping && model.rewriteAvailable, model::chooseMode)
                 if (model.active) Button(stop, enabled = !model.stopping,
                     colors = ButtonDefaults.buttonColors(containerColor = record, contentColor = onRecord)) {
                     Icon(painterResource(R.drawable.ic_stop), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.quick_dictate_stop))

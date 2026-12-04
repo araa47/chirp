@@ -44,7 +44,13 @@ internal class KeyboardDictation(
     private var learnedPayload = LearnedPayload()
     private var waitingForLearn = false
     private var stopBeforeLearn = false
+    private var stopBeforeRetry = false
     private val gesture = MicGesture()
+    private var cleanupMode = CleanupMode.TRANSCRIBE
+    private fun chooseMode(mode: CleanupMode) {
+        if ((!active && !checking) || session?.stopping == true || onPhone || mode == CleanupMode.REWRITE && (!store.rewriteAllowed || store.health?.dictationOrganize != true)) return
+        cleanupMode = mode; recovery?.mode(mode); (session as? Dictation)?.cleanupMode = mode; render()
+    }
     private var strip: KeyboardStrip? = null
     private var session: Utterance? = null
     private var warmed: ImeTransport? = null
@@ -163,13 +169,15 @@ internal class KeyboardDictation(
         view.mic.setOnClickListener { toggle() }
         view.mic.setOnTouchListener { v, event ->
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { v.isPressed = true; touch(MotionEvent.ACTION_DOWN); true }
-                MotionEvent.ACTION_UP -> { v.isPressed = false; touch(MotionEvent.ACTION_UP); true }
-                MotionEvent.ACTION_CANCEL -> { v.isPressed = false; touch(MotionEvent.ACTION_CANCEL); true }
+                MotionEvent.ACTION_DOWN -> { v.isPressed = true; v.parent?.requestDisallowInterceptTouchEvent(true); touch(MotionEvent.ACTION_DOWN, event.rawY, event.eventTime); true }
+                MotionEvent.ACTION_MOVE -> { touch(MotionEvent.ACTION_MOVE, event.rawY, event.eventTime); true }
+                MotionEvent.ACTION_UP -> { v.isPressed = false; touch(MotionEvent.ACTION_UP, event.rawY, event.eventTime); true }
+                MotionEvent.ACTION_CANCEL -> { v.isPressed = false; touch(MotionEvent.ACTION_CANCEL, event.rawY, event.eventTime); true }
                 else -> true
             }
         }
         // Options moved off the mic's long press to the ⋯ beside it; TalkBack also gets them as an action on the mic.
+        view.rewrite.setOnClickListener { chooseMode(cleanupMode.toggled()) }
         view.options.setOnClickListener { if (!active) quickOptions() }
         androidx.core.view.ViewCompat.addAccessibilityAction(view.mic, host.getString(R.string.strip_options)) { _, _ -> if (!active) { quickOptions(); true } else false }
         view.status.setOnClickListener { val next = action(); if (next != null) openAction(next) else if (message == StatusLine.OFFLINE) start() }
@@ -266,11 +274,11 @@ internal class KeyboardDictation(
     private fun retry(paired: Pairing): Boolean {
         if (!offline.active()) return false
         if (checking) { checking = false; return false }
-        checking = true; notice = true; message = StatusLine.CHECKING; render()
+        checking = true; stopBeforeRetry = false; notice = true; message = StatusLine.CHECKING; render()
         reach(paired, quick = true) { kind ->
             if (!checking) return@reach
             checking = false
-            if (kind == null) { notice = false; message = StatusLine.IDLE; start() } else showNotice(tailscaleStatus() ?: kind)
+            if (kind == null) { notice = false; message = StatusLine.IDLE; start(resuming = true) } else showNotice(tailscaleStatus() ?: kind)
         }
         return true
     }
@@ -290,17 +298,18 @@ internal class KeyboardDictation(
             show()
         }
     }
-    fun touch(action: Int) {
+    fun touch(action: Int, y: Float = 0f, eventTime: Long = SystemClock.uptimeMillis()) {
         if (session?.stopping == true) return
+        if (action == MotionEvent.ACTION_MOVE && gesture.move(y, host.dp(40).toFloat())) chooseMode(CleanupMode.REWRITE)
         val command = when (action) {
-            MotionEvent.ACTION_DOWN -> gesture.down(SystemClock.uptimeMillis(), active)
-            MotionEvent.ACTION_UP -> gesture.up(SystemClock.uptimeMillis())
+            MotionEvent.ACTION_DOWN -> gesture.down(eventTime, active, y)
+            MotionEvent.ACTION_UP -> gesture.up(eventTime)
             MotionEvent.ACTION_CANCEL -> gesture.cancel()
             else -> MicGesture.Action.NONE
         }
         when (command) {
             MicGesture.Action.START -> start()
-            MicGesture.Action.STOP -> if (active) stop()
+            MicGesture.Action.STOP -> if (active || checking) stop()
             MicGesture.Action.CANCEL -> cancel(StatusLine.CANCELLED)
             MicGesture.Action.NONE -> Unit
         }
@@ -360,8 +369,9 @@ internal class KeyboardDictation(
             }
         }
     }
-    private fun start(phone: Boolean = false) {
+    private fun start(phone: Boolean = false, resuming: Boolean = false) {
         if (!visible || destroyed || active) return
+        if (!resuming) { cleanupMode = CleanupMode.TRANSCRIBE; stopBeforeRetry = false }
         if (ContextCompat.checkSelfPermission(host, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             showNotice(StatusLine.ALLOW_MICROPHONE); return
         }
@@ -396,7 +406,7 @@ internal class KeyboardDictation(
         }
         recovery = recovering
         var timer: SessionTimer? = null
-        val stream = RollingDictation(
+        val stream = JoinedDictation(
             deadlines = store.health?.operationDeadlines ?: OperationDeadlines(),
             transportFactory = { event, failed -> val warm = warmed != null; takeTransport(paired, event, failed).also { timer?.attach(it, warm) } },
             captureFactory = { frame, _, done ->
@@ -404,7 +414,7 @@ internal class KeyboardDictation(
                     recovering?.wrap(captureFactory, frame, meter, ended) ?: captureFactory(frame, meter, ended)
                 }
             },
-            failed = { recovering?.failure() },
+            failed = { recovering?.mode(cleanupMode); recovering?.failure() },
             changed = { status, partial ->
                 // The user just tried to dictate, so a dismissed Tailscale prompt may return as the reason.
                 val kind = status as? ConnectionFailure.Kind
@@ -437,7 +447,9 @@ internal class KeyboardDictation(
             pauseSeconds = store.autoStopSeconds, countdown = ::countdown,
             limitSeconds = if (store.continuousListening) CaptureLimit.UNLIMITED else CaptureLimit.ROLLING_SECONDS,
             timing = { SessionTimer(TimingLog(host), { TimingNetworks.current(host) }).also { timer = it } },
-            next = { nextSegment(connection) },
+            next = { strip?.nextSegment() },
+            rewriteAllowed = { store.rewriteAllowed && store.health?.dictationOrganize == true && samePairing(pairing(), paired) },
+            rewrite = { raw, done -> rewriteRecording(scope, client, paired, raw, store.health?.operationDeadlines ?: OperationDeadlines(), done) },
             ended = {
                 recovering?.finish()
                 session = null; secondsLeft = null; spokenLeft = null
@@ -449,12 +461,14 @@ internal class KeyboardDictation(
                 if (handover) handler.post { if (handover) { handover = false; start(phone = true) } }
             },
         )
+        stream.cleanupMode = cleanupMode
         session = stream
-        waitingForLearn = true; stopBeforeLearn = false
+        waitingForLearn = true; stopBeforeLearn = stopBeforeRetry
+        stopBeforeRetry = false
         learning.prepare(targetPackage, !privateUtterance && DictationHistory.allowed(info)) { payload ->
             if (session === stream && visible && !destroyed) {
                 waitingForLearn = false; learnedPayload = payload
-                recovering?.configure(store.correction && store.health.cleanupAvailable(), currentStyle.id, prompt = store.promptEdits[currentStyle.id], learned = payload)
+                recovering?.configure(store.correction && store.health.cleanupAvailable(), currentStyle.id, prompt = store.promptEdits[currentStyle.id], learned = payload, mode = cleanupMode)
                 stream.start(store.correction && store.health.cleanupAvailable(), currentStyle.id,
                     instructions = "", prompt = store.promptEdits[currentStyle.id], learned = payload)
                 if (stopBeforeLearn) stream.stop()
@@ -512,7 +526,7 @@ internal class KeyboardDictation(
         historyId = if (recovering != null) {
             if (reason != null) recovering.kept(result.text) else recovering.result(result)
             recovering.id
-        } else if (inserted && !privateUtterance) history?.record(result.text, result.raw.takeIf { result.corrected }, historyInfo, partial = reason != null) else null
+        } else if (inserted && !privateUtterance) history?.record(result.text, result.raw, historyInfo, partial = reason != null) else null
         if (inserted && session?.landingLast != false) { haptic(); cue(Cue.INSERTED) }
         message = if (!inserted) reason ?: StatusLine.FIELD_UNAVAILABLE
             else if (reason != null) KeptStatus(reason)
@@ -564,7 +578,10 @@ internal class KeyboardDictation(
         if (left in SPOKEN_MARKS) spokenLeft = left
         render()
     }
-    private fun stop() { stopAt = SystemClock.elapsedRealtime(); if (waitingForLearn) stopBeforeLearn = true else session?.stop(); haptic(); cue(Cue.STOP); render() }
+    private fun stop() {
+        recovery?.mode(cleanupMode)
+        if (checking) { stopBeforeRetry = true; return }
+        stopAt = SystemClock.elapsedRealtime(); if (waitingForLearn) stopBeforeLearn = true else session?.stop(); haptic(); cue(Cue.STOP); render() }
     fun beforeEdit() {
         if (active || undo) cancel()
         else if (message == StatusLine.OFFLINE) { offlineDismissed = true; message = StatusLine.IDLE; render() }
@@ -598,12 +615,12 @@ internal class KeyboardDictation(
     }
     private fun moveAway() {
         moved = true; gesture.cancel(); partialFrames.clear()
-        if (session?.stopping != true) { stopAt = SystemClock.elapsedRealtime(); session?.stop() }
+        if (session?.stopping != true) { recovery?.mode(cleanupMode); stopAt = SystemClock.elapsedRealtime(); session?.stop() }
         render()
     }
     fun cancel(status: DictationStatus = StatusLine.IDLE, discardRecording: Boolean = true) {
         if (discardRecording) this.discardRecording()
-        gesture.cancel(); partialFrames.clear(); handover = false
+        gesture.cancel(); partialFrames.clear(); handover = false; checking = false; stopBeforeRetry = false
         // Clear editor composition before notifying HeliBoard that it can resume typing.
         applying = true
         try { composing?.cancel(awayStart, selectionEnd) } finally { applying = false }
@@ -651,6 +668,15 @@ internal class KeyboardDictation(
         strip?.show(message, "", active, session?.stopping == true, raw, retained || store.health?.debugRetention == true,
             actionUntil = actionUntil, polishing = session?.polishing == true, style = currentStyle.name, notice = notice, undoable = undo, offline = offline.active(), countdown = left != null,
             phone = fallback.disclosure(res).takeIf { onPhone && (active || notice) }, decorate = decorate)
+        strip?.rewrite?.apply {
+            visibility = if ((active || checking) && !onPhone) android.view.View.VISIBLE else android.view.View.GONE
+            isEnabled = session?.stopping != true && store.rewriteAllowed && store.health?.dictationOrganize == true
+            isSelected = cleanupMode == CleanupMode.REWRITE
+            text = host.getString(R.string.cleanup_mode_rewrite)
+            isCheckable = true; isChecked = cleanupMode == CleanupMode.REWRITE
+            stateDescription = host.getString(cleanupMode.label)
+            contentDescription = host.getString(R.string.cleanup_mode_rewrite_description)
+        }
         if (recoveryId != null && !active) strip?.action?.apply {
             visibility = android.view.View.VISIBLE; isEnabled = !retrying
             text = host.getString(if (retrying) R.string.recovery_retrying else R.string.recovery_retry)

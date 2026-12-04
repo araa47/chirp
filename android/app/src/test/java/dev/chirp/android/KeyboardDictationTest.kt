@@ -37,7 +37,12 @@ class KeyboardDictationTest {
     private val order = mutableListOf<String>()
     private var resyncs = 0
     private fun advance(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
-    private fun tap() { voice.touch(MotionEvent.ACTION_DOWN); advance(40); voice.touch(MotionEvent.ACTION_UP) }
+    private fun tap() {
+        val downAt = SystemClock.uptimeMillis()
+        voice.touch(MotionEvent.ACTION_DOWN, eventTime = downAt)
+        advance(40)
+        voice.touch(MotionEvent.ACTION_UP, eventTime = downAt + 40)
+    }
     private fun start() { tap(); stream.ready() }
     private fun finish(corrected: Boolean = false) { tap(); advance(0); stream.final(corrected) }
     private var healthCalls = 0
@@ -139,6 +144,44 @@ class KeyboardDictationTest {
         micTouch(MotionEvent.ACTION_UP); advance(0)
         assertTrue(capture.released); assertEquals(1, stream.stops)
         stream.final(); advance(0); assertEquals("Synthetic.", host.editor.committed)
+    }
+    @Test fun `sliding up at the start or midway through a held keyboard recording selects Rewrite`() {
+        SettingsStore(host).apply { health = Health(true, false, true, false, null, dictationOrganize = true); correction = false }
+        fun touch(action: Int, y: Float) {
+            val now = SystemClock.uptimeMillis()
+            MotionEvent.obtain(now, now, action, 20f, y, 0).also { strip.mic.dispatchTouchEvent(it); it.recycle() }
+        }
+        touch(MotionEvent.ACTION_DOWN, 100f); touch(MotionEvent.ACTION_MOVE, -100f)
+        assertTrue(strip.rewrite.isChecked); assertEquals("Rewrite", strip.rewrite.text.toString())
+        touch(MotionEvent.ACTION_UP, -100f); advance(0); stream.ready()
+        assertEquals(CleanupMode.REWRITE, stream.modeAtStop); assertEquals(true, stream.correctionAtStop)
+        stream.final(); advance(0)
+        touch(MotionEvent.ACTION_DOWN, 100f); stream.ready(); advance(700)
+        assertFalse(strip.rewrite.isChecked)
+        touch(MotionEvent.ACTION_MOVE, -100f); touch(MotionEvent.ACTION_UP, -100f); advance(0)
+        assertEquals(CleanupMode.REWRITE, stream.modeAtStop)
+        voice.cancel()
+    }
+    @Test fun `Rewrite chip toggles during recording and old command preferences cannot interpret words`() {
+        SettingsStore(host).apply { health = Health(true, false, true, false, null, dictationOrganize = true); spokenCommands = true }
+        start(); strip.rewrite.performClick(); assertTrue("enabled=${strip.rewrite.isEnabled}, mode=${strip.rewrite.stateDescription}, active=${voice.active}, stops=${stream.stops}, cap=${SettingsStore(host).health?.dictationOrganize}, available=${SettingsStore(host).health?.correctionAvailable}, allowed=${SettingsStore(host).rewriteAllowed}, status=${strip.status.text}", strip.rewrite.isChecked)
+        strip.rewrite.performClick(); assertFalse(strip.rewrite.isChecked)
+        tap(); advance(0); stream.event(ServerEvent.Final("New paragraph.", "New paragraph.", false)); advance(0)
+        assertEquals(CleanupMode.TRANSCRIBE, stream.modeAtStop)
+        assertEquals("New paragraph.", host.editor.committed)
+    }
+    @Test fun `a queued short mic release uses the event time even after slow startup work`() {
+        val downAt = SystemClock.uptimeMillis()
+        MotionEvent.obtain(downAt, downAt, MotionEvent.ACTION_DOWN, 20f, 20f, 0).also {
+            strip.mic.dispatchTouchEvent(it); it.recycle()
+        }
+        advance(700)
+        MotionEvent.obtain(downAt, downAt + 40, MotionEvent.ACTION_UP, 20f, 20f, 0).also {
+            strip.mic.dispatchTouchEvent(it); it.recycle()
+        }
+        assertTrue(voice.active); assertFalse(capture.stopRequested)
+        stream.ready(); assertEquals(0, stream.stops)
+        voice.cancel()
     }
     @Test fun `a short tap on the strip mic keeps listening and the next tap stops`() {
         micTouch(MotionEvent.ACTION_DOWN); advance(60); micTouch(MotionEvent.ACTION_UP); stream.ready()

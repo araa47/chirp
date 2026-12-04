@@ -111,8 +111,11 @@ internal class RollingDictation(
     /** A fresh timer per segment, before its transport is made: each utterance logs its own timings. */
     private val deadlines: OperationDeadlines = OperationDeadlines(),
     private val timing: () -> SessionTimer? = { null },
+    private val rewriteAllowed: () -> Boolean = { true },
     private val failed: () -> Unit = {},
 ) : Dictation {
+    override var cleanupMode = CleanupMode.TRANSCRIBE
+        set(value) { field = value; segments.forEach { if (!it.stream.stopping) it.stream.cleanupMode = value } }
     private inner class Segment {
         lateinit var stream: DictationStream
         var status: DictationStatus = StatusLine.CONNECTING
@@ -169,8 +172,9 @@ internal class RollingDictation(
             handler = handler,
             correcting = { if (live) { segment.raw = it; if (segment === segments.firstOrNull()) correcting(it) } },
             kept = kept?.let { keep -> { heard, reason -> segment.outcome = { keep(heard, reason) } } },
-            timing = timing(), deadlines = deadlines, continuation = continuation, failed = failed,
+            timing = timing(), deadlines = deadlines, continuation = continuation, rewriteAllowed = rewriteAllowed, failed = failed,
         )
+        segment.stream.cleanupMode = cleanupMode
         begin(segment.stream)
     }
     private fun attach(segment: SegmentCapture) {
@@ -186,6 +190,8 @@ internal class RollingDictation(
         if (!live || stopping) return
         val old = segments.last()
         open()
+        // A cut is not the user’s final choice: keep prior segments literal until the recording ends.
+        old.stream.cleanupMode = CleanupMode.TRANSCRIBE
         old.stream.stop()
     }
     override fun stop() {
@@ -240,8 +246,20 @@ internal class JoinedDictation(
     private val correcting: (ServerEvent.Correcting) -> Unit = {},
     private val kept: ((String, DictationStatus) -> Unit)? = null,
     deadlines: OperationDeadlines = OperationDeadlines(),
+    pauseSeconds: Double? = null,
+    countdown: (Int) -> Unit = {},
+    limitSeconds: Int = CaptureLimit.UNLIMITED,
+    timing: () -> SessionTimer? = { null },
+    next: () -> Unit = {},
+    private val rewrite: ((String, (ServerEvent.Final?) -> Unit) -> Unit)? = null,
+    private val rewriteAllowed: () -> Boolean = { true },
     failed: () -> Unit = {},
 ) : Dictation {
+    override var cleanupMode: CleanupMode
+        get() = rolling.cleanupMode
+        set(value) { rolling.cleanupMode = value }
+    private var cancelled = false
+    private var rewriting = false
     private val texts = mutableListOf<String>()
     private val raws = mutableListOf<String>()
     private var corrected = false
@@ -249,28 +267,49 @@ internal class JoinedDictation(
     // Why the dictation ended early (a failed segment), reported with the words already landed.
     private var reason: DictationStatus? = null
     private var sequence = 0L
+    private var currentPartial: ServerEvent.Partial? = null
     private val rolling = RollingDictation(transportFactory, captureFactory, ::relay, level, retention,
-        final = { texts += it.text; raws += it.raw; corrected = corrected || it.corrected; correctionError = correctionError ?: it.correctionError },
+        final = { texts += it.text; raws += it.raw; currentPartial = null; corrected = corrected || it.corrected; correctionError = correctionError ?: it.correctionError },
         ended = ::finish, handler = handler,
-        correcting = { correcting(it.copy(raw = join(texts + it.raw))) },
-        kept = { heard, why -> texts += heard; raws += heard; reason = why },
-        pauseSeconds = null, limitSeconds = CaptureLimit.UNLIMITED, deadlines = deadlines, failed = failed)
+        correcting = { currentPartial = ServerEvent.Partial(it.seq, it.raw, ""); correcting(it.copy(seq = ++sequence, raw = join(raws + it.raw))) },
+        kept = { heard, why -> texts += heard; raws += heard; currentPartial = null; reason = why },
+        pauseSeconds = pauseSeconds, countdown = countdown, limitSeconds = limitSeconds, deadlines = deadlines, timing = timing, next = { currentPartial = null; next() }, rewriteAllowed = rewriteAllowed, failed = failed)
     override val stopping get() = rolling.stopping
-    override val polishing get() = rolling.polishing
+    override val polishing get() = rewriting || rolling.polishing
 
     override fun start(correction: Boolean, profile: String, instructions: String, prompt: String?, learned: LearnedPayload?) =
         rolling.start(correction, profile, instructions, prompt, learned)
     override fun stop() = rolling.stop()
-    override fun cancel() = rolling.cancel()
+    override fun cancel() { cancelled = true; rolling.cancel(); if (rewriting) { rewriting = false; ended() } }
 
     private fun relay(status: DictationStatus, partial: ServerEvent.Partial?) {
         if (partial == null && status.error && texts.isNotEmpty()) { if (status != StatusLine.NO_SPEECH) reason = reason ?: status; return }
-        changed(status, partial?.let { ServerEvent.Partial(++sequence, join(texts + it.text), join(texts + it.stable)) })
+        // Correcting already delivered the complete raw recording with its own joined sequence.
+        if (partial == null && status == StatusLine.POLISHING) { changed(status, null); return }
+        if (partial != null) currentPartial = partial
+        val live = currentPartial
+        // A silent following segment still shows the prefix that has now finalized. Status-only changes keep its live tail.
+        val joined = if (live != null || texts.isNotEmpty()) ServerEvent.Partial(++sequence,
+            join(texts + listOfNotNull(live?.text)), join(texts + listOfNotNull(live?.stable))) else null
+        changed(status, joined)
     }
     private fun finish() {
         val text = join(texts)
+        val raw = join(raws)
+        if (!cancelled && cleanupMode == CleanupMode.REWRITE && rewriteAllowed() && texts.size > 1 && rewrite != null && reason == null) {
+            rewriting = true
+            changed(StatusLine.POLISHING, null)
+            rewrite.invoke(raw) { result ->
+                if (!cancelled) {
+                    rewriting = false
+                    try { final(result?.takeIf { it.correctionError == null } ?: ServerEvent.Final(raw, raw, false, result?.correctionError ?: "unavailable")) }
+                    finally { ended() }
+                }
+            }
+            return
+        }
         try {
-            if (text.isNotEmpty()) {
+            if (!cancelled && text.isNotEmpty()) {
                 val why = reason
                 if (why != null && kept != null) kept.invoke(text, why)
                 else { final(ServerEvent.Final(text, join(raws), corrected, correctionError)); why?.let { changed(it, null) } }
