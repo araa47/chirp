@@ -100,7 +100,7 @@ enum HUDDemo {
             let m = hud.model
             m.reset()
             m.status = HUDStatus.listening
-            m.pulsePhase = 0.4
+            m.beginCapture()
             m.levels = .demo(peak: 0.7)
             hud.show()
             try await Task.sleep(for: .milliseconds(40))

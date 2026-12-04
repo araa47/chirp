@@ -3,7 +3,7 @@ import ChirpCore
 import Observation
 import SwiftUI
 
-/// What the leading symbol of the HUD shows: the live waveform while listening, otherwise the outcome.
+/// The leading symbol of the HUD: dictation progress or an outcome.
 public enum HUDIndicator: Equatable, Sendable {
     case waveform, success, clipboard, warning, none
     /// Clean-up is running or just finished: a sparkle, which moves unless Reduce Motion is on.
@@ -39,7 +39,8 @@ public final class HUDModel {
     public var duration: String?
     public var stable = ""
     public var unstable = ""
-    /// Recent input levels for the waveform, newest last.
+    public private(set) var isCapturing = false
+    /// Recent input levels for the live voice bars, newest last.
     public var levels = LevelHistory()
     /// The word waveform (Settings → Dictation): each word's audio drawn above it. Off keeps the HUD as it always was.
     public var wordWaveform = false
@@ -83,9 +84,26 @@ public final class HUDModel {
 
     public init() {}
 
+    public func beginCapture() {
+        levels.clear()
+        isCapturing = true
+    }
+
+    public func endCapture() {
+        isCapturing = false
+        silence()
+    }
+
     public func pushLevel(_ rms: Float) {
-        levels.push(rms: rms)
+        if isCapturing, !reduceMotion { levels.push(rms: rms) }
+        // Stopping can flush one last frame that still belongs to the transcript.
         if wordWaveform { utterance.push(rms: rms) }
+    }
+
+    /// Read only by the status glyph, so audio samples do not invalidate the transcript.
+    var voiceBarSamples: ArraySlice<Float>? {
+        guard isCapturing, !reduceMotion else { return nil }
+        return levels.samples.suffix(5)
     }
 
     /// A partial (or the raw transcript at `correcting`) with its word timings: lays the words out above their audio.
@@ -204,7 +222,8 @@ public final class HUDModel {
     public func reset() {
         highlightTask?.cancel(); highlightTask = nil
         privateSession = false; duration = nil
-        status = ""; stable = ""; unstable = ""; levels.clear(); indicator = .waveform
+        endCapture()
+        status = ""; stable = ""; unstable = ""; indicator = .waveform
         isError = false; showUseRaw = false; cleaned = false; onUseRaw = nil
         styleName = nil; polishing = false; diff = nil; diffFade = 0; keptOriginal = false
         utterance.clear(); wordCells = []; revisedWords = []; wordsTruncated = false
@@ -392,7 +411,11 @@ public struct HUDView: View {
                 .foregroundStyle(model.isError ? HUDColors.error : model.indicator == .success ? Color.chirp.lily : Color.chirp.inkMuted)
                 .frame(width: 20, height: 20)
         } else if model.indicator == .waveform {
-            Ripple(level: Double(model.levels.samples.last ?? 0), reduceMotion: model.reduceMotion, phase: model.pulsePhase)
+            if model.isCapturing {
+                VoiceBars(model: model, color: Color.chirp.koi, side: 20)
+            } else {
+                Ripple(level: 0, reduceMotion: model.reduceMotion, phase: model.pulsePhase)
+            }
         } else if model.indicator == .sparkle {
             Image(systemName: "sparkles")
                 .pondFont(15)
@@ -400,6 +423,33 @@ public struct HUDView: View {
                 .symbolEffect(.pulse, options: .repeating, isActive: !model.reduceMotion)
                 .frame(width: 20, height: 20)
         }
+    }
+}
+
+/// Five recent microphone levels in the existing square status slot.
+struct VoiceBars: View {
+    let model: HUDModel
+    let color: Color
+    let side: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+
+    var body: some View {
+        Group {
+            if !systemReduceMotion, let samples = model.voiceBarSamples {
+                HStack(spacing: 1.5) {
+                    ForEach(samples.indices, id: \.self) { index in
+                        Capsule()
+                            .fill(color)
+                            .frame(width: 2, height: (2 + (side * 0.7 - 2) * CGFloat(samples[index])).rounded())
+                    }
+                }
+                .transaction { $0.animation = nil }
+            } else {
+                Ripple(level: 0, reduceMotion: true, staticColor: color, side: side)
+            }
+        }
+        .frame(width: side, height: side)
+        .accessibilityHidden(true)
     }
 }
 

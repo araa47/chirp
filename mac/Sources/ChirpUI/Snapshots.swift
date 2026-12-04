@@ -88,12 +88,17 @@ public enum Snapshots {
         return UtteranceLevels(samples: samples)
     }
 
+    static func demoCapture(_ model: HUDModel, peak: Float) {
+        model.beginCapture()
+        model.levels = .demo(peak: peak)
+    }
+
     static func wordWave(_ name: String, _ text: String, pauseAfter: Set<Int> = [], stableBefore: Int = 0,
                          _ configure: @escaping (HUDModel) -> Void = { _ in }) -> Scenario {
         hud("wordwave-\(name)") { m in
             m.wordWaveform = true
             m.status = HUDStatus.listening
-            m.levels = .demo(peak: 0.8)
+            demoCapture(m, peak: 0.8)
             m.pulsePhase = 0.25
             let words = demoWords(text, pauseAfter: pauseAfter, stableBefore: stableBefore)
             m.utterance = demoLevels(for: words)
@@ -158,7 +163,7 @@ public enum Snapshots {
             Scenario(name: "hud-busy-page") {
                 let model = HUDModel()
                 model.status = HUDStatus.listening
-                model.pulsePhase = 0.4
+                demoCapture(model, peak: 0.7)
                 model.stable = "Bring the revised meeting notes to the rehearsal."
                 model.unstable = " Please bring a printed copy."
                 // Render the same backing as a live panel, over a page whose text would otherwise show through.
@@ -177,6 +182,7 @@ public enum Snapshots {
                 { $0.unstable = " by Thursday afternoon." },
             ]) {
                 $0.status = HUDStatus.listening
+                demoCapture($0, peak: 0.6)
                 $0.stable = longDictation
             },
             hud("cleanup-settled", updates: [
@@ -186,27 +192,29 @@ public enum Snapshots {
                 $0.beginPolishing(raw: rawSentence, style: "Email")
                 $0.shimmerPhase = 0.5
             },
-            hud("rolling") { $0.status = HUDStatus.listening; $0.duration = "2:01 / 10:00"; $0.stable = sentence; $0.levels = .demo(peak: 0.8) },
-            hud("private") { $0.status = HUDStatus.listening; $0.privateSession = true; $0.duration = "0:24 / 10:00"; $0.stable = sentence; $0.levels = .demo(peak: 0.6) },
+            hud("rolling") { $0.status = HUDStatus.listening; $0.duration = "2:01 / 10:00"; $0.stable = sentence; demoCapture($0, peak: 0.8) },
+            hud("private") { $0.status = HUDStatus.listening; $0.privateSession = true; $0.duration = "0:24 / 10:00"; $0.stable = sentence; demoCapture($0, peak: 0.6) },
             hud("duration-limit") { $0.status = HUDStatus.finishing; $0.duration = "10:00 / 10:00"; $0.stable = sentence },
             hud("connecting") { $0.status = HUDStatus.connecting },
-            hud("listening") { $0.status = HUDStatus.listening; $0.levels = .demo(peak: 0.8); $0.pulsePhase = 0.4; $0.stable = stable; $0.unstable = tail },
-            hud("listening-no-text") { $0.status = HUDStatus.listening; $0.levels = .demo(peak: 0.45); $0.pulsePhase = 0.4 },
-            hud("listening-unstable-only") { $0.status = HUDStatus.listening; $0.levels = .demo(peak: 1); $0.pulsePhase = 0.4; $0.unstable = "so the first words are" },
+            hud("connecting-capturing") { $0.status = HUDStatus.connecting; demoCapture($0, peak: 0.85) },
+            hud("listening-silence") { $0.status = HUDStatus.listening; $0.beginCapture() },
+            hud("listening") { $0.status = HUDStatus.listening; demoCapture($0, peak: 0.8); $0.pulsePhase = 0.4; $0.stable = stable; $0.unstable = tail },
+            hud("listening-no-text") { $0.status = HUDStatus.listening; demoCapture($0, peak: 0.45); $0.pulsePhase = 0.4 },
+            hud("listening-unstable-only") { $0.status = HUDStatus.listening; demoCapture($0, peak: 1); $0.pulsePhase = 0.4; $0.unstable = "so the first words are" },
             // A long dictation: the viewport keeps the newest lines and fades the earlier ones at the top edge.
             hud("long-dictation") {
-                $0.status = HUDStatus.listening; $0.duration = "1:12 / 10:00"; $0.levels = .demo(peak: 0.7); $0.pulsePhase = 0.4
+                $0.status = HUDStatus.listening; $0.duration = "1:12 / 10:00"; demoCapture($0, peak: 0.7); $0.pulsePhase = 0.4
                 $0.stable = longDictation; $0.unstable = " and send the notes to everyone"
             },
-            hud("listening-multiline") { $0.status = HUDStatus.listening; $0.levels = .demo(peak: 0.7); $0.pulsePhase = 0.6; $0.stable = long; $0.unstable = " and finally" },
-            hud("listening-reduce-motion") { $0.status = HUDStatus.listening; $0.reduceMotion = true; $0.levels = .demo(peak: 0.6); $0.stable = stable; $0.unstable = tail },
+            hud("listening-multiline") { $0.status = HUDStatus.listening; demoCapture($0, peak: 0.7); $0.pulsePhase = 0.6; $0.stable = long; $0.unstable = " and finally" },
+            hud("listening-reduce-motion") { $0.status = HUDStatus.listening; $0.reduceMotion = true; demoCapture($0, peak: 0.6); $0.stable = stable; $0.unstable = tail },
             hud("listening-contrast") {
-                $0.status = HUDStatus.listening; $0.levels = .demo(peak: 0.8); $0.pulsePhase = 0.4; $0.increaseContrast = true
+                $0.status = HUDStatus.listening; demoCapture($0, peak: 0.8); $0.pulsePhase = 0.4; $0.increaseContrast = true
                 $0.stable = stable; $0.unstable = tail
             },
             // The clean-up transition, in order: listening → finishing → polishing → changes → inserted.
             hud("flow-1-listening") {
-                $0.status = HUDStatus.listening; $0.levels = .demo(peak: 0.8); $0.styleName = "Email"
+                $0.status = HUDStatus.listening; demoCapture($0, peak: 0.8); $0.styleName = "Email"
                 $0.stable = rawSentence; $0.unstable = ""
             },
             hud("flow-2-polishing") {
@@ -241,7 +249,14 @@ public enum Snapshots {
                 applyOutcome(.inserted(.ax), final: FinalResult(text: rawSentence, corrected: false, correctionError: "timeout"), to: $0)
                 $0.styleName = "Email"; $0.stable = rawSentence
             },
-            hud("finalizing") { $0.status = HUDStatus.finishing; $0.stable = sentence; $0.unstable = " about the release" },
+            hud("finalizing") {
+                demoCapture($0, peak: 0.85)
+                $0.endCapture()
+                $0.status = HUDStatus.finishing
+                $0.pulsePhase = 0.4
+                $0.stable = sentence
+                $0.unstable = " about the release"
+            },
             hud("inserted") { applyOutcome(.inserted(.ax), final: final(), to: $0) },
             hud("inserted-paste") { applyOutcome(.inserted(.paste), final: final(), to: $0) },
             hud("correction-use-raw") {
@@ -263,7 +278,7 @@ public enum Snapshots {
                 $0.status = "Server rejected the token (check ~/.config/chirp/token) — then restart dictation"
                 $0.isError = true; $0.indicator = .warning
             },
-            hud("debug-badge") { $0.status = HUDStatus.listening; $0.levels = .demo(peak: 0.5); $0.debugRetention = true; $0.stable = stable },
+            hud("debug-badge") { $0.status = HUDStatus.listening; demoCapture($0, peak: 0.5); $0.debugRetention = true; $0.stable = stable },
             hud("debug-use-raw") {
                 applyOutcome(.inserted(.ax), final: final(corrected: true), to: $0)
                 $0.debugRetention = true

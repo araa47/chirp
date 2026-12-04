@@ -406,7 +406,8 @@ final class DictationController {
             Task { @MainActor in
                 guard let self, self.epoch == myEpoch else { return }
                 self.hud.model.pushLevel(level.rms)
-                self.hud.model.duration = DictationCaptureSink.durationLabel(elapsed, continuous: continuous)
+                let duration = DictationCaptureSink.durationLabel(elapsed, continuous: continuous)
+                if self.hud.model.duration != duration { self.hud.model.duration = duration }
             }
         } onSilence: { [weak self] in
             Task { @MainActor in
@@ -443,6 +444,7 @@ final class DictationController {
             }
         }) { frame, muted in sink.handle(frame, muted: muted) }
         captureStartedAt = .now
+        hud.model.beginCapture()
         eventTask = Task { [weak self] in
             await session.open()
             for await event in session.events {
@@ -527,7 +529,6 @@ final class DictationController {
     private func finalize() {
         autoEnterSkipped = NSEvent.modifierFlags.contains(.shift) && Int(settings.hotkey.modifiers) & shiftKey == 0
         stopCapture()
-        hud.model.silence()
         guard let session else {
             pendingFinal = FinalResult(text: "")
             send(.finalReceived)
@@ -537,6 +538,7 @@ final class DictationController {
     }
 
     private func stopCapture() {
+        hud.model.endCapture()
         // Timings only: how long after the dictation started the microphone opened (negative: it was already open from
         // the press) and when its first frame arrived.
         if let opened = mic.openedAt {

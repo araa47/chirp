@@ -102,7 +102,7 @@ public enum IslandMetrics {
 public struct IslandPresentation: Equatable, Sendable {
     /// The leading symbol in the left wing.
     public enum Glyph: String, Equatable, Sendable {
-        case none, ripple, connecting, sparkle, success, clipboard, warning, error, info, working
+        case none, ripple, voiceBars, connecting, sparkle, success, clipboard, warning, error, info, working
     }
 
     public enum Body: Equatable, Sendable {
@@ -227,12 +227,12 @@ public struct IslandPresentation: Equatable, Sendable {
             return hasText ? IslandPresentation(state: .live, glyph: .ripple, title: "", status: status, body: transcript)
                            : IslandPresentation(state: .idle, glyph: .none, title: "", status: status)
         case HUDStatus.connecting:
-            return IslandPresentation(state: hasText ? .live : .listening, glyph: .connecting, title: HUDStatus.connecting,
-                                      status: status, body: transcript)
+            return IslandPresentation(state: hasText ? .live : .listening, glyph: m.isCapturing ? .voiceBars : .connecting,
+                                      title: HUDStatus.connecting, status: status, body: transcript)
         case HUDStatus.listening, HUDStatus.finishing:
-            let title = wing(status, or: "")
-            return IslandPresentation(state: hasText ? .live : .listening, glyph: .ripple, title: title, status: status,
-                                      body: transcript)
+            let glyph: Glyph = status == HUDStatus.listening && m.isCapturing ? .voiceBars : .ripple
+            return IslandPresentation(state: hasText ? .live : .listening, glyph: glyph, title: wing(status, or: ""),
+                                      status: status, body: transcript)
         case HUDStatus.inserting:
             return IslandPresentation(state: hasText ? .live : .listening, glyph: .working, title: HUDStatus.inserting,
                                       status: status, body: transcript)
@@ -409,7 +409,7 @@ public struct IslandView: View {
 
     /// A soft record-colour glow from below while the microphone is open.
     @ViewBuilder private func glow(_ p: IslandPresentation) -> some View {
-        if p.glyph == .ripple, !model.increaseContrast {
+        if p.glyph == .ripple || p.glyph == .voiceBars, !model.increaseContrast {
             Ellipse()
                 .fill(RadialGradient(colors: [Color.chirp.koiDecor.opacity(0.22), .clear], center: .center, startRadius: 0, endRadius: 140))
                 .frame(height: 90)
@@ -475,8 +475,10 @@ public struct IslandView: View {
         case .none:
             EmptyView()
         case .ripple:
-            Ripple(level: Double(model.levels.samples.last ?? 0), reduceMotion: model.reduceMotion, phase: model.pulsePhase,
+            Ripple(level: 0, reduceMotion: model.reduceMotion, phase: model.pulsePhase,
                    color: Color.chirp.koiDecor, staticColor: Color.chirp.koiDecor, side: 18)
+        case .voiceBars:
+            VoiceBars(model: model, color: model.increaseContrast ? .white : Color.chirp.koi, side: 18)
         case .connecting:
             Ripple(level: 0, reduceMotion: model.reduceMotion, phase: model.pulsePhase,
                    color: Color.white.opacity(0.55), staticColor: Color.white.opacity(0.55), side: 18)
