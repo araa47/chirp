@@ -1,5 +1,6 @@
 import AppKit
 import ChirpUI
+import Observation
 import SwiftUI
 
 /// Every window-server choice for the notch panel, in one place. **None of these is verified on notched hardware**
@@ -27,8 +28,8 @@ private final class NotchPanel: NSPanel {
 }
 
 /// The v2 island: a fixed-size, click-through, non-activating panel at the top of the screen under the mouse, wrapped
-/// around the notch (or a floating pill under the menu bar on a screen without one). It never takes focus or the
-/// mouse, so Use raw stays on ⌃⌥Z and the menu. The island's own shape and state animation live in `IslandView`;
+/// around the notch (or a floating pill under the menu bar on a screen without one). It never takes focus, and it takes
+/// the mouse only while its Rewrite chip is on screen (#417), so Use raw stays on ⌃⌥Z and the menu. The island's own shape and state animation live in `IslandView`;
 /// this only orders the panel in and out with a fade.
 @MainActor
 final class NotchController: OverlaySurface {
@@ -43,7 +44,26 @@ final class NotchController: OverlaySurface {
     /// The island takes no clicks: Use raw is the hotkey and the menu (`DictationController` opens the offer).
     let acceptsClicks = false
 
-    init(model: HUDModel) { self.model = model }
+    init(model: HUDModel) {
+        self.model = model
+        followRewriteChip()
+    }
+
+    /// The panel ignores the mouse except while the Rewrite chip shows; clicks there never activate Chirp (it is a
+    /// non-activating panel), so the focused app keeps its field.
+    private func followRewriteChip() {
+        withObservationTracking {
+            applyMouse()
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.followRewriteChip() }
+        }
+    }
+
+    /// Reads only `rewriteOffered`, which the controller clears at stop and on any failure, so the levels and partials
+    /// streaming into the model never re-run this.
+    private func applyMouse() {
+        panel?.ignoresMouseEvents = !model.rewriteOffered
+    }
 
     private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
@@ -102,6 +122,7 @@ final class NotchController: OverlaySurface {
         panel = p
         let content = hostedView(g)
         if p.contentView !== content { p.contentView = content }
+        applyMouse()
         p.setFrame(g.panelFrame, display: true)
         if p.isVisible, p.alphaValue > 0.05 {
             // Already on screen (possibly mid fade-out): keep it and bring it back to full opacity.

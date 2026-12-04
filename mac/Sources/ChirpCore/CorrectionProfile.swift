@@ -8,6 +8,9 @@ public struct CorrectionProfile: Codable, Sendable, Equatable, Identifiable {
     /// The hidden Live Notes segment style (fillers, stutters and restarts removed); never listed or picked. Only sent to
     /// a server whose health has `notes_correction`.
     public static let liveNotesID = "live_notes"
+    /// The reserved Rewrite profile (`cleanup_mode: "organize"`, #417): never listed or picked as a style. The server
+    /// names it in `correcting` while a recording is rewritten.
+    public static let rewriteID = "dictation_rewrite"
     /// What the server accepts in `correction_instructions`.
     public static let maxInstructionLength = 2000
     /// What the server accepts in `correction_prompt`, and the limit assumed until it states one.
@@ -51,13 +54,14 @@ public struct CorrectionProfile: Codable, Sendable, Equatable, Identifiable {
         CorrectionProfile(id: "chat", name: "Chat", description: "Casual: lowercase is fine, short messages skip the period."),
         CorrectionProfile(id: "email", name: "Email", description: "Polished, complete sentences. Adds nothing."),
         CorrectionProfile(id: "code", name: "Code", description: "Literal: keeps identifiers, symbols and casing."),
-        CorrectionProfile(id: "notes", name: "Notes", description: "Tidies lists into short lines or bullets.", rewrites: true),
+        CorrectionProfile(id: "notes", name: "Notes", description: "Note-taking: tidies punctuation and keeps your words in order."),
         CorrectionProfile(id: "custom", name: "Custom", description: "Your own prompt."),
     ]
 
     /// The name to show for an id the server did not describe.
     public static func displayName(for id: String) -> String {
-        builtIn.first { $0.id == id }?.name ?? id.prefix(1).uppercased() + id.dropFirst()
+        if id == rewriteID { return "Rewrite" }
+        return builtIn.first { $0.id == id }?.name ?? id.prefix(1).uppercased() + id.dropFirst()
     }
 
     /// The styles to offer: the server's list when it has one, else the built-ins. `custom` is always last, exactly once.
@@ -70,7 +74,8 @@ public struct CorrectionProfile: Codable, Sendable, Equatable, Identifiable {
 
     /// The chip text for style `id`: the server's name for it, else the built-in one.
     public static func name(for id: String, in health: Health?) -> String {
-        health?.correctionProfiles?.first { $0.id == id }?.name ?? displayName(for: id)
+        if id == rewriteID { return displayName(for: id) }
+        return health?.correctionProfiles?.first { $0.id == id }?.name ?? displayName(for: id)
     }
 
     /// `text` limited to `maxInstructionLength` Unicode scalars (Python server character count), preserving whole graphemes.

@@ -125,11 +125,8 @@ public final class Preferences: @unchecked Sendable {
         get { defaults.string(forKey: "autoEnter").flatMap(AutoEnter.init(rawValue:)) ?? .off }
         set { defaults.set(newValue.rawValue, forKey: "autoEnter") }
     }
-    /// Same opt-in name and default as the phones.
-    public var spokenCommands: Bool {
-        get { defaults.bool(forKey: "spokenCommands") }
-        set { defaults.set(newValue, forKey: "spokenCommands") }
-    }
+    // Dictation has no spoken commands (#417): a `spokenCommands` value stored by an earlier version is never read, so
+    // a trailing "new paragraph" is inserted as words.
     /// Clean-up (the server’s `correction` flag). Unset follows verified on-computer capability.
     public var correction: Bool {
         get { defaults.object(forKey: "correction") as? Bool ?? true }
@@ -140,6 +137,17 @@ public final class Preferences: @unchecked Sendable {
         guard let health, health.correctionAvailable else { return false }
         if let choice = defaults.object(forKey: "correction") as? Bool { return choice }
         return health.correctionLeavesMachine == false
+    }
+    /// Whether this recording may be rewritten (#417), and how: nil when the server lacks `dictation_organize` or clean-up,
+    /// or when its clean-up destination is another machine the user has not agreed to (`permitsCorrection` false). With
+    /// clean-up off in Settings and the clean-up model on this computer, the user's explicit Rewrite turns correction on
+    /// for that recording only (`promotesCorrection`); the stored clean-up choice never changes.
+    public func rewritePermit(health: Health?) -> RewritePermit? {
+        guard let health, health.dictationOrganize == true, health.correctionAvailable else { return nil }
+        let timeout = health.operationTimeout(.dictationOrganize, fallback: RewritePermit.fallbackTimeout)
+        if permitsCorrection(health: health) { return RewritePermit(promotesCorrection: false, timeout: timeout) }
+        guard health.correctionLeavesMachine == false else { return nil }
+        return RewritePermit(promotesCorrection: true, timeout: timeout)
     }
     /// Whether the HUD offers "Use raw" after a cleaned-up insertion. On by default.
     public var showRawAfterCleanup: Bool {

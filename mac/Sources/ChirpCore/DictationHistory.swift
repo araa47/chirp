@@ -19,6 +19,11 @@ public struct DictationEntry: Codable, Sendable, Equatable, Identifiable, Custom
     public var duration: TimeInterval
     /// The clean-up style id, when clean-up ran.
     public var style: String?
+    /// History's "Rewrite this" result (#417), kept beside `text` and never in its place. Absent from older entries.
+    public var rewritten: String?
+    /// How `text` was produced (`literal` Transcribe or `organize` Rewrite), by its wire name so a value this version
+    /// does not know never stops a day's entries from loading. Use `mode`.
+    public var cleanupMode: String?
 
     public init(id: UUID = UUID(), date: Date, text: String, raw: String? = nil, bundleID: String? = nil, appName: String? = nil,
                 duration: TimeInterval = 0, style: String? = nil) {
@@ -31,6 +36,14 @@ public struct DictationEntry: Codable, Sendable, Equatable, Identifiable, Custom
         self.duration = duration
         self.style = style
     }
+
+    /// How `text` was produced, when clean-up ran: Transcribe (`literal`) or Rewrite (`organize`).
+    public var mode: CleanupMode? {
+        get { cleanupMode.flatMap(CleanupMode.init(rawValue:)) }
+        set { cleanupMode = newValue?.rawValue }
+    }
+    /// The words this entry was transcribed from: what "Rewrite this" rewrites.
+    public var source: String { raw ?? text }
 
     /// Clean-up changed the words: the row shows a "cleaned" badge and the detail a diff.
     public var cleaned: Bool { raw != nil }
@@ -381,8 +394,39 @@ public actor DictationHistoryStore {
 
 public enum HistorySearch {
     public static func matches(_ entry: DictationEntry, _ query: String) -> Bool {
-        [entry.text, entry.raw ?? "", entry.appTitle].contains {
+        [entry.text, entry.raw ?? "", entry.rewritten ?? "", entry.appTitle].contains {
             $0.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        }
+    }
+}
+
+/// How History's "Rewrite this" ended.
+public enum HistoryRewriteOutcome: Equatable, Sendable {
+    /// The rewrite is kept beside the original.
+    case rewritten
+    /// Nothing was stored; the entry is as it was.
+    case failed(HistoryRewriteFailure)
+    /// The entry was deleted meanwhile.
+    case gone
+}
+
+public enum HistoryRewriteFailure: Equatable, Sendable {
+    /// Longer than the server rewrites (`ServerConfig.maxDictationOrganizeChars`).
+    case tooLong
+    /// Clean-up is off on the server (409).
+    case cleanupOff
+    /// The rewrite did not pass its guard or timed out: the server kept the faithful text instead.
+    case notRewritten
+    /// Unreachable, an error or a client timeout.
+    case server
+
+    /// One short line for the History window.
+    public var message: String {
+        switch self {
+        case .tooLong: "Too long to rewrite"
+        case .cleanupOff: "Clean-up is off on your Chirp server"
+        case .notRewritten: "Couldn’t rewrite this faithfully — kept as is"
+        case .server: "Couldn’t reach your Chirp server to rewrite"
         }
     }
 }
@@ -416,14 +460,39 @@ public enum HistorySearch {
         await reload()
     }
 
-    /// "Use raw" put the raw transcript in the field: the entry keeps what is really there now.
+    /// "Use raw" put the raw transcript in the field: the entry keeps what is really there now (and its rewrite).
     public func usedRaw(_ id: UUID) async {
         _ = try? await store.update(id) { entry in
             guard let raw = entry.raw else { return }
             entry.text = raw
             entry.raw = nil
+            entry.mode = nil
         }
         await reload()
+    }
+
+    /// "Rewrite this" (#417): sends the entry's raw transcript (`source`) through `organize` (`POST /v1/dictation/organize`;
+    /// the caller has checked the server's `dictation_organize` and the user's clean-up consent) and keeps a real rewrite
+    /// beside the entry. When the server could only give back the faithful Transcribe text, or failed, nothing changes.
+    /// No text is logged.
+    public func rewrite(_ id: UUID, organize: @Sendable (String) async throws -> DictationOrganizeResponse) async -> HistoryRewriteOutcome {
+        guard let entry = try? await store.entry(id) else { return .gone }
+        let response: DictationOrganizeResponse
+        do { response = try await organize(entry.source) } catch let error as DictationOrganizeError {
+            return .failed(error == .tooLong ? .tooLong : error == .correctionOff ? .cleanupOff : .server)
+        } catch { return .failed(.server) }
+        let text = response.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard response.corrected, response.correctionError == nil, !text.isEmpty else { return .failed(.notRewritten) }
+        return await rewrote(id, text: text) ? .rewritten : .gone
+    }
+
+    /// "Rewrite this" (#417): keeps `rewritten` beside the entry's text and raw transcript, which stay as they are.
+    /// Returns false when the entry is gone.
+    @discardableResult
+    public func rewrote(_ id: UUID, text rewritten: String) async -> Bool {
+        let kept = (try? await store.update(id) { $0.rewritten = rewritten }) ?? false
+        await reload()
+        return kept
     }
 
     /// Deletes one entry and returns it, for Undo.

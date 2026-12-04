@@ -23,6 +23,18 @@ public struct HotkeyGesture: Sendable {
     private var pressedAt: TimeInterval?
     /// Hold-to-talk with a modifier: the delayed press has reached the machine.
     private var armed = false
+    /// ⌥Space during a running dictation turned Rewrite on: this press is used up and neither starts nor stops anything.
+    private var spent = false
+
+    /// What Space does while the modifier-only shortcut is held (#417).
+    public enum SpaceAction: Equatable, Sendable {
+        /// Not ours: Space is a chord as before (⌥Space types a non-breaking space).
+        case none
+        /// The press starts a dictation now, in Rewrite (deliver these events with Rewrite requested).
+        case startRewrite([DictationEvent])
+        /// Turn Rewrite on for the dictation under way; it keeps running.
+        case rewriteOn
+    }
 
     /// `singleKey`: the shortcut is one physical modifier key (`KeyCombo.isSingleModifierKey`), so the other side's key,
     /// which types special characters, never reaches it.
@@ -40,20 +52,47 @@ public struct HotkeyGesture: Sendable {
         guard modifierOnly else { return [.hotkeyDown(at: t)] }
         pressedAt = t
         armed = false
+        spent = false
         return []
+    }
+
+    /// What Space would do now, without changing anything (the event tap asks this to decide whether to swallow it).
+    /// `recording`: a dictation is connecting or listening. Only a modifier-only shortcut held right now has a Space.
+    /// A recording takes it at any time. With none under way, only a press of one physical modifier key (Right ⌥) that
+    /// can start on a hold starts one: on ⌥ (either side) ⌥Space keeps typing a non-breaking space.
+    public func spaceAction(recording: Bool) -> SpaceAction {
+        guard modifierOnly, let start = pressedAt, !spent else { return .none }
+        if recording { return .rewriteOn }
+        guard !armed, opensMicOnPress, needsArmTimer else { return .none }
+        return .startRewrite([.hotkeyDown(at: start)])
+    }
+
+    /// Space went down while the shortcut was held (#417). At the start it arms the press at once (the dictation begins in
+    /// Rewrite); during a recording it turns Rewrite on, and a press that did not start that recording is used up, so its
+    /// release (a tap) or its arm timer never stops it. A press that started it (hold to talk) still ends it on release.
+    public mutating func space(at t: TimeInterval, recording: Bool) -> SpaceAction {
+        switch spaceAction(recording: recording) {
+        case .none: return .none
+        case .rewriteOn:
+            if !armed { spent = true }
+            return .rewriteOn
+        case .startRewrite:
+            armed = true
+            return .startRewrite([.hotkeyDown(at: t)])
+        }
     }
 
     /// The arm timer for the press at `pressedAt` fired: still held alone, so the dictation starts now.
     public mutating func armDue(pressedAt start: TimeInterval, at t: TimeInterval) -> [DictationEvent] {
-        guard needsArmTimer, pressedAt == start, !armed else { return [] }
+        guard needsArmTimer, pressedAt == start, !armed, !spent else { return [] }
         armed = true
         return [.hotkeyDown(at: t)]
     }
 
     public mutating func up(at t: TimeInterval) -> [DictationEvent] {
         guard modifierOnly else { return [.hotkeyUp(at: t)] }
-        defer { pressedAt = nil; armed = false }
-        guard let start = pressedAt else { return [] }
+        defer { pressedAt = nil; armed = false; spent = false }
+        guard let start = pressedAt, !spent else { return [] }
         switch mode {
         case .holdToTalk: return armed ? [.hotkeyUp(at: t)] : []
         case .autoStop:
@@ -66,7 +105,7 @@ public struct HotkeyGesture: Sendable {
     }
 
     public mutating func chord() -> [DictationEvent] {
-        defer { pressedAt = nil; armed = false }
+        defer { pressedAt = nil; armed = false; spent = false }
         guard modifierOnly else { return [.hotkeyChord] }
         return armed ? [.hotkeyChord] : []
     }

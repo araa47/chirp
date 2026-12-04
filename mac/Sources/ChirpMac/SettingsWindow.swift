@@ -98,7 +98,6 @@ final class SettingsWindowController: NSObject, NSTextFieldDelegate {
         s.tokenPresent = ServerConfig.readToken() != nil
         s.launch = LaunchAtLogin.state
         s.privateSession = privateSession?.isActive ?? false
-        s.spokenCommands = settings.spokenCommands
         s.wordWaveform = settings.wordWaveform
         s.notchOffered = ChirpDesign.current == .v2
         s.showInNotch = settings.showInNotch
@@ -458,8 +457,6 @@ final class SettingsWindowController: NSObject, NSTextFieldDelegate {
         form.launch.action = #selector(toggleLaunch(_:))
         form.privateSession.target = self
         form.privateSession.action = #selector(togglePrivateSession(_:))
-        form.spokenCommands.target = self
-        form.spokenCommands.action = #selector(toggleSpokenCommands(_:))
         form.wordWaveform.target = self
         form.wordWaveform.action = #selector(toggleWordWaveform(_:))
         form.showInNotch.target = self
@@ -751,7 +748,6 @@ final class SettingsWindowController: NSObject, NSTextFieldDelegate {
         onAlwaysShowInDockChange?(sender.isToggleOn)
     }
     @objc private func togglePrivateSession(_ sender: NSControl) { privateSession?.setEnabled(sender.isToggleOn); refresh() }
-    @objc private func toggleSpokenCommands(_ sender: NSControl) { settings.spokenCommands = sender.isToggleOn }
     @objc private func toggleWordWaveform(_ sender: NSControl) { settings.wordWaveform = sender.isToggleOn }
     @objc private func toggleShowInNotch(_ sender: NSControl) { settings.showInNotch = sender.isToggleOn }
     @objc private func toggleOfferRaw(_ sender: NSControl) { settings.showRawAfterCleanup = sender.isToggleOn }

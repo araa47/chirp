@@ -26,6 +26,16 @@ public enum HistoryText {
     public static let insertAgain = "Insert Again"
     public static let copy = "Copy"
     public static let copyRaw = "Copy Original"
+    /// "Rewrite this" (#417): the saved raw transcript through Rewrite, kept beside the original.
+    public static let rewriteThis = "Rewrite this"
+    public static let rewriteAgain = "Rewrite again"
+    public static let rewriting = "Rewriting…"
+    public static let rewriteHelp = "Rewrites what you said into clear, organized text and keeps it beside the original"
+    public static let rewritten = "Rewritten"
+    public static let rewriteSaved = "Rewrite saved"
+    public static let said = "What you said"
+    public static let insertedRewrite = "What was inserted (Rewrite)"
+    public static let copyRewrite = "Copy Rewrite"
     public static let addToNotes = "Add to Notes"
     public static let delete = "Delete"
     public static let teach = "Teach Chirp…"
@@ -124,6 +134,12 @@ public struct HistoryToast: Equatable, Sendable {
     @ObservationIgnored public var onDelete: (UUID) -> Void = { _ in }
     @ObservationIgnored public var onRestore: (DictationEntry) -> Void = { _ in }
     @ObservationIgnored public var onOpenSettings: () -> Void = {}
+    /// "Rewrite this" (#417): the window controller rewrites the entry and calls `rewriteFinished`.
+    @ObservationIgnored public var onRewrite: (DictationEntry) -> Void = { _ in }
+    /// The server offers Rewrite and the user may send text to its clean-up (`Preferences.rewritePermit`).
+    public var canRewrite = false
+    /// Entries being rewritten now.
+    public var rewriting: Set<UUID> = []
     /// Teach Chirp: the entry, and what the user says it should have been.
     @ObservationIgnored public var onTeach: (DictationEntry, String) -> Void = { _, _ in }
     /// Learn from my edits is on (Teach Chirp is offered).
@@ -162,6 +178,27 @@ public struct HistoryToast: Equatable, Sendable {
     public func copy(_ entry: DictationEntry, raw: Bool = false) {
         onCopy(raw ? entry.raw ?? entry.text : entry.text)
         flash = "Copied"
+    }
+
+    /// Copies one of an entry's versions (raw, transcribed or rewritten).
+    public func copy(text: String) {
+        onCopy(text)
+        flash = "Copied"
+    }
+
+    public func rewrite(_ entry: DictationEntry) {
+        guard canRewrite, !rewriting.contains(entry.id) else { return }
+        rewriting.insert(entry.id)
+        onRewrite(entry)
+    }
+
+    public func rewriteFinished(_ id: UUID, _ outcome: HistoryRewriteOutcome) {
+        rewriting.remove(id)
+        switch outcome {
+        case .rewritten: flash = HistoryText.rewriteSaved
+        case .failed(let failure): flash = failure.message
+        case .gone: break
+        }
     }
 
     public func beginTeaching(_ entry: DictationEntry) {
