@@ -29,7 +29,7 @@ from .devices import Credentials, direct_loopback, encode
 from .engine import EngineWorker
 from .learned import parse_learned
 from .managed_cleanup import ManagedCleanup
-from .profiles import LIVE_NOTES_ID, MAX_PROMPT_CHARS
+from .profiles import DICTATION_REWRITE_ID, LIVE_NOTES_ID, MAX_PROMPT_CHARS
 from .retention import Retention
 from .speakers import SpeakerLabels
 from .voices import (
@@ -45,12 +45,18 @@ from .voices import (
 
 log = logging.getLogger("chirp")
 MAX_CONTEXT_CHARS = 500
+MAX_DICTATION_ORGANIZE_CHARS = 32_000
+# A JSON-escaped supplementary Unicode code point takes up to twelve bytes.
+MAX_DICTATION_ORGANIZE_BODY = MAX_DICTATION_ORGANIZE_CHARS * 12 + 1024
 SPEAKER_SESSION = re.compile(r"[A-Za-z0-9_-]{16,64}")
 MESSAGES = {
     "auth": "Authentication required",
     "busy": "Speech engine busy; retry shortly",
     "too_long": "Maximum utterance is 120 seconds",
     "bad_request": "Invalid correction prompt",
+    "bad_dictation": "Expected a non-empty raw transcript",
+    "dictation_too_long": "Maximum Rewrite input is 32,000 characters",
+    "correction_off": "Rewrite needs correction enabled on the server",
     "bad_audio": "Invalid audio or control frame",
     "engine": "Speech engine unavailable",
     "unsupported": "keep_loaded requires managed correction mode",
@@ -150,6 +156,13 @@ def bearer(headers):
     return token if scheme.lower() == "bearer" else ""
 
 
+def cleanup_mode(control, previous=None):
+    value = control.get("cleanup_mode", previous)
+    if "cleanup_mode" in control and value not in ("auto", "literal", "organize"):
+        raise AudioError("bad_request")
+    return value
+
+
 class Utterance:
     def __init__(self, ws, worker, settings, corrector, retention, speakers=None):
         self.ws, self.worker, self.settings = ws, worker, settings
@@ -166,6 +179,7 @@ class Utterance:
         self.offset = 0
         self.seq = 0
         self.correction = False
+        self.cleanup_mode = None
         self.profile = "default"
         self.instructions = ""
         self.correction_prompt = None
@@ -192,6 +206,7 @@ class Utterance:
         self.disconnected = False
 
     async def start(self, control):
+        self.cleanup_mode = cleanup_mode(control)
         if "correction_prompt" in control:
             prompt = control["correction_prompt"]
             if not isinstance(prompt, str) or len(prompt) > MAX_PROMPT_CHARS:
@@ -236,13 +251,11 @@ class Utterance:
             ):
                 raise AudioError()
             self.speaker_session = labels["session"]
-        helper = getattr(self.corrector, "managed", None)
-        managed = helper if isinstance(helper, ManagedCleanup) else None
-        if control.get("correction", False) and managed is not None:
+        if control.get("correction", False):
             # Managed cleanup: begin the cold load while the user is still speaking.
             # This never delays the ack, partials or ASR, and never counts against
             # an utterance's correction timeout; only a final may wait for the load.
-            managed.prewarm()
+            self.prewarm()
         await asyncio.wait_for(
             self.worker.lease.acquire(retranscribe=self.retranscribe),
             self.settings.retranscribe_queue_timeout
@@ -273,6 +286,34 @@ class Utterance:
             if not isinstance(context, str) or len(context) > MAX_CONTEXT_CHARS:
                 raise AudioError("bad_request")
             self.context = context or None
+
+    def prewarm(self):
+        helper = getattr(self.corrector, "managed", None)
+        if isinstance(helper, ManagedCleanup):
+            helper.prewarm()
+
+    @property
+    def supports_rewrite(self):
+        return self.profile != LIVE_NOTES_ID and not self.retranscribe and not self.speaker_session
+
+    def stop(self, control):
+        self.set_context(control)
+        self.cleanup_mode = cleanup_mode(control, self.cleanup_mode)
+        if "correction" not in control:
+            return
+        correction = control["correction"]
+        if not isinstance(correction, bool):
+            raise AudioError("bad_request")
+        if not correction:
+            self.correction = False
+        elif (
+            not self.correction
+            and self.supports_rewrite
+            and control.get("cleanup_mode") == "organize"
+            and self.settings.correction.enabled
+        ):
+            self.correction = True
+            self.prewarm()
 
     def add(self, chunk):
         if len(chunk) >= MAX_FRAME or not chunk or len(chunk) % 2:
@@ -415,9 +456,14 @@ class Utterance:
                 self.speakers.measure(self.speaker_session, bytes(self.pcm))
             )
         enabled = self.correction and self.settings.correction.enabled and bool(raw)
+        mode = self.cleanup_mode if self.supports_rewrite else None
+        rewrite = enabled and mode == "organize"
         if enabled:
             self.seq += 1
-            message = {"type": "correcting", "seq": self.seq, "raw": raw, "profile": self.profile}
+            profile = DICTATION_REWRITE_ID if rewrite else self.profile
+            if self.token is not None:
+                self.token.profile = profile
+            message = {"type": "correcting", "seq": self.seq, "raw": raw, "profile": profile}
             self.add_words(message, words)
             await self.ws.send_json(message)
         if self.cancelled:
@@ -438,6 +484,8 @@ class Utterance:
                 context=self.context,
                 learned=self.learned,
                 dictation=self.dictation,
+                cleanup_mode=mode,
+                literal=self.settings.correction.profile(self.profile).rewrites,
             )
         )
         try:
@@ -513,12 +561,19 @@ async def make_final(
     context=None,
     learned=None,
     dictation=False,
+    cleanup_mode=None,
+    literal=False,
 ):
     finalized = (time.perf_counter() - started) * 1000
     correction_started = time.perf_counter()
-    if enabled:
+    rewrite = enabled and cleanup_mode == "organize"
+    if rewrite:
+        result = await corrector.organize(raw, profile, instructions, correction_prompt, learned)
+    elif enabled:
         args = (raw, profile, instructions)
         extra = {"context": context} if context and profile == LIVE_NOTES_ID else {}
+        if literal:
+            extra["literal"] = True
         if learned and profile != LIVE_NOTES_ID:
             extra["learned"] = learned
         result = (
@@ -547,6 +602,10 @@ async def make_final(
     if words is not None:
         # Timings describe `raw`; cleaned text cannot map onto the audio word for word.
         final["words"] = [word.payload() for word in words]
+    if enabled and cleanup_mode is not None:
+        final["cleanup_mode"] = "organize" if rewrite and result.error is None else "literal"
+    if rewrite:
+        final["profile"] = DICTATION_REWRITE_ID
     return final
 
 
@@ -699,6 +758,7 @@ def create_app(settings=None, engine=None, token=None, corrector=None, speakers=
                 # Effective configured budgets, in seconds; additive to the frozen v1 API.
                 "operation_deadlines": {
                     "dictation": correction.timeout,
+                    "dictation_organize": correction.dictation_organize_timeout,
                     "notes_correction": correction.notes_timeout,
                     "notes_structure": correction.structure_timeout,
                     "notes_reorganize": correction.reorganize_timeout,
@@ -707,6 +767,7 @@ def create_app(settings=None, engine=None, token=None, corrector=None, speakers=
                 "correction_keep_loaded": keep["value"],
                 **device_field(credential, value),
                 "correction_loaded": bool(managed and managed.loaded),
+                "dictation_organize": True,
                 "notes_structure": True,
                 # The hidden `live_notes` style for Live Notes segments exists.
                 "notes_correction": True,
@@ -797,6 +858,51 @@ def create_app(settings=None, engine=None, token=None, corrector=None, speakers=
             # Load immediately in the background; while on, it never idle-unloads.
             managed.prewarm()
         return JSONResponse(correction_settings_payload())
+
+    async def dictation_organize(request: Request):
+        if (refusal := reject(request.headers)) is not None:
+            return refusal
+        source = credential.source(bearer(request.headers), request.scope)
+        with activity.track(source, None, "dictation_organize") as token:
+            try:
+                body = bytearray()
+                async for chunk in request.stream():
+                    if len(body) + len(chunk) > MAX_DICTATION_ORGANIZE_BODY:
+                        raise AudioError("dictation_too_long")
+                    body.extend(chunk)
+                fields = json.loads(body)
+                raw = fields.get("raw") if isinstance(fields, dict) else None
+                if not isinstance(raw, str) or not raw.strip() or set(fields) != {"raw"}:
+                    raise AudioError("bad_dictation")
+                if len(raw) > MAX_DICTATION_ORGANIZE_CHARS:
+                    raise AudioError("dictation_too_long")
+                raw.encode("utf-8")  # Reject unpaired JSON surrogate escapes.
+            except ValueError as exc:
+                token.outcome = exc.code if isinstance(exc, AudioError) else "bad_dictation"
+                return JSONResponse(error(token.outcome), status_code=400)
+            if not config.enabled:
+                token.outcome = "correction_off"
+                return JSONResponse(error(token.outcome), status_code=409)
+            token.profile = DICTATION_REWRITE_ID
+            if managed is not None:
+                managed.prewarm()
+            result = await corrector.organize(raw)
+            token.outcome = failure(result.error)
+            token.corrected = result.corrected
+            log.info(
+                "dictation_organize chars=%d output_chars=%d outcome=%s",
+                len(raw),
+                len(result.text),
+                token.outcome,
+            )
+            return JSONResponse(
+                {
+                    "raw": raw,
+                    "text": result.text,
+                    "corrected": result.corrected,
+                    "correction_error": result.error,
+                }
+            )
 
     async def notes_pass(request: Request, kind, validate, run, respond):
         """Shared by the notes endpoints: stateless, no engine lease, no retention, and one
@@ -1335,7 +1441,7 @@ def create_app(settings=None, engine=None, token=None, corrector=None, speakers=
                     await utterance.close()
                     utterance = None
                 elif kind == "stop" and utterance:
-                    utterance.set_context(message)
+                    utterance.stop(message)
                     final, raced, pending = await finalize(ws, utterance)
                     # A cancelled utterance sends nothing: no final, no error; the
                     # socket stays usable for the next start.
@@ -1380,6 +1486,7 @@ def create_app(settings=None, engine=None, token=None, corrector=None, speakers=
             Route("/v1/correction/profiles", profiles),
             Route("/v1/correction/settings", correction_settings, methods=["GET", "PUT"]),
             Route("/v1/transcribe", transcribe, methods=["POST"]),
+            Route("/v1/dictation/organize", dictation_organize, methods=["POST"]),
             Route("/v1/notes/structure", notes_structure, methods=["POST"]),
             Route("/v1/notes/reorganize", notes_reorganize, methods=["POST"]),
             Route("/v1/notes/edit", notes_edit_route, methods=["POST"]),

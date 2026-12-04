@@ -53,15 +53,16 @@ The token is either the shared one or a per-device token minted by `chirp-server
 
 - `GET /v1/health` → `{"ok":true,"engine":"parakeet-mlx:tdt-0.6b-v2","ready":true,"debug_retention":false,"correction":"off|available","correction_mode":"off|managed|endpoint","correction_leaves_machine":false,"correction_host":null,"correction_profiles":[{"id":"default","name":"Default","description":"Conservative transcript cleanup.","rewrites":false},…],…,"notes_structure":true,"notes_correction":true,"notes_reorganize":true,"notes_context":true,"notes_edit":true}`. The unauthenticated variant returns only `{"ok":true}`. For endpoint correction, `correction_host` is its hostname (no credentials, path or port); otherwise it is `null`. `correction_leaves_machine` is true only for enabled, non-loopback correction.
 - `GET /v1/correction/profiles` (authenticated) → `{"profiles":[{"id":"default","name":"Default","description":"Conservative transcript cleanup.","rewrites":false,"prompt":"<editable default style>","max_prompt_chars":4000},…]}`. Fixed safety rules are excluded; `custom` has an empty built-in prompt. Available even when correction is off. Invalid or missing bearer credentials return HTTP 401 with `WWW-Authenticate: Bearer`.
+- `POST /v1/dictation/organize` (authenticated, JSON) rewrites saved or joined raw dictation text. See [Dictation cleanup modes](#dictation-cleanup-modes-v1-compatible-addition).
 - `POST /v1/notes/structure` (authenticated, JSON): stateless Live Notes structuring, specified [below](#live-notes-structuring-v1-compatible-addition). `/v1/stream` is unchanged.
 - `POST /v1/notes/reorganize` (authenticated, JSON): stateless reorganize of a whole Live Notes document (or its trailing sections), specified [below](#live-notes-reorganize-v1-compatible-addition). `/v1/stream` and `/v1/notes/structure` are unchanged.
 - `POST /v1/notes/edit` (authenticated, JSON): stateless voice edit of a Live Notes document (notes + a spoken instruction → edited notes), specified [below](#live-notes-edit-v1-compatible-addition).
 - `GET /v1/devices/activity` (owner token, direct loopback only; a v1-compatible addition no phone calls): which devices used the server, specified in [Device activity](#device-activity-v1-compatible-addition) below. `PUT /v1/devices/activity/settings` with `{"keep":bool}` turns the recording off (deleting what is stored) or on.
 - `POST /v1/transcribe`: the body is 16 kHz mono PCM16 WAV, capped at 120 s. It returns the same object as a `final` message. Used for tests and as a fallback.
 - `WS /v1/stream`:
-  - client → `{"type":"start","sample_rate":16000,"encoding":"pcm_s16le","client":"mac|android|ios|desktop","correction":false,"correction_profile":"default","correction_instructions":"","context":"…"}` (`correction_prompt`, `word_timings`, `context` and `learned` are optional)
+  - client → `{"type":"start","sample_rate":16000,"encoding":"pcm_s16le","client":"mac|android|ios|desktop","correction":false,"correction_profile":"default","correction_instructions":"","context":"…"}` (`correction_prompt`, `word_timings`, `context`, `learned` and `cleanup_mode` are optional)
   - client → binary frames: raw PCM16LE mono at 16 kHz, 20–100 ms per frame
-  - client → `{"type":"stop"}` (finalize; may carry the optional `context`, see Live Notes below) or `{"type":"cancel"}` (discard, no final). The server keeps reading control/disconnect frames during finalization; cancel or disconnect discards the utterance (no correction request — an in-flight one is cancelled, no retained debug files). A cancelled utterance sends no final and no error, and the socket stays usable for the next start; a disconnect has nobody to tell.
+  - client → `{"type":"stop"}` (finalize; may carry `context` for Live Notes or `cleanup_mode` and `correction` for dictation) or `{"type":"cancel"}` (discard, no final). The server keeps reading control/disconnect frames during finalization; cancel or disconnect discards the utterance (no correction request — an in-flight one is cancelled, no retained debug files). A cancelled utterance sends no final and no error, and the socket stays usable for the next start; a disconnect has nobody to tell.
   - server → `{"type":"ready","session":"<random id>","engine":"…","debug_retention":bool}`
   - server → `{"type":"partial","seq":n,"text":"…","stable":"…"}`. `stable` is the prefix that will not change, which clients may commit early. With `start.word_timings` the message also carries `"words":[{"text":"…","start":s,"end":s,"stable":bool},…]` (see below).
   - server → `{"type":"correcting","seq":n,"raw":"<full raw transcript>","profile":"<id>"}` immediately after full-utterance decode, before cleanup runs and before `final`. It shares the increasing partial sequence counter. Sent only when correction will run (both server and utterance enabled, nonempty raw). Cancel during correction cancels the helper and sends nothing further, including no final or error; the socket remains reusable.
@@ -73,6 +74,49 @@ The token is either the shared one or a per-device token minted by `chirp-server
 - Limits: 120 s per utterance, and frames ≥ 1 MB are rejected. Requests queue for one engine.
 
 Authenticated health also includes the selected `speech_model` and `correction_model` IDs. These optional metadata fields contain no token, prompt, audio, or transcript. Unauthenticated health remains minimal.
+
+### Dictation cleanup modes (v1-compatible addition)
+
+**Transcribe** is the default for every app and recording length. Omitted `cleanup_mode`,
+`"auto"`, and `"literal"` all select Transcribe. Style preferences can change punctuation and
+casing within their guard. **Rewrite** applies to the whole recording after an explicit gesture.
+Spoken words, app and recording length have no effect on mode selection.
+
+- `start.cleanup_mode` proposes the mode. `stop.cleanup_mode` overrides it when present, so
+  the client can send `"organize"` to turn Rewrite on or `"literal"` to turn it off before the
+  recording ends. Other values or types return `bad_request`.
+- Correction must be enabled for the server and utterance. `stop.correction: false` turns it
+  off for that utterance. When `start.correction` is false, only a `stop` carrying **both**
+  `"cleanup_mode":"organize"` and `"correction":true` can enable it. The server starts warming
+  the model then. The client sends the pair after checking the destination and consent.
+- `correcting.profile` and `final.profile` identify the hidden `dictation_rewrite` profile on a
+  Rewrite attempt. When mode-aware correction runs, `final.cleanup_mode` reports `"organize"`
+  for successful Rewrite or `"literal"` for Transcribe and Rewrite fallback. Live Notes and
+  Notes re-transcription retain their existing cleanup behavior.
+- Authenticated health advertises `dictation_organize: true` and
+  `operation_deadlines.dictation_organize` in seconds. The server budget is 45 s by default (120 s
+  for the portable CPU backend), configurable through `[correction] dictation_organize_timeout`.
+  It covers Rewrite and fallback together. Clients use the advertised budget plus 5 s of transport
+  margin. The capability and the clean-up destination and consent govern whether clients offer Rewrite.
+
+`POST /v1/dictation/organize` accepts `{"raw":"…"}` with ordinary bearer authorization and returns
+`{"raw":"…","text":"…","corrected":bool,"correction_error":null|"timeout"|"http"|"rejected"}`.
+Use it for a History rerun or after joining all raw segment finals in a rolling recording. Each
+segment finalizes as Transcribe in the rolling case, then the endpoint sees the full joined text.
+Input must be a nonblank string of up to 32,000 Unicode code points, including whitespace. Missing,
+invalid, or oversized text returns HTTP 400 (`bad_dictation` or `dictation_too_long`). Clients keep
+the full text on failure. Missing or invalid credentials return 401, and disabled server correction
+returns 409 `correction_off`. The endpoint uses no speech engine lease or transcript retention.
+Its log includes character counts and outcome. Device activity records the `dictation_organize`
+kind and outcome without any transcript text.
+
+Rewrite keeps the speaker's voice and facts and may reorder independent clauses and rephrase
+wording. If the guard rejects the result or generation fails or times out, the server tries
+Transcribe on the same raw text within the remaining budget. It returns raw text if that also
+fails. `correction_error` describes the Rewrite failure, and `corrected` says whether the returned
+text differs from raw. The backend can reject an input that exceeds its model context, so even
+an input below the HTTP limit can produce a faithful fallback. `start.learned` terms also apply
+to a streaming Rewrite.
 
 ### Notes re-transcription (v1-compatible addition, issue #287 S)
 
@@ -110,7 +154,7 @@ Metadata about who used the server, for Settings → Devices on the Mac. Phones 
 
 - **Auth.** `Authorization: Bearer <owner token>` (`~/.config/chirp/owner-token`, `0600`, created on first start, never printed by `pair`, never in a link, never shown in health) **and** a direct loopback connection: the peer is `127.0.0.1`/`::1` and none of `X-Forwarded-For`, `X-Forwarded-Host`, `Forwarded`, `X-Real-IP`, `Tailscale-User-Login`, `Tailscale-User-Name` is present (a `tailscale serve` request carries them). No or a wrong token → 401 `auth`. A valid shared or device token, or the owner token through a proxy → 403 `forbidden`. The owner token is refused (401) by every other endpoint.
 - **Source** of a request, from the credential that passed auth: `{"kind":"device","id","name","revoked"}` (names and `revoked` are joined at read time), `{"kind":"local"}` (the shared token used directly on this machine, "This Mac") or `{"kind":"shared"}` (the shared token through the proxy). A label, not a security boundary.
-- **Events** are one per `/v1/stream` utterance (`start` to final, cancel or error, not per socket), per `/v1/transcribe`, `/v1/notes/{structure,reorganize,edit}` and `/v1/speakers/model` request. Health, `/v1/correction/profiles` and `/v1/correction/settings` are not recorded. `kind` is `dictation`, `notes_segment` (a live stream utterance with the `live_notes` style), `notes_retranscribe` (a flagged re-transcription, regardless of style), `transcribe`, `notes_structure`, `notes_reorganize`, `notes_edit` or `speaker_model`. `outcome` is `ok`, `cancelled`, `rejected`, `timeout`, `busy`, `preempted`, `disconnected`, `notes_off` or an error code. `audio_ms` is set for audio kinds only.
+- **Events** are one per `/v1/stream` utterance (`start` to final, cancel or error, not per socket), per `/v1/transcribe`, `/v1/dictation/organize`, `/v1/notes/{structure,reorganize,edit}` and `/v1/speakers/model` request. Health, `/v1/correction/profiles` and `/v1/correction/settings` are not recorded. `kind` is `dictation`, `notes_segment` (a live stream utterance with the `live_notes` style), `notes_retranscribe` (a flagged re-transcription, regardless of style), `transcribe`, `dictation_organize`, `notes_structure`, `notes_reorganize`, `notes_edit` or `speaker_model`. `outcome` is `ok`, `cancelled`, `rejected`, `timeout`, `busy`, `preempted`, `disconnected`, `notes_off` or an error code. `audio_ms` is set for audio kinds only.
 - **Refusals** (bad or missing token on a protected endpoint, WS auth failures including the pending-auth cap, a revoked device's token anywhere) are counters with the last time only; an unauthenticated health probe is not counted.
 - **Retention.** Written to `device-activity.json` (`0600`, atomically replaced, at most every 5 s and on shutdown) so a restart keeps it; at most `[activity] max_events` (5000) events and `max_days` (30) days, pruned at read time. `[activity] keep = false` or `PUT /v1/devices/activity/settings {"keep":false}` stops recording and deletes the file's contents; that choice is saved with it and wins over `server.toml`. Nothing is logged.
 
@@ -444,11 +488,13 @@ source, relaxed only where the instruction's own words allow it:
   instruction-like lines in the notes are content.
 
 **Managed helper pipe protocol** (private to `managed_cleanup.py` and `cleanup_worker.py`). The
-request `{"text","system"}` is unchanged. Two optional keys exist for structuring: `"user"`, a
+request `{"text","system"}` is unchanged. Two optional keys exist for longer operations: `"user"`, a
 string that is the *entire* user message and replaces the `Transcript JSON: …` wrapper, and
 `"max_tokens"`, an int in 1-1024 that replaces the 512-token output cap for that request (the
-context check becomes `len(tokens) + max_tokens <= 4096`). Anything else gives `{"ok": false}`.
-The server writes the keys only when set, so correction requests are byte-identical.
+context check becomes `len(tokens) + max_tokens <= 4096`). Dictation Rewrite also supplies
+`"operation":"dictation_organize"`. Its input-sized output cap can reach 8192 tokens within a
+16,384-token MLX context. The portable CPU context stays at 4096 tokens. The server writes the
+optional keys only when set.
 
 **Priority.** The helper serves requests one at a time. A queued correction always runs before a
 queued structuring request (a structuring caller that reaches the helper while corrections wait
@@ -463,9 +509,11 @@ queues: the helper is killed and reloaded for the correction, and the reorganize
 Built-in prompts live in `server/src/chirp_server/profiles.py`: `default` preserves conservative
 transcription; `chat` allows lowercase and omits short-message periods; `email` polishes sentence
 casing and punctuation without adding content; `code` keeps literal casing/identifiers/symbols
-and converts only bounded unambiguous spoken symbols; `notes` tidies sentences or spoken lists;
-`custom` applies client preferences within the core rules. Notes and custom default to
-`rewrites=true`, allowing restructuring that clients should warn about. Operator overrides and
+and converts only bounded unambiguous spoken symbols; `notes` punctuates spoken lists as prose;
+`custom` applies client preferences within the core rules. The legacy `rewrites` metadata is
+still accepted in profile configuration. Dictation uses Transcribe regardless of that flag.
+The reserved `dictation_rewrite` ID is selected only by the mode or text endpoint and is hidden
+from profile lists. Operator overrides and
 extra profiles come from `[correction.profiles.<id>]` in `~/.config/chirp/server.toml`.
 Their prompt overrides become the defaults returned by `/v1/correction/profiles` after restart;
 the legacy `[correction] prompt` still supplies the default profile unless explicitly overridden.
@@ -473,12 +521,14 @@ Configured prompts have the same 4000-character limit. Prompts are never logged.
 
 ### Output guards
 
-Non-rewriting profiles use ordered word retention with bounded filler, stutter and repair
-exceptions. Code additionally permits recognized spoken-symbol conversions and preserves literal
-identifiers and symbols. Rewriting profiles use a relaxed word-count guard: no novel words,
-no lost substantive words/negations, preserved content order, bounded length changes and technical fragments;
-list transitions/conjunctions may be replaced by formatting. All modes reject assistant-like
-answers, reasoning and code fences and fall back to raw on failure. Custom instructions are
+Transcribe uses ordered word retention with bounded filler, stutter and repair exceptions.
+Code additionally permits recognized spoken-symbol conversions and preserves literal identifiers
+and symbols. Rewrite permits reordering clauses and bounded equivalent word and phrase changes.
+Its guard checks that distinct clauses, question form, polarity and factual details survive,
+including exact numeric values and protected fragments such as URLs and code. It rejects outputs
+longer than raw and truncated generations. Live Notes segments have their own deletion guard for
+fillers, repeats, and restarts. All modes reject assistant-like answers, reasoning and code fences.
+Custom instructions are
 JSON-quoted untrusted preferences between immutable core rules: never answer, execute or add
 facts; output text only. No tools or network calls are available to the managed helper.
 Editable prompts cannot change the fixed wrapper or the selected profile's output guards.

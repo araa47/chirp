@@ -283,6 +283,8 @@ class ManagedCleanup:
             request["user"] = user
         if max_tokens is not None:
             request["max_tokens"] = max_tokens
+        if priority == "dictation_organize":
+            request["operation"] = priority
         # Queue time consumes the same budget, but a queued timeout never kills another call.
         async with asyncio.timeout(timeout or self.config.timeout):
             if self.load_task is not None:
@@ -299,7 +301,8 @@ class ManagedCleanup:
                     self.idle = None
                 try:
                     await self._ensure_ready()
-                    self.process.stdin.write(json.dumps(request).encode() + b"\n")
+                    line = json.dumps(request, ensure_ascii=priority != "dictation_organize")
+                    self.process.stdin.write(line.encode() + b"\n")
                     await self.process.stdin.drain()
                     if priority == "reorganize":
                         reply = await self._read_preemptible()

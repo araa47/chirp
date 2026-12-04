@@ -39,6 +39,7 @@ def test_health_redaction(client, settings):
         "correction_profiles": [profile.metadata() for profile in BUILTINS.values()],
         "operation_deadlines": {
             "dictation": settings.correction.timeout,
+            "dictation_organize": settings.correction.dictation_organize_timeout,
             "notes_correction": settings.correction.notes_timeout,
             "notes_structure": settings.correction.structure_timeout,
             "notes_reorganize": settings.correction.reorganize_timeout,
@@ -46,6 +47,7 @@ def test_health_redaction(client, settings):
         },
         "correction_keep_loaded": False,
         "correction_loaded": False,
+        "dictation_organize": True,
         "notes_structure": True,
         "notes_correction": True,
         "notes_reorganize": True,
