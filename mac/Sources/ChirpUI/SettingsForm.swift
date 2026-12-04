@@ -26,7 +26,6 @@ public struct SettingsState: Sendable {
     public var tokenPresent = true
     public var launch: LaunchState = .off
     /// Dictation: the HUD's word waveform (each word's audio above it). Off by default.
-    public var spokenCommands = false
     public var privateSession = false
     public var wordWaveform = false
     /// Dictation: "Show in the notch", offered only under the v2 design (`notchOffered`). On by default.
@@ -164,7 +163,7 @@ public enum SettingsTab: String, CaseIterable, Sendable {
         case .general: ["startup", "launch at login", "dock", "permissions", "microphone", "accessibility", "setup"]
         case .dictation: ["shortcuts", "hotkey", "hold to talk", "auto-stop", "stop", "silence", "keep listening", "continuous",
                           "pause", "music", "media", "return", "word waveform",
-                          "sounds", "volume", "input device", "use raw", "new note", "spoken commands", "new line", "new paragraph"]
+                          "sounds", "volume", "input device", "use raw", "new note"]
         case .privacy: ["history", "dictation history", "recent dictations", "retention", "clear", "privacy", "learn",
                         "learned", "edits", "vocabulary", "terms", "private session", "never keep", "excluded"]
         case .cleanup: ["style", "prompts", "per-app", "insert raw", "review changes", "undo", "polish"]
@@ -285,7 +284,6 @@ public final class SettingsForm {
     public let autoReorganize = SettingsToggle.make("Organize automatically")
     /// Dictation › History: keep dictations (on by default), for how long, the apps never kept, and the window/Clear.
     public let privateSession = SettingsToggle.make("Private session")
-    public let spokenCommands = SettingsToggle.make("Spoken commands")
     public let historyEnabled = SettingsToggle.make(HistorySettingsText.keep)
     public let historyRetention = NSPopUpButton(frame: .zero, pullsDown: false)
     public let historyApps = HistoryAppsList()
@@ -481,7 +479,6 @@ public final class SettingsForm {
                 row(nil, pauseMedia, help: Self.help("Pauses music or a video while you dictate, so you're heard clearly, and plays it again when you stop. Chirp never starts anything that wasn't playing.")),
                 row(nil, wordWaveform, help: Self.help("Draws each word's audio above it as you speak, so you can see what was heard.")),
                 notchRow,
-                row(nil, spokenCommands, help: Self.help("Off by default. Say “new line” or “new paragraph” at the end of a dictation to insert line breaks.")),
                 row("Press Return", autoEnter, help: Self.help("Sends a chat message after inserting. Hold ⇧ when you stop to skip it. Chat apps are those set to the Chat style.")),
             ]),
             SettingsSection("Sounds", [
@@ -720,7 +717,6 @@ public final class SettingsForm {
             serverURL.stringValue = s.serverURL
             launch.state = s.launch == .on ? .on : .off
             launch.isEnabled = s.launch != .unavailable
-            spokenCommands.state = s.spokenCommands ? .on : .off
             wordWaveform.state = s.wordWaveform ? .on : .off
             showInNotch.state = s.showInNotch ? .on : .off
             showInNotchRow?.isHidden = !s.notchOffered

@@ -9,12 +9,19 @@ from dataclasses import dataclass
 
 import httpx
 
+from .cleanup_worker import REWRITE_MAX_OUTPUT
 from .config import CorrectionConfig
 from .known_terms import respell
 from .learned import Learned
 from .managed_cleanup import ManagedCleanup
 from .profiles import DEFAULT_PROMPT as DEFAULT_PROMPT
-from .profiles import LIVE_NOTES_ID, MAX_PROMPT_CHARS, system_prompt
+from .profiles import (
+    DICTATION_FIDELITY_PROMPT,
+    DICTATION_REWRITE,
+    LIVE_NOTES_ID,
+    MAX_PROMPT_CHARS,
+    system_prompt,
+)
 
 OPENERS = (
     "sure",
@@ -37,7 +44,7 @@ class CorrectionResult:
     error: str | None = None
 
 
-def rejected(raw: str, text: str, finish, profile=None, user_terms=()) -> bool:
+def invalid_completion(raw: str, text: str, finish) -> bool:
     if not text or finish not in {"stop", "eos"}:
         return True
     if any(
@@ -55,22 +62,29 @@ def rejected(raw: str, text: str, finish, profile=None, user_terms=()) -> bool:
     if len(text) > max(len(raw) * 2.5, len(raw) + 200):
         return True
     source = re.sub(r"^(?:(?:um|uh|er|ah|like|you know)[\s,]+)+", "", raw.lower())
-    if any(text.lower().startswith(op) and not source.startswith(op) for op in OPENERS):
+    return any(text.lower().startswith(op) and not source.startswith(op) for op in OPENERS)
+
+
+def rejected(raw: str, text: str, finish, profile=None, user_terms=(), *, literal=False) -> bool:
+    if invalid_completion(raw, text, finish):
         return True
     # A known-term respelling ("clawed code" -> "Claude Code"), or one of the user's own exact
     # heard -> term respellings, is the one licensed substitution.
     fixed = respell(raw, user_terms)
-    return not (_guard(raw, text, profile) or (fixed != raw and _guard(fixed, text, profile)))
+    return not (
+        _guard(raw, text, profile, literal)
+        or (fixed != raw and _guard(fixed, text, profile, literal))
+    )
 
 
-def _guard(raw: str, text: str, profile) -> bool:
+def _guard(raw: str, text: str, profile, literal: bool) -> bool:
     if profile and profile.id == LIVE_NOTES_ID:
         return notes_faithful(raw, text)
-    if profile and profile.rewrites:
+    if profile and profile.rewrites and not literal:
         return rewrite_faithful(raw, text)
     if profile and profile.id == "code":
         return code_faithful(raw, text)
-    return faithful(raw, text)
+    return len(LIST_MARKER.findall(text)) <= len(LIST_MARKER.findall(raw)) and faithful(raw, text)
 
 
 # Only these bounded value repairs may bypass word retention. Ambiguous repairs
@@ -421,6 +435,66 @@ def rewrite_faithful(raw: str, text: str) -> bool:
     return protected_fragments(raw, text)
 
 
+LIST_MARKER = re.compile(r"(?m)^\s*(?:[-*+•]|\d+[.)])(?=\s)")
+REWRITE_LITERAL = re.compile(
+    r"https?://[^\s]+|`[^`\n]+`|\b\w+\([^()\n]*\)|\b\w+_\w+\b|"
+    r"(?<!\w)[+\-−]?[$€£¥]?\d+(?:[.,:/-]\d+)*(?:[%‰°]|[A-Za-z]+)?|"
+    r"(?<!\w)--?[A-Za-z][\w-]*|\b[\w-]+(?:[./][\w-]+)+\b|"
+    r"\b[a-z]\w*[A-Z]\w*\b|[=+*/<>%$€£¥\[\]{}|\\]"
+)
+REWRITE_VALUE_WORDS = (
+    NUMBER_WORDS
+    | VALUE_GROUPS[0]
+    | (VALUE_GROUPS[1] - {"may", "march"})
+    | frozenset(
+        "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth "
+        "thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth twentieth "
+        "thirtieth billion trillion today tomorrow yesterday tonight".split()
+    )
+)
+
+
+def rewrite_anchors(text: str) -> tuple[set[str], set[str], set[str], bool]:
+    words = set()
+    names = set()
+    for match in WORD.finditer(text):
+        token = match.group()
+        word = token.casefold().replace("’", "'")
+        words.add(word)
+        if len(token) > 1 and token[0].isupper() and not word.startswith("i'"):
+            previous = match.start() - 1
+            while previous >= 0 and text[previous] in " \t":
+                previous -= 1
+            if token.isupper() or (previous >= 0 and text[previous] not in ".!?;:\n-•"):
+                names.add(word.removesuffix("'s"))
+    literals = {match.group().rstrip(".,!?") for match in REWRITE_LITERAL.finditer(text)}
+    return words, names, literals, bool(words & NEGATION_WORDS)
+
+
+def rewrite_source(raw: str, text: str, finish, user_terms=()) -> str | None:
+    """Find a source spelling that passes the hard checks before semantic review."""
+    if (
+        invalid_completion(raw, text, finish)
+        or len(text) > len(raw) + max(24, len(raw) // 5)
+        or ("?" in raw and "?" not in text)
+    ):
+        return None
+    words, names, literals, negative = rewrite_anchors(text)
+    mentions = {word.removesuffix("'s") for word in words}
+    fixed = respell(raw, user_terms)
+    for source in (raw,) if fixed == raw else (raw, fixed):
+        original, original_names, original_literals, original_negative = rewrite_anchors(source)
+        if (
+            names <= {word.removesuffix("'s") for word in original}
+            and original_names <= mentions
+            and literals == original_literals
+            and words & REWRITE_VALUE_WORDS == original & REWRITE_VALUE_WORDS
+            and (negative or not original_negative)
+        ):
+            return source
+    return None
+
+
 def code_faithful(raw: str, text: str) -> bool:
     converted = raw
     # Filename/path/identifier fragments only; other ambiguous uses fail closed.
@@ -556,6 +630,8 @@ class Corrector:
         correction_prompt: str | None = None,
         context: str | None = None,
         learned: Learned | None = None,
+        *,
+        literal: bool = False,
     ) -> CorrectionResult:
         """`learned` (dictation only, never Live Notes) adds the user's own terms and app
         preferences to the prompt, and licenses exactly those respellings in the guard."""
@@ -578,7 +654,7 @@ class Corrector:
         if selected.id == LIVE_NOTES_ID:
             prompt = system_prompt(selected, instructions, correction_prompt)
             return await self._process_notes(raw, prompt, selected, context)
-        prompt = system_prompt(selected, instructions, correction_prompt, learned)
+        prompt = system_prompt(selected, instructions, correction_prompt, learned, literal=literal)
         user_terms = learned.terms if learned else ()
         try:
             async with asyncio.timeout(self.config.timeout):
@@ -589,7 +665,7 @@ class Corrector:
                     legacy_text=raw,
                 )
                 text = unwrap_quotes(raw, text)
-                if rejected(raw, text, finish, selected, user_terms):
+                if rejected(raw, text, finish, selected, user_terms, literal=literal):
                     return CorrectionResult(raw, error="rejected")
                 return CorrectionResult(text, text != raw)
         except (TimeoutError, httpx.TimeoutException):
@@ -598,6 +674,79 @@ class Corrector:
             return CorrectionResult(raw, error="http")
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             return CorrectionResult(raw, error="rejected")
+
+    async def organize(
+        self, raw: str, profile="default", instructions="", correction_prompt=None, learned=None
+    ) -> CorrectionResult:
+        """Rewrite, reserving time for Transcribe within the same advertised deadline."""
+        if not raw or not self.config.enabled:
+            return CorrectionResult(raw)
+        budget = self.config.dictation_organize_timeout
+        rewrite_budget = budget - min(self.config.timeout, budget / 4)
+        deadline = asyncio.get_running_loop().time() + rewrite_budget
+        learned_terms = Learned(terms=learned.terms) if learned else None
+        reason = "timeout"
+        try:
+            async with asyncio.timeout(budget):
+                try:
+                    async with asyncio.timeout_at(deadline):
+                        text, finish = await self.complete(
+                            system_prompt(DICTATION_REWRITE, learned=learned_terms),
+                            "Transcript JSON: " + json.dumps(raw, ensure_ascii=False),
+                            min(REWRITE_MAX_OUTPUT, 64 + len(raw) // 2),
+                            priority="dictation_organize",
+                            timeout=rewrite_budget,
+                        )
+                        text = unwrap_quotes(raw, text)
+                        source = rewrite_source(
+                            raw, text, finish, learned_terms.terms if learned_terms else ()
+                        )
+                        if source is not None and (
+                            text == raw or await self.verify_rewrite(source, text, deadline)
+                        ):
+                            return CorrectionResult(text, text != raw)
+                        reason = "rejected"
+                except (TimeoutError, httpx.TimeoutException):
+                    reason = "timeout"
+                except (httpx.HTTPError, OSError):
+                    reason = "http"
+                except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+                    reason = "rejected"
+                fallback = await self.process(
+                    raw, profile, instructions, correction_prompt, learned=learned, literal=True
+                )
+                return CorrectionResult(fallback.text, fallback.corrected, reason)
+        except TimeoutError:
+            return CorrectionResult(raw, error=reason)
+
+    async def verify_rewrite(self, source: str, text: str, deadline: float) -> bool:
+        """A separate completion checks changed content without seeing the generation prompt."""
+        remaining = deadline - asyncio.get_running_loop().time()
+        if remaining <= 0:
+            raise TimeoutError
+        verdict, finish = await self.complete(
+            DICTATION_FIDELITY_PROMPT,
+            json.dumps({"source": source, "candidate": text}, ensure_ascii=False),
+            96,
+            priority="dictation_organize",
+            timeout=remaining,
+        )
+        if finish not in {"stop", "eos"}:
+            return False
+
+        def unique_fields(items):
+            fields = dict(items)
+            return fields if len(fields) == len(items) else None
+
+        try:
+            fields = json.loads(verdict, object_pairs_hook=unique_fields)
+        except ValueError:
+            return False
+        return (
+            isinstance(fields, dict)
+            and fields.keys() == {"facts", "roles", "intent", "coverage"}
+            and all(value is True for value in fields.values())
+        )
 
     async def _process_notes(
         self, raw: str, prompt: str, selected, context: str | None = None

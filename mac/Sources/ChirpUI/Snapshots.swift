@@ -296,7 +296,7 @@ public enum Snapshots {
         case "chat": p.prompt = "Casual messages: lowercase is fine and a short message needs no final period."
         case "email": p.prompt = "Polished, complete sentences with proper punctuation. Add nothing the speaker did not say."
         case "code": p.prompt = "Keep identifiers, symbols and casing exactly as spoken. Do not expand abbreviations."
-        case "notes": p.prompt = "Turn spoken lists into short lines or bullets. Keep every item."
+        case "notes": p.prompt = "Fix punctuation for a note. Keep every word, in order."
         default: break
         }
         return p
@@ -1452,6 +1452,7 @@ public enum Snapshots {
         // matrix, and `=332` the long-value Settings pages (never part of the committed set).
         if ProcessInfo.processInfo.environment["CHIRP_SNAPSHOT_REVIEW"] == "303" { return modernUXScenarios }
         if ProcessInfo.processInfo.environment["CHIRP_SNAPSHOT_REVIEW"] == "332" { return settingsSizeScenarios }
+        if ProcessInfo.processInfo.environment["CHIRP_SNAPSHOT_REVIEW"] == "417" { return rewriteScenarios }
         return hudScenarios + rippleScenarios + wordWaveScenarios + settingsScenarios + onboardingScenarios + menuScenarios
             + localModelsScenarios + notesScenarios + pairingScenarios + updateCheckScenarios + historyScenarios + savedVoicesScenarios + islandScenarios + v2Scenarios
     }

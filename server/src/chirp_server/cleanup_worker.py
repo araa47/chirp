@@ -10,6 +10,8 @@ import threading
 
 MAX_CONTEXT = 4096
 MAX_OUTPUT = 512
+REWRITE_CONTEXT = 16_384
+REWRITE_MAX_OUTPUT = 8192
 
 
 def measured_memory_mb() -> int | None:
@@ -37,18 +39,23 @@ def reply(payload):
 
 def request_fields(line):
     request = json.loads(line)
+    rewrite = request.get("operation") == "dictation_organize"
     maximum = request.get("max_tokens", MAX_OUTPUT)
-    if type(maximum) is not int or not 1 <= maximum <= 1024:
+    if type(maximum) is not int or not 1 <= maximum <= (REWRITE_MAX_OUTPUT if rewrite else 1024):
         raise ValueError("Invalid output limit")
     user = request.get("user")
     if user is None:
         user = "Transcript JSON: " + json.dumps(request["text"], ensure_ascii=False)
     if not isinstance(user, str) or not isinstance(request["system"], str):
         raise ValueError("Invalid request")
-    return maximum, [
-        {"role": "system", "content": request["system"]},
-        {"role": "user", "content": user},
-    ]
+    return (
+        maximum,
+        rewrite,
+        [
+            {"role": "system", "content": request["system"]},
+            {"role": "user", "content": user},
+        ],
+    )
 
 
 def generate(line, model, tokenizer, sampler):
@@ -56,7 +63,7 @@ def generate(line, model, tokenizer, sampler):
     from mlx_lm import stream_generate
 
     try:
-        maximum, messages = request_fields(line)
+        maximum, rewrite, messages = request_fields(line)
     except (ValueError, TypeError, KeyError):
         reply({"ok": False})
         return
@@ -66,7 +73,9 @@ def generate(line, model, tokenizer, sampler):
         add_generation_prompt=True,
         enable_thinking=False,
     )
-    if len(tokens) + maximum > MAX_CONTEXT:
+    if rewrite:
+        maximum = min(maximum, REWRITE_CONTEXT - len(tokens))
+    if maximum < 1 or (not rewrite and len(tokens) + maximum > MAX_CONTEXT):
         reply({"ok": False})
         return
     chunks = []
@@ -85,13 +94,15 @@ def generate(line, model, tokenizer, sampler):
 
 
 def generate_llama(line, model):
-    maximum, messages = request_fields(line)
+    maximum, rewrite, messages = request_fields(line)
     # The pinned Qwen Instruct GGUF uses ChatML. Build the exact prompt so token
     # counting and generation use the same framing and cannot silently truncate Notes.
     prompt = "".join(f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in messages)
     prompt += "<|im_start|>assistant\n"
     tokens = model.tokenize(prompt.encode(), add_bos=False, special=True)
-    if len(tokens) + maximum > MAX_CONTEXT:
+    if rewrite:
+        maximum = min(maximum, MAX_CONTEXT - len(tokens))
+    if maximum < 1 or len(tokens) + maximum > MAX_CONTEXT:
         reply({"ok": False})
         return
     result = model.create_completion(

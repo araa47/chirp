@@ -30,6 +30,7 @@ class CorrectionConfig:
     llama_threads: int = 4
     prompt: str = ""
     timeout: float | None = None
+    dictation_organize_timeout: float | None = None
     # Live Notes segment correction: longer input than a dictation, and it may queue behind a
     # running structuring pass (see docs/bench.md).
     notes_timeout: float | None = None
@@ -78,11 +79,18 @@ class CorrectionConfig:
         # budgets and the existing MLX/endpoint defaults; make the portable default usable.
         self._default_budgets = tuple(
             name
-            for name in ("timeout", "notes_timeout", "structure_timeout", "reorganize_timeout")
+            for name in (
+                "timeout",
+                "dictation_organize_timeout",
+                "notes_timeout",
+                "structure_timeout",
+                "reorganize_timeout",
+            )
             if getattr(self, name) is None
         )
         for name, normal, cpu in (
             ("timeout", 8.0, 30.0),
+            ("dictation_organize_timeout", 45.0, 120.0),
             ("notes_timeout", 15.0, 45.0),
             ("structure_timeout", 30.0, 90.0),
             ("reorganize_timeout", 45.0, 120.0),
@@ -97,6 +105,7 @@ class CorrectionConfig:
             not math.isfinite(v) or v <= 0
             for v in (
                 self.timeout,
+                self.dictation_organize_timeout,
                 self.notes_timeout,
                 self.structure_timeout,
                 self.reorganize_timeout,

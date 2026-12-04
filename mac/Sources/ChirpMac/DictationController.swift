@@ -94,6 +94,12 @@ final class DictationController {
     private var gesture = HotkeyGesture()
     /// "Keep listening until I stop", read when each dictation starts.
     private var continuous = false
+    /// What Rewrite may do for this recording (#417), decided at its start; nil hides the chip and ignores ⌥Space.
+    private var rewritePermit: RewritePermit?
+    /// The user turned Rewrite on for this recording (⌥Space or the chip). Never stored: the next one starts in Transcribe.
+    private var rewriteOn = false
+    /// ⌥Space is starting this press's dictation: `begin` starts it in Rewrite.
+    private var rewriteRequested = false
 
     /// Legacy-server fallback; current servers advertise their effective budget.
     static let correctionTimeout: TimeInterval = 12
@@ -137,7 +143,9 @@ final class DictationController {
             return HotKeyCenter.shared.register(id: Self.dictateID, combo: combo,
                                                 onDown: { [weak self] in self?.hotkeyDown() },
                                                 onUp: { [weak self] in self?.hotkeyUp() },
-                                                onChord: { [weak self] in self?.hotkeyChord() })
+                                                onChord: { [weak self] in self?.hotkeyChord() },
+                                                space: .init(claims: { [weak self] in self?.claimsSpace() ?? false },
+                                                             fire: { [weak self] in self?.hotkeySpace() }))
         },
         unregister: { HotKeyCenter.shared.unregister(id: Self.dictateID) },
         onChange: { [weak self] in self?.onChange?() })
@@ -201,6 +209,49 @@ final class DictationController {
     func hotkeyChord() {
         deliver(gesture.chord())
         dropPreRoll()
+    }
+
+    /// A dictation is connecting or listening: Rewrite can still change.
+    private var isRecording: Bool { machine.state == .connecting || machine.state == .listening }
+
+    /// Asked from the event tap for each Space while the modifier-only hotkey is held: true swallows it (#417). Only while
+    /// a dictation is starting or running; otherwise ⌥Space reaches the app as before.
+    private func claimsSpace() -> Bool {
+        switch gesture.spaceAction(recording: isRecording) {
+        case .none: false
+        case .rewriteOn: true
+        case .startRewrite: !isBlocked()
+        }
+    }
+
+    /// ⌥Space (#417): at the start, the dictation begins in Rewrite; during one (held to talk or tap-started), Rewrite
+    /// turns on and the recording goes on. Nothing reaches the focused app.
+    func hotkeySpace() {
+        switch gesture.space(at: ProcessInfo.processInfo.systemUptime, recording: isRecording) {
+        case .none: break
+        case .rewriteOn: setRewrite(true)
+        case .startRewrite(let events):
+            rewriteRequested = true
+            deliver(events)
+            rewriteRequested = false
+            dropPreRoll()
+        }
+    }
+
+    /// The overlay's Rewrite chip.
+    func toggleRewrite() { setRewrite(!rewriteOn) }
+
+    /// Turns Rewrite on or off for this recording, until it stops. Stored preferences never change.
+    private func setRewrite(_ on: Bool) {
+        guard isRecording, rewritePermit != nil else {
+            if isRecording, on { hud.announce("Rewrite isn’t available for this dictation") }
+            return
+        }
+        if let session, !session.setRewrite(on) { return }
+        rewriteOn = on
+        hud.model.rewriteOn = on
+        hud.announce(on ? "Rewrite on" : "Rewrite off")
+        chirpLog.info("dictation rewrite on=\(on, privacy: .public)")
     }
 
     /// Right ⌥ (one modifier key): open the microphone on the press, before the gesture knows whether it is a
@@ -365,6 +416,12 @@ final class DictationController {
             startOptions.learned = learning.payload(for: target.bundleID)
         }
         hud.model.styleName = startOptions.correction ? CorrectionProfile.name(for: startOptions.correctionProfile, in: health) : nil
+        // Rewrite is per recording (#417): offered only where clean-up may run for it, and on only when asked for.
+        rewritePermit = settings.rewritePermit(health: health)
+        rewriteOn = rewriteRequested && rewritePermit != nil
+        hud.model.rewriteOffered = rewritePermit != nil
+        hud.model.rewriteOn = rewriteOn
+        hud.model.onToggleRewrite = rewritePermit != nil ? { [weak self] in self?.toggleRewrite() } : nil
         hud.model.wordWaveform = startOptions.wordTimings
         hud.show()
         startedAt = ProcessInfo.processInfo.systemUptime
@@ -391,13 +448,23 @@ final class DictationController {
 
     private func startStreaming(epoch myEpoch: Int) {
         let config = settings.serverConfig(), options = startOptions, continuous = self.continuous
+        let permit = rewritePermit
+        // Begun in Rewrite: the first `start` says so. A later change only has to reach the server with `stop`.
+        let startMode: CleanupMode? = permit != nil && rewriteOn ? .organize : nil
+        var organize: (@Sendable (String) async throws -> DictationOrganizeResponse)?
+        if let timeout = permit?.timeout {
+            organize = { raw in try await config.organizeDictation(raw: raw, timeout: timeout) }
+        }
         let session = RollingDictationSession(
             correctionTimeout: health?.operationTimeout(.dictation, fallback: Self.correctionTimeout) ?? Self.correctionTimeout,
-            commands: settings.spokenCommands, maxTotal: continuous ? nil : RollingDictationSegmenter.maxTotal,
+            maxTotal: continuous ? nil : RollingDictationSegmenter.maxTotal,
+            rewrite: permit, startMode: startMode,
+            organize: organize,
             makeSegment: { continuation in
                 // Later segments say so: the server keeps a short tail's full stop ("Thanks everyone.").
                 var segment = options
                 segment.continuation = continuation
+                segment.cleanupMode = continuation ? nil : startMode
                 return StreamSession(config: config, options: segment)
             })
         self.session = session
@@ -466,6 +533,11 @@ final class DictationController {
             hud.model.unstable = u
             hud.model.showWords(text: text, words: words)
         case .message(.correcting(_, let raw, let profile, let words)):
+            // A long Rewrite recording's segments may already be polishing when the whole is sent to be rewritten.
+            if machine.state == .correcting, profile == CorrectionProfile.rewriteID {
+                hud.model.beginPolishing(raw: raw, style: CorrectionProfile.name(for: profile, in: health))
+                return
+            }
             guard machine.state == .finalizing else { return }
             beginPolishing(raw: raw, profile: profile, words: words)
         case .message(.final(let f)):
@@ -529,6 +601,9 @@ final class DictationController {
     private func finalize() {
         autoEnterSkipped = NSEvent.modifierFlags.contains(.shift) && Int(settings.hotkey.modifiers) & shiftKey == 0
         stopCapture()
+        hud.model.rewriteOffered = false
+        hud.model.onToggleRewrite = nil
+        if rewriteOn { hud.model.styleName = CorrectionProfile.name(for: CorrectionProfile.rewriteID, in: health) }
         guard let session else {
             pendingFinal = FinalResult(text: "")
             send(.finalReceived)
@@ -556,6 +631,8 @@ final class DictationController {
     private func teardown(cancelServer: Bool) {
         epoch += 1   // invalidates every in-flight callback of the old session
         autoEnterTarget = nil
+        hud.model.rewriteOffered = false
+        hud.model.onToggleRewrite = nil
         pendingFinal = nil
         polishingRaw = nil
         rawInsertTask = nil
@@ -769,10 +846,15 @@ extension DictationController {
         guard let history, HistoryPolicy.shouldRecord(enabled: settings.historyEnabled, outcome: outcome, secureField: secureField,
                                                       bundleID: target.bundleID, excluded: settings.historyExcludedApps, text: text)
         else { return }
-        let raw = final.corrected ? final.raw.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        // The raw transcript is kept whenever the inserted text differs from it (clean-up, Rewrite or learned words), so
+        // History can show it and rewrite it later.
+        let raw = final.raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let audio = final.timings?.audio.map { $0 / 1000 } ?? capturedSeconds
-        let entry = DictationEntry(date: Date(), text: text, raw: raw, bundleID: target.bundleID, appName: target.name,
-                                 duration: audio, style: final.corrected ? startOptions.correctionProfile : nil)
+        let rewritten = final.cleanupMode == .organize
+        var entry = DictationEntry(date: Date(), text: text, raw: raw.isEmpty ? nil : raw, bundleID: target.bundleID,
+                                   appName: target.name, duration: audio,
+                                   style: final.corrected && !rewritten ? startOptions.correctionProfile : nil)
+        entry.mode = final.corrected ? (rewritten ? .organize : .literal) : nil
         lastHistoryID = entry.id
         lastDictation?.historyID = entry.id
         Task { await history.record(entry) }

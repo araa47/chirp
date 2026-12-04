@@ -215,9 +215,14 @@ private struct HistoryDetail: View {
                 VStack(alignment: .leading, spacing: 18) {
                     header(entry)
                     actions(entry)
-                    TextCard(title: HistoryText.inserted) { Text(entry.text) }
-                    if let raw = entry.raw {
-                        TextCard(title: HistoryText.changes, footnote: HistoryText.changesFootnote) {
+                    TextCard(title: entry.mode == .organize ? HistoryText.insertedRewrite : HistoryText.inserted,
+                             copy: { model.copy(text: entry.text) }) { Text(entry.text) }
+                    if let raw = entry.raw, entry.mode == .organize {
+                        // A Rewrite is not a word-for-word edit, so what was said shows whole rather than as a diff.
+                        TextCard(title: HistoryText.said, copy: { model.copy(text: raw) }) { Text(raw) }
+                    } else if let raw = entry.raw {
+                        TextCard(title: HistoryText.changes, footnote: HistoryText.changesFootnote,
+                                 copy: { model.copy(text: raw) }, copyTitle: HistoryText.copyRaw) {
                             if let segments = WordDiff.segments(raw: raw, cleaned: entry.text) {
                                 // The HUD's colour-blind-safe diff: removed words struck through in inkMuted, added
                                 // or changed words underlined in moon.
@@ -226,6 +231,13 @@ private struct HistoryDetail: View {
                                 Text(raw)
                             }
                         }
+                    }
+                    if let previous = entry.previousInsertion, previous != entry.rewritten {
+                        TextCard(title: "Before Use raw", copy: { model.copy(text: previous) }) { Text(previous) }
+                    }
+                    if let rewritten = entry.rewritten {
+                        TextCard(title: HistoryText.rewritten, copy: { model.copy(text: rewritten) },
+                                 copyTitle: HistoryText.copyRewrite) { Text(rewritten) }
                     }
                 }
                 .padding(.horizontal, 28)
@@ -276,6 +288,18 @@ private struct HistoryDetail: View {
             Button(HistoryText.copy) { model.copy(entry) }
                 .fixedSize()
                 .keyboardShortcut("c", modifiers: [.command, .shift])
+            if model.canRewrite {
+                let busy = model.rewriting.contains(entry.id)
+                Button {
+                    model.rewrite(entry)
+                } label: {
+                    Label(busy ? HistoryText.rewriting : entry.rewritten == nil ? HistoryText.rewriteThis : HistoryText.rewriteAgain,
+                          systemImage: "wand.and.stars")
+                }
+                .disabled(busy)
+                .fixedSize()
+                .help(HistoryText.rewriteHelp)
+            }
             Menu {
                 if entry.cleaned {
                     Button(HistoryText.copyRaw) { model.copy(entry, raw: true) }
@@ -313,17 +337,32 @@ private struct HistoryDetail: View {
 private struct TextCard<Content: View>: View {
     let title: String
     var footnote: String?
+    /// A Copy button beside the title, for this version of the text.
+    var copy: (() -> Void)?
+    var copyTitle = HistoryText.copy
     @ViewBuilder let content: Content
 
-    init(title: String, footnote: String? = nil, @ViewBuilder content: () -> Content) {
+    init(title: String, footnote: String? = nil, copy: (() -> Void)? = nil, copyTitle: String = HistoryText.copy,
+         @ViewBuilder content: () -> Content) {
         self.title = title
         self.footnote = footnote
+        self.copy = copy
+        self.copyTitle = copyTitle
         self.content = content()
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).pondFont(12.5, weight: .semibold, design: ChirpType.displayDesign).foregroundStyle(NotesInk.secondary)
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).pondFont(12.5, weight: .semibold, design: ChirpType.displayDesign).foregroundStyle(NotesInk.secondary)
+                Spacer(minLength: 8)
+                if let copy {
+                    Button(copyTitle, action: copy)
+                        .buttonStyle(.link)
+                        .font(.callout)
+                        .accessibilityLabel("\(copyTitle): \(title)")
+                }
+            }
             content
                 .pondFont(.body)
                 .lineSpacing(4)

@@ -27,23 +27,8 @@ import Testing
         #expect(RollingDictationSegmenter.maxTotal == 600)
     }
 
-    /// Same cases as KeyboardPolicy/FinalCasingTests and Android FinalCasingTest; no casing change on Mac.
-    @Test func phoneCommandRulesAndDefault() {
-        let suite = "chirp-parity-\(UUID())"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let prefs = Preferences(defaults: defaults)
-        #expect(!prefs.spokenCommands)
-        prefs.spokenCommands = true
-        #expect(Preferences(defaults: defaults).spokenCommands)
-        for (input, expected) in [("Okay, new line.", "Okay,\n"), ("New paragraph", "\n\n"),
-                                  ("And then new paragraph!", "And then\n\n"), ("NEW LINE…  ", "\n"),
-                                  ("new lines", "new lines"), ("a new line of work", "a new line of work"),
-                                  ("renew line", "renew line"), ("new line: text", "new line: text"),
-                                  ("say new line new paragraph", "say new line\n\n")] {
-            #expect(SpokenCommands.apply(input, enabled: true) == expected)
-            #expect(SpokenCommands.apply(input, enabled: false) == input)
-        }
+    /// Segment joining keeps a line break the speaker's text already has and otherwise adds one space.
+    @Test func segmentJoinKeepsBreaksAndSpaces() {
         #expect(RollingDictationSession.join(["one\n", "two", "", "three"]) == "one\ntwo three")
     }
 
@@ -81,10 +66,9 @@ import Testing
         #expect(!model.privateSession && model.duration == nil)
         var state = SettingsState()
         state.privateSession = true
-        state.spokenCommands = true
         let form = SettingsForm(state)
         form.apply(state, full: true)
-        #expect(form.privateSession.state == .on && form.spokenCommands.state == .on)
+        #expect(form.privateSession.state == .on)
         state.privateSession = false
         form.apply(state)
         #expect(form.privateSession.state == .off)
@@ -102,8 +86,15 @@ private final class RollingSocket: StreamTransport, @unchecked Sendable {
     private let stopped: AsyncStream<Void>.Continuation
     private var bytes = 0
     private var frames: [Data] = []
+    private var texts: [String] = []
     private var cancelled = false
     var audioBytes: Int { lock.withLock { bytes } }
+    /// Every text frame sent (`start`, `stop`, `cancel`), as JSON objects.
+    var controlFrames: [[String: Any]] {
+        lock.withLock { texts }.compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+    }
+    var startFrame: [String: Any]? { controlFrames.first { $0["type"] as? String == "start" } }
+    var stopFrame: [String: Any]? { controlFrames.first { $0["type"] as? String == "stop" } }
     var audioFrames: [Data] { lock.withLock { frames } }
     var audio: Data { lock.withLock { frames.reduce(into: Data()) { $0.append($1) } } }
     var didClose: Bool { lock.withLock { cancelled } }
@@ -117,6 +108,7 @@ private final class RollingSocket: StreamTransport, @unchecked Sendable {
         switch message {
         case .data(let data): lock.withLock { bytes += data.count; frames.append(data) }
         case .string(let text):
+            lock.withLock { texts.append(text) }
             if text.contains("\"type\":\"start\"") {
                 input.yield(.string(#"{"type":"ready","session":"test","debug_retention":false}"#))
                 started.yield()
@@ -154,13 +146,13 @@ private final class RollingSockets: @unchecked Sendable {
     private let lock = NSLock()
     private var sockets: [RollingSocket] = []
     var all: [RollingSocket] { lock.withLock { sockets } }
-    func make() -> StreamSession {
+    func make(options: StartOptions = StartOptions()) -> StreamSession {
         let socket = RollingSocket()
         lock.withLock { sockets.append(socket) }
         var limits = StreamLimits()
         // Fast-forward the audio clock without the real-time producer's socket backpressure.
         limits.maxQueuedBytes = 20_000_000
-        return StreamSession(transport: socket, options: StartOptions(), limits: limits)
+        return StreamSession(transport: socket, options: options, limits: limits)
     }
 }
 
@@ -341,17 +333,37 @@ private final class RollingSockets: @unchecked Sendable {
         await session.close()
     }
 
-    @Test func commandOnlyFinalRemainsInsertableAndRawStaysVerbatim() async throws {
+    /// #417 case 17a: dictation has no spoken commands. A `spokenCommands = true` stored by an earlier version is never
+    /// read: a dictation ending in "new paragraph" is inserted verbatim, and Settings has no Spoken commands toggle.
+    @Test @MainActor func legacySpokenCommandsPreferenceIsIgnoredAndTextStaysVerbatim() async throws {
+        let suite = "chirp-legacy-commands-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "spokenCommands")
+        let prefs = Preferences(defaults: defaults)
+        #expect(!Mirror(reflecting: prefs).children.contains { $0.label == "spokenCommands" })
         let sockets = RollingSockets()
-        let session = RollingDictationSession(correctionTimeout: 5, commands: true, makeStream: { sockets.make() })
+        let session = RollingDictationSession(correctionTimeout: 5, makeStream: { sockets.make() })
         await session.open()
         await session.stop()
         await sockets.all[0].waitForStop()
-        sockets.all[0].final("New paragraph.", corrected: false)
+        sockets.all[0].final("Thanks for coming, new paragraph.", corrected: false)
         let final = try #require(await result(session))
-        #expect(final.text == "\n\n" && !final.text.isEmpty)
-        #expect(final.raw == "New paragraph." && !final.canUseRaw)
+        #expect(final.text == "Thanks for coming, new paragraph.")
+        #expect(final.raw == final.text && !final.canUseRaw)
+        let form = SettingsForm(SettingsState())
+        #expect(!Self.titles(in: form.view(for: .dictation)).contains { $0.localizedCaseInsensitiveContains("spoken command") })
+        // The stored value is left alone (nothing writes it back) and changes nothing.
+        #expect(defaults.bool(forKey: "spokenCommands"))
         await session.close()
+    }
+
+    @MainActor private static func titles(in view: NSView) -> [String] {
+        var out: [String] = []
+        if let field = view as? NSTextField { out.append(field.stringValue) }
+        if let button = view as? NSButton { out.append(button.title) }
+        if let label = view.accessibilityLabel() { out.append(label) }
+        return out + view.subviews.flatMap { titles(in: $0) }
     }
 
     /// A 2–3 minute dictation, with and without "Keep listening until I stop", whose clean-up model is cold: each
@@ -413,9 +425,10 @@ private final class RollingSockets: @unchecked Sendable {
         #expect(health.timeout(for: .dictation, fallback: 12) >= 8 + 2)
     }
 
-    @Test func segmentCleanupFailureKeepsRawAndCommandBreaksSurviveJoining() async throws {
+    /// A segment whose clean-up times out keeps its raw words; spoken "new paragraph" stays words (#417).
+    @Test func segmentCleanupFailureKeepsRawAndSpokenWordsStayWords() async throws {
         let sockets = RollingSockets()
-        let session = RollingDictationSession(correctionTimeout: 0.02, commands: true, makeStream: { sockets.make() })
+        let session = RollingDictationSession(correctionTimeout: 0.02, makeStream: { sockets.make() })
         await session.open()
         session.sendAudio(audio(90))
         session.sendAudio(audio(1))
@@ -424,9 +437,196 @@ private final class RollingSockets: @unchecked Sendable {
         sockets.all[0].final("First new paragraph.", raw: "first new paragraph")
         sockets.all[1].emit(#"{"type":"correcting","seq":1,"raw":"second new line","profile":"default"}"#)
         let final = try #require(await result(session))
-        #expect(final.text == "First\n\nsecond\n")
+        #expect(final.text == "First new paragraph. second new line")
         #expect(final.raw == "first new paragraph second new line")
         #expect(final.correctionError != nil)
+        await session.close()
+    }
+}
+
+// MARK: Rewrite per recording (#417)
+
+/// What the organize endpoint was asked, and what it answers.
+private final class OrganizeRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var raws: [String] = []
+    var calls: [String] { lock.withLock { raws } }
+    func record(_ raw: String) { lock.withLock { raws.append(raw) } }
+}
+
+extension RollingDictationTests {
+    private func modes(_ socket: RollingSocket) -> (start: String?, stop: String?, correction: Bool?) {
+        (socket.startFrame?["cleanup_mode"] as? String, socket.stopFrame?["cleanup_mode"] as? String,
+         socket.stopFrame?["correction"] as? Bool)
+    }
+
+    private func startOptions(_ mode: CleanupMode?) -> StartOptions { StartOptions(cleanupMode: mode) }
+
+    /// One-segment recordings: begun in Rewrite (case 4), toggled on mid-recording (case 5), begun in Rewrite and toggled
+    /// off (case 6), toggled on then off (case 17), and no Rewrite at all (the plain `stop` of today).
+    @Test(arguments: [
+        (CleanupMode?.some(.organize), [Bool](), "organize"),
+        (nil, [true], "organize"),
+        (CleanupMode?.some(.organize), [false], "literal"),
+        (nil, [true, false], nil),
+        (nil, [], nil),
+    ] as [(CleanupMode?, [Bool], String?)])
+    func oneSegmentStopCarriesTheRecordingsMode(startMode: CleanupMode?, toggles: [Bool], stopMode: String?) async throws {
+        let sockets = RollingSockets()
+        let session = RollingDictationSession(correctionTimeout: 5, rewrite: RewritePermit(timeout: 5), startMode: startMode,
+                                              makeSegment: { _ in sockets.make(options: StartOptions(cleanupMode: startMode)) })
+        await session.open()
+        session.sendAudio(audio(2))
+        for on in toggles { #expect(session.setRewrite(on)) }
+        await session.stop()
+        let socket = try #require(sockets.all.first)
+        await socket.waitForStop()
+        #expect(modes(socket).start == startMode?.rawValue)
+        #expect(modes(socket).stop == stopMode)
+        #expect(modes(socket).correction == nil)   // clean-up was already on: nothing to promote
+        // Too late after stop: the mode is settled.
+        #expect(!session.setRewrite(stopMode != "organize"))
+        await session.close()
+    }
+
+    /// Case 10c: clean-up off in Settings with the clean-up model on this computer. The explicit Rewrite sends
+    /// `correction: true` on `stop`, for this recording only (`start` still said `correction: false`).
+    @Test func localRewriteWithCleanupOffPromotesCorrectionOnStopOnly() async throws {
+        let sockets = RollingSockets()
+        let session = RollingDictationSession(correctionTimeout: 5, rewrite: RewritePermit(promotesCorrection: true, timeout: 5),
+                                              makeSegment: { _ in sockets.make(options: StartOptions(correction: false)) })
+        await session.open()
+        session.sendAudio(audio(1))
+        #expect(session.setRewrite(true))
+        await session.stop()
+        let socket = try #require(sockets.all.first)
+        await socket.waitForStop()
+        #expect(socket.startFrame?["correction"] as? Bool == false)
+        #expect(modes(socket).stop == "organize" && modes(socket).correction == true)
+        await session.close()
+    }
+
+    /// Case 10d: no permit (an external clean-up destination without consent, or an old server). Rewrite cannot be
+    /// turned on, and neither `cleanup_mode` nor `correction` goes out on `stop`.
+    @Test func withoutAPermitRewriteIsNeverSent() async throws {
+        let sockets = RollingSockets()
+        let session = RollingDictationSession(correctionTimeout: 5, startMode: .organize, makeStream: { sockets.make() })
+        await session.open()
+        #expect(!session.setRewrite(true))
+        #expect(!session.isRewrite)
+        await session.stop()
+        let socket = try #require(sockets.all.first)
+        await socket.waitForStop()
+        #expect(socket.stopFrame?.keys.sorted() == ["type"])
+        await session.close()
+    }
+
+    /// Case 16: Rewrite turned on after the first rolling segment finalized. Every segment finalizes as Transcribe, then
+    /// the whole joined raw text, the first segment's too, goes through the organize endpoint once.
+    @Test func chipAfterTheFirstSegmentRewritesTheWholeJoinedRecording() async throws {
+        let sockets = RollingSockets()
+        let organized = OrganizeRecorder()
+        let session = RollingDictationSession(
+            correctionTimeout: 5, rewrite: RewritePermit(promotesCorrection: true, timeout: 5),
+            organize: { raw in
+                organized.record(raw)
+                return DictationOrganizeResponse(raw: raw, text: "We agreed to ship on Friday.", corrected: true)
+            },
+            makeSegment: { _ in sockets.make() })
+        await session.open()
+        session.sendAudio(audio(90))
+        let first = try #require(sockets.all.first)
+        await first.waitForStop()
+        first.final("Um, so we talked about it.", raw: "um so we talked about it")
+        session.sendAudio(audio(20))
+        #expect(session.setRewrite(true))
+        await session.stop()
+        #expect(sockets.all.count == 2)
+        await sockets.all[1].waitForStop()
+        sockets.all[1].final("And we agreed on Friday.", raw: "and we agreed on friday")
+        let final = try #require(await result(session))
+        #expect(organized.calls == ["um so we talked about it and we agreed on friday"])
+        #expect(final.text == "We agreed to ship on Friday.")
+        #expect(final.raw == "um so we talked about it and we agreed on friday")
+        #expect(final.cleanupMode == .organize && final.corrected && final.correctionError == nil)
+        // Both segments finalized as Transcribe: neither stop asked for Rewrite or promoted correction.
+        for socket in sockets.all { #expect(modes(socket).stop == nil && modes(socket).correction == nil) }
+        await session.close()
+    }
+
+    /// A long recording begun in Rewrite: its first `start` said `organize`, so its cut says `literal`, and the
+    /// rewrite is still the whole joined text.
+    @Test func beganInRewriteTheCutSaysLiteral() async throws {
+        let sockets = RollingSockets()
+        let organized = OrganizeRecorder()
+        let session = RollingDictationSession(
+            correctionTimeout: 5, rewrite: RewritePermit(timeout: 5), startMode: .organize,
+            organize: { raw in organized.record(raw); return DictationOrganizeResponse(raw: raw, text: "Whole.", corrected: true) },
+            makeSegment: { continuation in sockets.make(options: StartOptions(cleanupMode: continuation ? nil : .organize)) })
+        await session.open()
+        session.sendAudio(audio(90))
+        session.sendAudio(audio(10))
+        await session.stop()
+        for socket in sockets.all { await socket.waitForStop() }
+        sockets.all[0].final("One.", raw: "one")
+        sockets.all[1].final("Two.", raw: "two")
+        let final = try #require(await result(session))
+        #expect(final.text == "Whole." && organized.calls == ["one two"])
+        #expect(modes(sockets.all[0]).start == "organize" && modes(sockets.all[0]).stop == "literal")
+        #expect(modes(sockets.all[1]).start == nil && modes(sockets.all[1]).stop == nil)
+        await session.close()
+    }
+
+    /// The endpoint fails, or answers with only the faithful text: the Transcribe result is inserted, every word kept.
+    @Test func aFailedWholeRewriteKeepsTheTranscribedText() async throws {
+        for failing in [true, false] {
+            let sockets = RollingSockets()
+            let session = RollingDictationSession(
+                correctionTimeout: 5, rewrite: RewritePermit(timeout: 5),
+                organize: { raw in
+                    if failing { throw DictationOrganizeError.tooLong }
+                    return DictationOrganizeResponse(raw: raw, text: "One. Two.", corrected: true, correctionError: "guard")
+                },
+                makeSegment: { _ in sockets.make() })
+            await session.open()
+            session.sendAudio(audio(90))
+            session.sendAudio(audio(10))
+            #expect(session.setRewrite(true))
+            await session.stop()
+            for socket in sockets.all { await socket.waitForStop() }
+            sockets.all[0].final("One.", raw: "one")
+            sockets.all[1].final("Two.", raw: "two")
+            let final = try #require(await result(session))
+            #expect(final.text == "One. Two." && final.raw == "one two")
+            #expect(final.cleanupMode == .literal)
+            #expect(final.correctionError == (failing ? "too_long" : "guard"))
+            await session.close()
+        }
+    }
+
+    /// Case 9 on the client: a whole-recording rewrite that never answers ends at the Rewrite deadline with the
+    /// Transcribe result, not a hang.
+    @Test func aStalledWholeRewriteEndsAtItsDeadline() async throws {
+        let sockets = RollingSockets()
+        let session = RollingDictationSession(
+            correctionTimeout: 5, rewrite: RewritePermit(timeout: 0.3),
+            organize: { raw in
+                try await Task.sleep(for: .seconds(30))
+                return DictationOrganizeResponse(raw: raw, text: "late", corrected: true)
+            },
+            makeSegment: { _ in sockets.make() })
+        await session.open()
+        session.sendAudio(audio(90))
+        session.sendAudio(audio(10))
+        #expect(session.setRewrite(true))
+        await session.stop()
+        for socket in sockets.all { await socket.waitForStop() }
+        sockets.all[0].final("One.", raw: "one")
+        sockets.all[1].final("Two.", raw: "two")
+        let started = ContinuousClock.now
+        let final = try #require(await result(session))
+        #expect(ContinuousClock.now - started < .seconds(5))
+        #expect(final.text == "One. Two." && final.correctionError == "timeout")
         await session.close()
     }
 }

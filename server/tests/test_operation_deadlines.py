@@ -12,12 +12,17 @@ from chirp_server.engine import FakeEngine
 @pytest.mark.parametrize(
     "backend,overrides,expected",
     [
-        ("mlx", {}, (8, 15, 30, 45)),
-        ("llama_cpp", {}, (30, 45, 90, 120)),
+        ("mlx", {}, (8, 45, 15, 30, 45)),
+        ("llama_cpp", {}, (30, 120, 45, 90, 120)),
         (
             "llama_cpp",
-            {"timeout": 42, "structure_timeout": 135, "reorganize_timeout": 180},
-            (42, 45, 135, 180),
+            {
+                "timeout": 42,
+                "dictation_organize_timeout": 75,
+                "structure_timeout": 135,
+                "reorganize_timeout": 180,
+            },
+            (42, 75, 45, 135, 180),
         ),
     ],
 )
@@ -33,6 +38,7 @@ def test_effective_deadlines(settings, speakers, backend, overrides, expected):
             zip(
                 (
                     "dictation",
+                    "dictation_organize",
                     "notes_correction",
                     "notes_structure",
                     "notes_reorganize",

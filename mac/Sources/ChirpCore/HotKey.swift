@@ -279,8 +279,11 @@ public enum KeyNames {
 /// types them. A modifier-only shortcut is never swallowed (the modifier keeps working for everything else): it is
 /// down while exactly its modifiers are held, and pressing any other key or modifier meanwhile makes it a `chord` —
 /// the user meant ⌥← or ⌥-click, not dictation — and nothing more fires until its modifiers are let go.
+/// The one exception is Space (#417): when the owner claims it (a dictation is starting or running), Space with exactly
+/// the shortcut's modifiers is the `space` action (Rewrite), swallowed with its repeats and its key-up, and the press
+/// goes on; otherwise it is a chord as before (⌥Space types a non-breaking space).
 public struct ShortcutMatcher: Sendable {
-    public enum Action: Sendable, Equatable { case down, up, chord }
+    public enum Action: Sendable, Equatable { case down, up, chord, space }
     public struct Outcome: Sendable, Equatable {
         public var action: Action?
         /// Keep the event from the focused app.
@@ -292,12 +295,24 @@ public struct ShortcutMatcher: Sendable {
 
     public let combo: KeyCombo
     private var phase = Phase.idle
+    /// A claimed Space is down: its repeats and its key-up are swallowed too, even after the modifier is let go.
+    private var spaceDown = false
 
     public init(combo: KeyCombo) { self.combo = combo }
 
-    public mutating func keyDown(keyCode: UInt16, cgFlags: UInt64, isRepeat: Bool) -> Outcome {
+    /// The modifier-only shortcut is held alone right now: only then can Space become its `space` action.
+    public var isPressed: Bool { phase == .pressed }
+
+    /// `claimSpace`: the owner takes Space now (`HotKeyCenter`'s `claimsSpace`, asked only for a Space key-down).
+    public mutating func keyDown(keyCode: UInt16, cgFlags: UInt64, isRepeat: Bool, claimSpace: Bool = false) -> Outcome {
         if combo.isModifierOnly {
+            let space = Int(keyCode) == kVK_Space
+            if space, spaceDown { return Outcome(action: nil, swallow: true) }
             guard phase == .pressed else { return .none }
+            if space, claimSpace, ModifierKeys.carbon(cgFlags: cgFlags, includingFn: true) == combo.modifiers {
+                spaceDown = true
+                return Outcome(action: isRepeat ? nil : .space, swallow: true)
+            }
             phase = .spoiled
             return Outcome(action: .chord)
         }
@@ -310,6 +325,10 @@ public struct ShortcutMatcher: Sendable {
     }
 
     public mutating func keyUp(keyCode: UInt16) -> Outcome {
+        if combo.isModifierOnly, spaceDown, Int(keyCode) == kVK_Space {
+            spaceDown = false
+            return Outcome(action: nil, swallow: true)
+        }
         guard !combo.isModifierOnly, phase == .pressed, UInt32(keyCode) == combo.keyCode else { return .none }
         phase = .idle
         return Outcome(action: .up, swallow: true)
@@ -383,6 +402,15 @@ public final class HotKeyCenter {
         var onDown: () -> Void
         var onUp: () -> Void
         var onChord: () -> Void
+        var space: SpaceHandler?
+    }
+
+    /// Space while a modifier-only shortcut is held (#417): `claims` is asked synchronously from the tap for each Space
+    /// key-down (true swallows it), and `fire` runs like the other handlers.
+    public struct SpaceHandler {
+        public var claims: () -> Bool
+        public var fire: () -> Void
+        public init(claims: @escaping () -> Bool, fire: @escaping () -> Void) { self.claims = claims; self.fire = fire }
     }
 
     /// One event from the tap, reduced to what the matchers need.
@@ -411,11 +439,12 @@ public final class HotKeyCenter {
     /// shortcut turned out to be part of another shortcut (see `ShortcutMatcher`).
     @discardableResult
     public func register(id: UInt32, combo: KeyCombo, onDown: @escaping () -> Void, onUp: @escaping () -> Void = {},
-                         onChord: @escaping () -> Void = {}) -> Bool {
+                         onChord: @escaping () -> Void = {}, space: SpaceHandler? = nil) -> Bool {
         if tapEntries[id]?.matcher.combo == combo {
             tapEntries[id]?.onDown = onDown
             tapEntries[id]?.onUp = onUp
             tapEntries[id]?.onChord = onChord
+            tapEntries[id]?.space = space
             return true
         }
         if entries[id]?.combo == combo {
@@ -428,7 +457,8 @@ public final class HotKeyCenter {
             let running = startTap()
             chirpLog.info("hotkey register id=\(id, privacy: .public) combo=\(combo.id, privacy: .public) tap=\(running, privacy: .public)")
             guard running else { return false }
-            tapEntries[id] = TapEntry(matcher: ShortcutMatcher(combo: combo), onDown: onDown, onUp: onUp, onChord: onChord)
+            tapEntries[id] = TapEntry(matcher: ShortcutMatcher(combo: combo), onDown: onDown, onUp: onUp, onChord: onChord,
+                                      space: space)
             return true
         }
         installHandlerIfNeeded()
@@ -459,8 +489,9 @@ public final class HotKeyCenter {
 
     /// Test hook: a tap-matched shortcut without creating the tap.
     func addTapForTesting(id: UInt32, combo: KeyCombo, onDown: @escaping () -> Void, onUp: @escaping () -> Void = {},
-                          onChord: @escaping () -> Void = {}) {
-        tapEntries[id] = TapEntry(matcher: ShortcutMatcher(combo: combo), onDown: onDown, onUp: onUp, onChord: onChord)
+                          onChord: @escaping () -> Void = {}, space: SpaceHandler? = nil) {
+        tapEntries[id] = TapEntry(matcher: ShortcutMatcher(combo: combo), onDown: onDown, onUp: onUp, onChord: onChord,
+                                  space: space)
     }
 
     /// Feeds one tap event to every tap-matched shortcut. Returns whether to swallow it and the handlers to run; the
@@ -472,7 +503,9 @@ public final class HotKeyCenter {
             guard var entry = tapEntries[id] else { continue }
             let outcome: ShortcutMatcher.Outcome
             switch event {
-            case .keyDown(let key, let flags, let isRepeat): outcome = entry.matcher.keyDown(keyCode: key, cgFlags: flags, isRepeat: isRepeat)
+            case .keyDown(let key, let flags, let isRepeat):
+                let claim = Int(key) == kVK_Space && entry.matcher.isPressed && (entry.space?.claims() ?? false)
+                outcome = entry.matcher.keyDown(keyCode: key, cgFlags: flags, isRepeat: isRepeat, claimSpace: claim)
             case .keyUp(let key): outcome = entry.matcher.keyUp(keyCode: key)
             case .flagsChanged(let key, let flags): outcome = entry.matcher.flagsChanged(keyCode: key, cgFlags: flags)
             case .mouseDown: outcome = entry.matcher.mouseDown()
@@ -484,6 +517,7 @@ public final class HotKeyCenter {
             case .down?: handlers.append(entry.onDown)
             case .up?: handlers.append(entry.onUp)
             case .chord?: handlers.append(entry.onChord)
+            case .space?: if let fire = entry.space?.fire { handlers.append(fire) }
             case nil: break
             }
         }

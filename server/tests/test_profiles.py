@@ -35,7 +35,7 @@ rewrites = true
     assert profiles["chat"].description == BUILTINS["chat"].description
     assert profiles["todo"].rewrites
     assert not profiles["default"].rewrites
-    assert {key for key, p in profiles.items() if p.rewrites} == {"notes", "custom", "todo"}
+    assert {key for key, p in profiles.items() if p.rewrites} == {"custom", "todo"}
 
 
 @pytest.mark.parametrize(
@@ -84,7 +84,9 @@ def test_rewriting_guard_allows_restructure_only_when_enabled():
     raw = "first bring apples then bring oranges"
     text = "- Bring apples\n- Bring oranges"
     assert rejected(raw, text, "stop", BUILTINS["default"])
-    assert not rejected(raw, text, "stop", BUILTINS["notes"])
+    assert rejected(raw, text, "stop", BUILTINS["notes"])
+    assert not rejected(raw, text, "stop", BUILTINS["custom"])
+    assert rejected(raw, text, "stop", BUILTINS["custom"], literal=True)
 
 
 def test_code_guard_preserves_literals_and_handles_spoken_symbols():

@@ -4,8 +4,9 @@ import SwiftUI
 
 // The v2 dictation island: one black shape that merges with the notch (or floats under the menu bar on a screen
 // without one) and morphs between states. Ported from the prototype's kit/DynamicIsland.tsx (sizes and spring); it
-// reads the same `HUDModel` the classic HUD does, so the controller drives both. v1's island takes no mouse input,
-// so Use raw is a hotkey hint, and it has no word waveform (the router keeps the classic HUD for that).
+// reads the same `HUDModel` the classic HUD does, so the controller drives both. The island takes no mouse input but
+// for the Rewrite chip while recording (#417), so Use raw is a hotkey hint, and it has no word waveform (the router
+// keeps the classic HUD for that).
 
 /// The island's shapes. `notice` covers what the prototype had no state for: errors, warnings, no speech, toasts.
 public enum IslandState: String, CaseIterable, Sendable {
@@ -148,6 +149,8 @@ public struct IslandPresentation: Equatable, Sendable {
     /// The clean-up style, a badge while polishing.
     public var style: String?
     public var privateSession = false
+    /// The Rewrite chip (#417): nil hides it; otherwise whether this recording is in Rewrite. Only while recording.
+    public var rewrite: Bool?
     /// The server keeps recordings: a red dot that every state shows, idle included. Never hidden.
     public var debugRetention = false
     public var isError = false
@@ -169,6 +172,7 @@ public struct IslandPresentation: Equatable, Sendable {
         p.privateSession = model.privateSession
         p.debugRetention = model.debugRetention
         p.isError = model.isError
+        if model.rewriteOffered, [.listening, .live].contains(p.state) { p.rewrite = model.rewriteOn }
         p.duration = model.duration
         if let duration = model.duration {
             let parts = duration.components(separatedBy: " / ")
@@ -285,6 +289,7 @@ public struct IslandPresentation: Equatable, Sendable {
         default: break
         }
         parts += chips.map(\.text)
+        if let rewrite { parts.append("\(RewriteChipText.title) \(RewriteChipText.accessibilityValue(rewrite).lowercased())") }
         if let style, state == .polishing { parts.append("Style: \(style)") }
         if privateSession { parts.append("Private session") }
         if let duration { parts.append("Dictation duration: " + duration) }
@@ -371,10 +376,16 @@ public struct IslandView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             // The island is always black, so its tokens resolve as they do in dark mode whatever the system appearance.
             .environment(\.colorScheme, .dark)
-            .allowsHitTesting(false)
+            // Only the Rewrite chip takes a click (its panel takes the mouse only while the chip shows).
+            .allowsHitTesting(p.rewrite != nil)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(p.accessibilityLabel)
             .accessibilityAddTraits(.updatesFrequently)
+            .accessibilityActions {
+                if let on = p.rewrite {
+                    Button(on ? "Turn Rewrite off" : "Turn Rewrite on") { model.onToggleRewrite?() }
+                }
+            }
     }
 
     private var flare: CGFloat { mode == .notch ? IslandMetrics.flare : 0 }
@@ -448,7 +459,36 @@ public struct IslandView: View {
     }
 
     @ViewBuilder private func trailingWing(_ p: IslandPresentation) -> some View {
-        HStack(spacing: 6) {
+        if let on = p.rewrite {
+            // The Rewrite chip comes first; in a narrow wing beside the notch the timer gives way to it.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { rewriteChip(on); trailingItems(p, timer: true) }
+                HStack(spacing: 6) { rewriteChip(on); trailingItems(p, timer: false) }
+            }
+        } else {
+            HStack(spacing: 6) { trailingItems(p, timer: true) }
+        }
+    }
+
+    /// The island's Rewrite toggle (#417): the one thing on it that takes a click.
+    private func rewriteChip(_ on: Bool) -> some View {
+        Button { model.onToggleRewrite?() } label: {
+            HStack(spacing: 3) {
+                Image(systemName: on ? "checkmark" : "wand.and.stars").font(.system(size: 9, weight: .semibold))
+                Text(RewriteChipText.title).lineLimit(1)
+            }
+            .font(.system(size: 10.5, weight: .semibold))
+            .foregroundStyle(on ? Color.chirp.moon : Color.white.opacity(0.85))
+            .padding(.horizontal, 7).padding(.vertical, 2)
+            .background(Color.white.opacity(on ? 0.1 : 0.15), in: Capsule())
+            .contentShape(Capsule())
+            .fixedSize()
+        }
+        .buttonStyle(.plain)
+        .help(RewriteChipText.help)
+    }
+
+    @ViewBuilder private func trailingItems(_ p: IslandPresentation, timer showTimer: Bool) -> some View {
             if p.state == .polishing, let style = p.style {
                 Text(style)
                     .font(.system(size: 10.5, weight: .semibold))
@@ -460,14 +500,13 @@ public struct IslandView: View {
             if p.privateSession {
                 Image(systemName: "lock.fill").font(.system(size: 10, weight: .semibold)).foregroundStyle(Color.white.opacity(0.8))
             }
-            if let timer = p.timer, [.listening, .live, .notice].contains(p.state) {
+            if showTimer, let timer = p.timer, [.listening, .live, .notice].contains(p.state) {
                 Text(timer)
                     .font(ChirpType.timer(12))
                     .foregroundStyle(p.atLimit ? Color.chirp.record : Color.white.opacity(0.85))
                     .fixedSize()
             }
             if p.debugRetention { DebugDot(contrast: model.increaseContrast) }
-        }
     }
 
     @ViewBuilder private func glyph(_ p: IslandPresentation) -> some View {

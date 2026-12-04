@@ -203,7 +203,7 @@ import Testing
         let toggles: [any SettingsToggleControl] = [
             form.alwaysInDock, form.keepListening, form.pauseMedia, form.sounds, form.launch, form.wordWaveform, form.showInNotch,
             form.keepAudio, form.allowRetranscribe, form.callAudio, form.structureNotes, form.autoReorganize, form.privateSession,
-            form.spokenCommands, form.historyEnabled, form.learnFromEdits, form.labelSpeakers, form.cleanupEnabled,
+            form.historyEnabled, form.learnFromEdits, form.labelSpeakers, form.cleanupEnabled,
             form.insertRawFirst, form.showChanges, form.offerRaw, form.keepLoaded, form.voicesView.toggle,
         ]
         for toggle in toggles {

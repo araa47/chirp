@@ -2,6 +2,10 @@ import Foundation
 
 public enum SpeakersModelAction: String, Sendable { case download, cancel, remove }
 
+public enum DictationOrganizeError: Error, Sendable, Equatable {
+    case emptyText, tooLong, correctionOff, httpStatus(Int)
+}
+
 /// A saved voice as the server lists it (#247): a name and how much speech it was saved from, never its voiceprint.
 public struct SavedVoice: Decodable, Sendable, Equatable, Identifiable {
     public var id: String
@@ -215,6 +219,10 @@ public struct ServerConfig: Sendable, Equatable {
 
     public var healthURL: URL { baseURL.appendingPathComponent("v1/health") }
 
+    /// Unicode scalar limit of the Rewrite endpoint, including joined rolling dictations.
+    public static let maxDictationOrganizeChars = 32_000
+    public var dictationOrganizeURL: URL { baseURL.appendingPathComponent("v1/dictation/organize") }
+
     /// `POST …/v1/notes/structure`, keeping any base path such as `/chirp`.
     public var notesStructureURL: URL { baseURL.appendingPathComponent("v1/notes/structure") }
 
@@ -245,6 +253,16 @@ public struct ServerConfig: Sendable, Equatable {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         return try decoder.decode(Health.self, from: data)
+    }
+
+    /// Call after checking `health.dictationOrganize` and consent for the server's clean-up destination.
+    public func organizeDictation(raw: String, session: URLSession = .shared,
+                                  timeout: TimeInterval = 50) async throws -> DictationOrganizeResponse {
+        guard raw.unicodeScalars.count <= Self.maxDictationOrganizeChars else { throw DictationOrganizeError.tooLong }
+        guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw DictationOrganizeError.emptyText }
+        return try await postJSON(["raw": raw], to: dictationOrganizeURL, session: session, timeout: timeout) { status in
+            status == 409 ? DictationOrganizeError.correctionOff : DictationOrganizeError.httpStatus(status)
+        }
     }
 
     /// One structuring pass. `timeout` is the server's structure timeout plus a margin; a client timeout throws the
@@ -326,6 +344,12 @@ public struct ServerConfig: Sendable, Equatable {
 
     private func postNotes<Request: Encodable, Response: Decodable>(_ r: Request, to url: URL, session: URLSession,
                                                                     timeout: TimeInterval) async throws -> Response {
+        try await postJSON(r, to: url, session: session, timeout: timeout, statusError: NotesStructureError.from(status:))
+    }
+
+    private func postJSON<Request: Encodable, Response: Decodable>(_ r: Request, to url: URL, session: URLSession,
+                                                                   timeout: TimeInterval,
+                                                                   statusError: (Int) -> any Error) async throws -> Response {
         var req = authorized(URLRequest(url: url))
         req.httpMethod = "POST"
         req.timeoutInterval = timeout
@@ -333,7 +357,7 @@ public struct ServerConfig: Sendable, Equatable {
         req.httpBody = try JSONEncoder().encode(r)
         let (data, response) = try await session.data(for: req)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard status == 200 else { throw NotesStructureError.from(status: status) }
+        guard status == 200 else { throw statusError(status) }
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         return try decoder.decode(Response.self, from: data)

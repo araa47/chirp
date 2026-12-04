@@ -22,6 +22,8 @@ final class HistoryWindowController: NSObject {
     var onOpenSettings: () -> Void = {}
     /// Teach Chirp: learn from what the user says the dictation should have been; returns what became active.
     var onTeach: (DictationEntry, String) async -> [String] = { _, _ in [] }
+    /// The server's last health, for "Rewrite this" (offered only with `dictation_organize` and clean-up consent).
+    var health: () -> Health? = { nil }
 
     init(history: DictationHistory) {
         self.history = history
@@ -37,6 +39,7 @@ final class HistoryWindowController: NSObject {
         model.onDelete = { [history] id in Task { await history.delete(id) } }
         model.onRestore = { [history] entry in Task { await history.restore(entry) } }
         model.onOpenSettings = { [weak self] in self?.onOpenSettings() }
+        model.onRewrite = { [weak self] entry in self?.rewrite(entry) }
         model.onTeach = { [weak self] entry, wanted in
             Task { @MainActor in
                 guard let self else { return }
@@ -63,6 +66,22 @@ final class HistoryWindowController: NSObject {
         model.enabled = settings.historyEnabled
         model.retention = settings.historyRetention
         model.canTeach = settings.learningEnabled
+        model.canRewrite = settings.rewritePermit(health: health()) != nil
+    }
+
+    /// "Rewrite this" (#417): checked again now (the server or the consent may have changed since the button showed),
+    /// then the saved raw transcript goes to the organize endpoint within the Rewrite budget.
+    private func rewrite(_ entry: DictationEntry) {
+        guard let permit = settings.rewritePermit(health: health()) else {
+            model.canRewrite = false
+            model.rewriteFinished(entry.id, .failed(.cleanupOff))
+            return
+        }
+        let config = settings.serverConfig()
+        Task { [history, model] in
+            let outcome = await history.rewrite(entry.id) { raw in try await config.organizeDictation(raw: raw, timeout: permit.timeout) }
+            model.rewriteFinished(entry.id, outcome)
+        }
     }
 
     /// Shows History, on the dictation `id` when given.

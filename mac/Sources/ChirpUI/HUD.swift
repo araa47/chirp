@@ -81,6 +81,12 @@ public final class HUDModel {
     /// The live panel draws `.glassEffect()` (macOS 26); the controller sets it where the system has it.
     public var usesGlass = false
     public var onUseRaw: (() -> Void)?
+    /// The Rewrite chip (#417): offered while a recording that may be rewritten is under way, until stop.
+    public var rewriteOffered = false
+    /// This recording is in Rewrite (⌥Space or the chip). The chip shows it; it is never a stored preference.
+    public var rewriteOn = false
+    /// Tapping the chip: toggles Rewrite for this recording.
+    public var onToggleRewrite: (() -> Void)?
 
     public init() {}
 
@@ -226,6 +232,7 @@ public final class HUDModel {
         status = ""; stable = ""; unstable = ""; indicator = .waveform
         isError = false; showUseRaw = false; cleaned = false; onUseRaw = nil
         styleName = nil; polishing = false; diff = nil; diffFade = 0; keptOriginal = false
+        rewriteOffered = false; rewriteOn = false; onToggleRewrite = nil
         utterance.clear(); wordCells = []; revisedWords = []; wordsTruncated = false
     }
 }
@@ -351,8 +358,12 @@ public struct HUDView: View {
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                if let name = model.styleName {
+                // While recording, the style chip stays beside the Rewrite toggle; with Rewrite on, its style does not apply.
+                if let name = model.styleName, !(model.rewriteOffered && model.rewriteOn) {
                     HUDChip(name).accessibilityLabel("Style: \(name)")
+                }
+                if model.rewriteOffered {
+                    RewriteChip(on: model.rewriteOn) { model.onToggleRewrite?() }
                 }
                 if model.keptOriginal { HUDChip("kept original") }
                 if model.cleaned { HUDChip(HUDStatus.polished, symbol: "sparkles", tone: .moon) }
@@ -534,6 +545,30 @@ struct HUDChip: View {
         .padding(.horizontal, 8).padding(.vertical, 3)
         .background(background, in: Capsule())
         .fixedSize()
+    }
+}
+
+/// The Rewrite chip (#417), in the HUD and the island: a toggle for this recording until it stops. Off it reads as a
+/// neutral "Rewrite" offer; on, it is moon-toned with a checkmark, so the state never depends on colour alone.
+public enum RewriteChipText {
+    public static let title = "Rewrite"
+    public static func accessibilityValue(_ on: Bool) -> String { on ? "On" : "Off" }
+    public static let help = "Rewrite this recording into clear, organized text (⌥Space). Applies to the whole recording."
+}
+
+struct RewriteChip: View {
+    let on: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) {
+            HUDChip(RewriteChipText.title, symbol: on ? "checkmark" : "wand.and.stars", tone: on ? .moon : .neutral)
+        }
+        .buttonStyle(.plain)
+        .help(RewriteChipText.help)
+        .accessibilityLabel(RewriteChipText.title)
+        .accessibilityValue(RewriteChipText.accessibilityValue(on))
+        .accessibilityAddTraits(.isToggle)
     }
 }
 

@@ -92,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         historyWindow.onInsertAgain = { [controller] text in await controller.insertAgain(text) }
         historyWindow.onAddToNotes = { [weak self] entry in self?.addToNotes(entry) }
         historyWindow.onOpenSettings = { [settingsWindow] in settingsWindow.show(tab: .dictation) }
+        historyWindow.health = { [controller] in controller.health }
         settingsWindow.history = history
         historyWindow.present = { [weak self] in self?.notesWindow.showHistory() }
         settingsWindow.onOpenHistory = { [weak self] in self?.historyWindow.show() }
