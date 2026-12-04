@@ -16,6 +16,7 @@ final class KeyboardTopRow: UIView {
     let cancel = UIButton(type: .system)
     let undo = UIButton(type: .system)
     let raw = UIButton(type: .system)
+    let rewrite = UIButton(type: .system)
     let open = UIButton(type: .system)
     /// The mic while idle, Stop while dictating, Polishing…, or Open Chirp: the trailing action.
     let primary = UIButton(type: .system)
@@ -40,6 +41,7 @@ final class KeyboardTopRow: UIView {
         Self.configure(undo, title: "Undo", symbol: "arrow.uturn.backward", id: "undo", label: "Undo last dictation")
         Self.configure(raw, title: "Use raw", symbol: "text.append", id: "raw", label: "Use raw", tint: KeyboardPalette.onMoonFill,
                        fill: KeyboardPalette.moonFill)
+        Self.configure(rewrite, title: "Rewrite", symbol: "wand.and.stars", id: "rewrite", label: "Rewrite")
         Self.configure(open, title: "Open Chirp", symbol: "arrow.up.forward.app", id: "open", label: "Open Chirp")
 
         var more = UIButton.Configuration.plain()
@@ -110,7 +112,7 @@ final class KeyboardTopRow: UIView {
         }
         backing.alpha = 0
         let spacer = UIView()
-        for view in [options, cancel, glyphBox, label, spacer, time, undo, raw, open, primary] { row.addArrangedSubview(view) }
+        for view in [options, cancel, glyphBox, label, spacer, rewrite, time, undo, raw, open, primary] { row.addArrangedSubview(view) }
         row.axis = .horizontal
         row.alignment = .center
         row.spacing = 8
@@ -124,6 +126,7 @@ final class KeyboardTopRow: UIView {
             options.widthAnchor.constraint(equalToConstant: KeyboardMetrics.controlWidth), options.heightAnchor.constraint(equalTo: row.heightAnchor),
             cancel.widthAnchor.constraint(equalToConstant: KeyboardMetrics.controlWidth), cancel.heightAnchor.constraint(equalTo: row.heightAnchor),
             undo.heightAnchor.constraint(equalTo: row.heightAnchor), raw.heightAnchor.constraint(equalTo: row.heightAnchor),
+            rewrite.heightAnchor.constraint(equalTo: row.heightAnchor),
             open.heightAnchor.constraint(equalTo: row.heightAnchor), primary.heightAnchor.constraint(equalTo: row.heightAnchor),
             primaryWidth,
         ])
@@ -232,6 +235,7 @@ final class KeyboardTopRow: UIView {
         cancel.isHidden = !chips.contains(.cancel)
         undo.isHidden = !chips.contains(.undo)
         raw.isHidden = !chips.contains(.raw)
+        rewrite.isHidden = next != .dictating
         undo.configuration?.title = screen.undoTitle
         undo.accessibilityLabel = "Undo last dictation"
         undo.accessibilityValue = screen.undoSecondsLeft.map { "\($0) seconds left" }

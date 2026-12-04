@@ -33,11 +33,11 @@ struct FinalCasingTests {
             #expect(FinalCasing.lowerFirstWord(kept) == kept, "\(kept)")
         }
     }
-    @Test func spokenCommandsAreOptInAndOnlyAtTheEnd() {
+    @Test func spokenPhrasesRemainWordsEvenWithLegacyCommandPreferences() {
         #expect(FinalCasing.shape("Okay, new line.", midSentence: false, commands: false) == "Okay, new line.")
-        #expect(FinalCasing.shape("Okay, new line.", midSentence: false, commands: true) == "Okay,\n")
-        #expect(FinalCasing.shape("New paragraph", midSentence: false, commands: true) == "\n\n")
-        #expect(FinalCasing.shape("And then new paragraph!", midSentence: true, commands: true) == "and then\n\n")
+        #expect(FinalCasing.shape("Okay, new line.", midSentence: false, commands: true) == "Okay, new line.")
+        #expect(FinalCasing.shape("New paragraph", midSentence: false, commands: true) == "New paragraph")
+        #expect(FinalCasing.shape("And then new paragraph!", midSentence: true, commands: true) == "and then new paragraph!")
         for kept in ["new lines", "a new line of work", "renew line"] {
             #expect(FinalCasing.shape(kept, midSentence: false, commands: true) == kept, "\(kept)")
         }
@@ -84,7 +84,7 @@ struct CasingInsertionTests {
         let began3 = p.begin(generation: generation, utteranceID: utterance, context: mid, now: now)
         #expect(began3)
         let landed7 = land(&p, &mid, event(" So we went, new line", .final, 0), commands: true)
-        #expect(landed7 == " so we went,\n")
+        #expect(landed7 == " so we went, new line")
         let landed8 = land(&p, &mid, event(" So we went, new line", .raw, 1), raw: true)
         #expect(landed8 == " So we went, new line", "Use raw is the server's text")
     }

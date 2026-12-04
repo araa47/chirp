@@ -13,11 +13,28 @@ final class SyntheticHTTP: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         // `--chirp-external-cleanup` makes clean-up leave the computer, so the consent dialog can be exercised.
         let leaves = ProcessInfo.processInfo.arguments.contains("--chirp-external-cleanup")
-        let health = #"{"ok":true,"ready":true,"engine":"synthetic","debug_retention":false,"correction":"available","correction_leaves_machine":\#(leaves),"# + (leaves ? #""correction_host":"synthetic.example","# : "") + #""device":"Synthetic test device"}"#
+        let health = #"{"ok":true,"ready":true,"engine":"synthetic","debug_retention":false,"correction":"available","dictation_organize":true,"correction_leaves_machine":\#(leaves),"# + (leaves ? #""correction_host":"synthetic.example","# : "") + #""device":"Synthetic test device"}"#
         let profiles = #"{"profiles":[{"id":"default","name":"Default","description":"Synthetic test style","rewrites":false,"prompt":"Keep all words.","max_prompt_chars":4000}]}"#
         guard let url = request.url, let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type":"application/json"]) else { return }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data((url.path.hasSuffix("profiles") ? profiles : health).utf8))
+        let body: Data
+        var input = request.httpBody
+        if input == nil, let stream = request.httpBodyStream {
+            stream.open(); defer { stream.close() }
+            var data = Data(), buffer = [UInt8](repeating: 0, count: 4096)
+            while stream.hasBytesAvailable {
+                let count = stream.read(&buffer, maxLength: buffer.count)
+                guard count > 0, data.count + count <= 512 * 1024 else { break }
+                data.append(contentsOf: buffer.prefix(count))
+            }
+            input = data
+        }
+        if url.path.hasSuffix("/dictation/organize"), let input,
+           let payload = try? JSONDecoder().decode([String: String].self, from: input), let raw = payload["raw"],
+           let response = try? JSONSerialization.data(withJSONObject: ["raw": raw, "text": raw, "corrected": false]) {
+            body = response
+        } else { body = Data((url.path.hasSuffix("profiles") ? profiles : health).utf8) }
+        client?.urlProtocol(self, didLoad: body)
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}

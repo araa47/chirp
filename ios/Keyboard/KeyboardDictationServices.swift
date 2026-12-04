@@ -30,9 +30,14 @@ final class KeyboardDictationServices {
         let prefs = try preferences.load()
         var options = StartOptions(client: "ios", correction: prefs.permitsCorrection(health: health),
                                    correctionProfile: prefs.styleID, wordTimings: true)
+        options.cleanupMode = .literal
         if let prompt = prefs.prompts[prefs.styleID] { options.correctionPrompt = CorrectionProfile.clampPrompt(prompt) }
         if !prefs.privacyMode { options.learned = try learned.payload() }
         return KeyboardDictationStream(config: config, options: options, preferences: prefs,
-                                       generation: generation, utteranceID: utterance, http: http)
+                                       generation: generation, utteranceID: utterance, http: http,
+                                       rewriteAllowed: health.correctionAvailable && (health.correctionLeavesMachine == false ||
+                                           (health.correctionLeavesMachine == true && health.correctionHost != nil && prefs.consentHost == health.correctionHost)),
+                                       supportsRewrite: health.dictationOrganize == true,
+                                       rewriteTimeout: health.operationTimeout(.dictationOrganize, fallback: 50))
     }
 }

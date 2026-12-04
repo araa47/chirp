@@ -10,6 +10,7 @@ public struct HistoryEntry: Codable, Sendable, Equatable, Identifiable {
     public var text: String
     public var raw: String?
     public var corrected: Bool
+    public var rewriteRaw: String? { raw ?? (corrected ? nil : text) }
     public init(id: UUID = UUID(), createdAt: Date = Date(), text: String, raw: String? = nil, corrected: Bool = false) {
         self.id = id; self.createdAt = createdAt; self.text = text; self.raw = raw; self.corrected = corrected
     }
@@ -110,6 +111,24 @@ public final class HistoryStore: Sendable {
                   !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
             entries[index].text = raw
             entries[index].corrected = false
+            try save(entries)
+            return entries[index]
+        }
+    }
+    /// Applies a response only to the exact retained entry requested. A late response cannot undo an
+    /// edit, revive a deletion, or cross a history disable/enable boundary.
+    @discardableResult
+    public func organize(_ expected: HistoryEntry, text: String, corrected: Bool, generation: UUID) throws -> HistoryEntry? {
+        guard expected.rewriteRaw != nil, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              text.utf8.count <= 65_536 else { throw CoreError.oversized }
+        return try sealed.files.transaction {
+            let settings = try settingsLocked()
+            guard settings.enabled, settings.generation == generation else { return nil }
+            var entries = try prune(load(), settings: settings)
+            guard let index = entries.firstIndex(where: { $0.id == expected.id }), entries[index] == expected else { return nil }
+            entries[index].raw = expected.rewriteRaw
+            entries[index].text = text
+            entries[index].corrected = corrected
             try save(entries)
             return entries[index]
         }

@@ -62,8 +62,6 @@ struct PondShellTests {
     }
 
     @Test func settingsSummariesFollowTheirSwitch() {
-        #expect(SettingsSummary.spokenCommands(on: false) == "Off by default")
-        #expect(SettingsSummary.spokenCommands(on: true) == "On")
         #expect(SettingsSummary.history(on: false).hasPrefix("Off by default"))
         #expect(SettingsSummary.history(on: true).hasPrefix("On ·"))
         #expect(!SettingsSummary.history(on: true).contains("Off"))

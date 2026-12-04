@@ -105,7 +105,6 @@ struct ChangePairingPage: View {
 
 /// Row summaries that follow their switch, so a row never says "Off by default" while it is on (#271 T14).
 enum SettingsSummary {
-    static func spokenCommands(on: Bool) -> String { on ? "On" : "Off by default" }
     static func history(on: Bool) -> String { (on ? "On" : "Off by default") + " · encrypted on this device only" }
     static func pause(on: Bool) -> String { on ? "Paused · new dictations aren’t saved" : "Off" }
 }
@@ -168,15 +167,9 @@ struct DictationPage: View {
             }
             StylesList(model: model)
             StopDictationGroup(model: model)
-            SettingsGroup(title: "Spoken commands") {
-                SwitchRow(title: "Spoken commands",
-                          isOn: model.preferences.spokenCommands == true,
-                          summary: SettingsSummary.spokenCommands(on: model.preferences.spokenCommands == true),
-                          symbol: "text.bubble",
-                          infoTitle: "Spoken commands",
-                          infoBody: "In Chirp Keyboard, ending a dictation with “new line” or “new paragraph” types a line break instead of the words. Mid-sentence, a common first word such as “so” or “and” starts lower-case.",
-                          identifier: "chirp.settings.spokenCommands",
-                          set: { on in model.preferences.spokenCommands = on ? true : nil; model.savePreferences() })
+            SettingsGroup(title: "Transcribe and Rewrite") {
+                Text("Every recording starts in Transcribe, keeping your words with minimal clean-up. Tap Rewrite before or while recording to improve clarity and organization for that recording. Spoken phrases stay in the transcript; they never select a mode or perform commands.")
+                    .font(.footnote).foregroundStyle(Color.chirp.inkMuted)
             }
             FloatingMicGroup()
             SettingsGroup(title: "Hardware keyboard") {

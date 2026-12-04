@@ -28,6 +28,7 @@ final class ChirpKeyboardViewController: KeyboardInputViewController {
     private var directDisabled = false
     private var directGeneration = UUID()
     private var directHistoryID: UUID?
+    private var pendingCleanupMode: DictationMode = .literal
     private var directAvailable: Bool {
         #if targetEnvironment(simulator)
         // Simulator live tests inject audio in the app; physical WebKit capture is a device gate.
@@ -84,6 +85,7 @@ final class ChirpKeyboardViewController: KeyboardInputViewController {
         topRow.cancel.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
         topRow.undo.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
         topRow.raw.addTarget(self, action: #selector(rawTapped), for: .touchUpInside)
+        topRow.rewrite.addTarget(self, action: #selector(rewriteTapped), for: .touchUpInside)
         topRow.open.addTarget(self, action: #selector(openTapped), for: .touchUpInside)
 
         // The keys (with KeyboardKit's suggestion bar on top of them) fill the view; Chirp's one top row lies over the
@@ -278,7 +280,7 @@ final class ChirpKeyboardViewController: KeyboardInputViewController {
                     let prefs = try directServices?.preferences.load() ?? IOSPreferences()
                     bridgeState = BridgeState(generation: directGeneration, phase: .armed, leaseUntil: .distantFuture,
                                               privacyMode: prefs.privacyMode, styleID: prefs.styleID, availableStyleIDs: [],
-                                              spokenCommands: prefs.spokenCommands, autoEnter: prefs.autoEnter)
+                                              spokenCommands: nil, autoEnter: prefs.autoEnter)
                 } else { invalidateOwnership() }
                 render(); return
             }
@@ -314,13 +316,29 @@ final class ChirpKeyboardViewController: KeyboardInputViewController {
                               kind: kind, text: result.text, sequence: result.sequence,
                               createdAt: result.createdAt, expiresAt: result.expiresAt, segment: result.segment ?? 0)
         guard let plan = policy.plan(event, context: context(), now: Date(), leaseUntil: leaseUntil,
-                                     rawRequested: rawRequested, commands: bridgeState?.spokenCommands == true) else {
-            if policy.requiresRecovery, direct?.active == true { cancelDirect(); render() }
+                                     rawRequested: rawRequested, commands: false) else {
+            if policy.requiresRecovery {
+                if kind == .final {
+                    UIPasteboard.general.string = result.text
+                    show("Couldn’t insert safely. Copied final text.")
+                } else if direct?.active == true {
+                    direct?.stop()
+                    show("Text changed. Finishing dictation to copy it.")
+                }
+                render()
+            }
             return
         }
         startPending = false
         guard execute(plan), policy.didApply(plan, observed: context(), now: Date()) else {
-            invalidateOwnership(); return
+            policy.invalidate()
+            if kind == .final {
+                UIPasteboard.general.string = result.text
+                show("Couldn’t insert safely. Copied final text.")
+            } else if direct?.active == true {
+                direct?.stop(); show("Text changed. Finishing dictation to copy it.")
+            }
+            return
         }
         if kind == .final { kept = result.kept == true; startWatch(result); pressReturnIfAsked(after: plan, result: result) }
         if kind == .final, let original = result.raw, original != result.text {
@@ -398,7 +416,7 @@ final class ChirpKeyboardViewController: KeyboardInputViewController {
         preparation?.cancel(); preparation = nil
         direct?.cancel(); direct = nil
         capture?.detach(); capture = nil
-        directHistoryID = nil
+        directHistoryID = nil; pendingCleanupMode = .literal
     }
 
     private func beginDirect() {
@@ -428,6 +446,10 @@ final class ChirpKeyboardViewController: KeyboardInputViewController {
                 let stream = try await services.make(generation: generation, utterance: utterance)
                 try Task.checkCancellation()
                 guard self.visible, self.hasFullAccess else { return }
+                if !stream.selectCleanupMode(self.pendingCleanupMode) {
+                    self.pendingCleanupMode = .literal
+                    self.show("Rewrite unavailable. Check clean-up in Chirp Settings.")
+                }
                 self.preparation = nil; self.direct = stream
                 let mic = InKeyboardCapture(); self.capture = mic
                 stream.startCapture = { [weak self, weak mic, weak stream] in
@@ -454,7 +476,11 @@ final class ChirpKeyboardViewController: KeyboardInputViewController {
                         self.directHistoryID = try? services.history.record(text: stream.transcript, raw: stream.rawTranscript,
                                                                            corrected: stream.transcript != stream.rawTranscript)?.id
                     }
-                    self.apply(result, leaseUntil: .distantFuture); self.render()
+                    self.apply(result, leaseUntil: .distantFuture)
+                    if result.kind == .final, result.kept != true, stream.state.cleanupMode == .organize, stream.state.errorCode != nil {
+                        self.show("Rewrite unavailable. Kept original.")
+                    }
+                    self.render()
                 }
                 stream.open()
             } catch is CancellationError { return }
@@ -497,6 +523,21 @@ final class ChirpKeyboardViewController: KeyboardInputViewController {
         guard policy.generation != nil || startPending else { return }
         invalidateOwnership()
         render()
+    }
+
+    @objc private func rewriteTapped() {
+        guard hasFullAccess else { return }
+        if preparation != nil {
+            pendingCleanupMode = pendingCleanupMode.toggled
+            render(); return
+        }
+        if let direct {
+            let next = (direct.state.cleanupMode ?? .literal).toggled
+            if !direct.selectCleanupMode(next) { show("Rewrite unavailable. Check clean-up in Chirp Settings."); render() }
+            return
+        }
+        let next = (bridgeState?.cleanupMode ?? .literal).toggled
+        send(.cleanup(next))
     }
 
     @objc private func primaryTapped() {
@@ -661,6 +702,11 @@ final class ChirpKeyboardViewController: KeyboardInputViewController {
     private func render() {
         let screen = KeyboardPresenter.screen(inputs())
         topRow.apply(screen)
+        let rewrite = (direct?.state.cleanupMode ?? (preparation != nil ? pendingCleanupMode : bridgeState?.cleanupMode)) == .organize
+        topRow.rewrite.accessibilityValue = rewrite ? "On" : "Off"
+        topRow.rewrite.isSelected = rewrite
+        topRow.rewrite.configuration?.baseForegroundColor = rewrite ? KeyboardPalette.koi : KeyboardPalette.inkMuted
+        if screen.topRow == .dictating { topRow.label.text = rewrite ? "Rewrite" : "Transcribe" }
         #if DEBUG && targetEnvironment(simulator)
         if KeyboardPreview.preset != nil { setInfo(open: KeyboardPreview.opensInfo) }
         #endif

@@ -20,17 +20,19 @@ public final class KeyboardDictationStream {
     private var captureStarted = false
     private var pcm = Data()
     private var sequence = 0
-    private var publishedSegment = 0
-    private var previousText = ""
-    private var rawSegment = 0
-    private var rawPrefix = ""
     private var totalSamples = 0
     private var silence: AutoStopDetector?
     private let continuous: Bool
     private var finalRaw = ""
-    public var transcript: String { joined(raw: false) }
+    private var rewrittenText: String?
+    private var rewriteTask: Task<Void, Never>?
+    private let rewriteAllowed: Bool
+    private let supportsRewrite: Bool
+    private let rewriteTimeout: TimeInterval
+    private var cleanupMode: DictationMode = .literal
+    public var transcript: String { rewrittenText ?? joined(raw: false) }
     public var rawTranscript: String { joined(raw: true) }
-    public var lastSegmentIndex: Int { max(0, segments.count - 1) }
+    public var lastSegmentIndex: Int { 0 }
     private var kept = false
 
     private final class Segment {
@@ -41,28 +43,42 @@ public final class KeyboardDictationStream {
         var samples = 0, pending = Data()
         var text = "", raw = ""
         var lastSequence = -1
+        var stopMode: CleanupMode = .literal
+        var stopCorrection = false
         init(_ stream: StreamSession) { self.stream = stream }
     }
 
     public init(config: ServerConfig, options: StartOptions, preferences: IOSPreferences,
                 generation: UUID = UUID(), utteranceID: UUID = UUID(),
-                http: URLSession = SafeHTTPSession.make(),
+                http: URLSession = SafeHTTPSession.make(), rewriteAllowed: Bool = false, supportsRewrite: Bool = false, rewriteTimeout: TimeInterval = 50,
                 makeStream: @escaping (ServerConfig, StartOptions, URLSession) -> StreamSession = {
                     StreamSession(config: $0, options: $1, urlSession: $2)
                 }) {
         self.config = config; self.options = options; self.http = http; self.makeStream = makeStream
+        self.rewriteAllowed = rewriteAllowed && supportsRewrite; self.supportsRewrite = supportsRewrite; self.rewriteTimeout = rewriteTimeout
         continuous = preferences.continuousListening
         if let pause = preferences.autoStopSilence { silence = AutoStopDetector(silence: pause) }
         state = BridgeState(generation: generation, phase: .connecting, utteranceID: utteranceID,
                             leaseUntil: .distantFuture, privacyMode: preferences.privacyMode,
                             styleID: preferences.styleID, availableStyleIDs: [],
-                            spokenCommands: preferences.spokenCommands, autoEnter: preferences.autoEnter)
+                            spokenCommands: nil, autoEnter: preferences.autoEnter, cleanupMode: .literal)
     }
 
     public func open() { guard active, segments.isEmpty else { return }; appendSegment() }
 
+    @discardableResult
+    public func selectCleanupMode(_ mode: DictationMode) -> Bool {
+        guard active, !stopping, mode != .organize || rewriteAllowed else { return false }
+        cleanupMode = mode; state.cleanupMode = mode; onChange?(); return true
+    }
+    private var stopCorrection: Bool { cleanupMode == .organize ? rewriteAllowed : options.correction }
+
     private func appendSegment() {
-        let segment = Segment(makeStream(config, options, http))
+        var next = options
+        next.cleanupMode = segments.isEmpty ? cleanupMode.wire : .literal
+        next.correction = segments.isEmpty ? stopCorrection : options.correction
+        next.continuation = !segments.isEmpty
+        let segment = Segment(makeStream(config, next, http))
         segments.append(segment)
         segment.task = Task { [weak self, weak segment] in
             guard let segment else { return }
@@ -123,22 +139,27 @@ public final class KeyboardDictationStream {
         stopping = true
         releaseCapture?()
         state.phase = .correcting; onChange?()
-        if let segment = segments.last { flush(to: segment); finish(segment) }
+        if let segment = segments.last { flush(to: segment); finish(segment, final: true) }
         completeIfReady()
     }
 
-    private func finish(_ segment: Segment) {
+    private func finish(_ segment: Segment, final: Bool = false) {
         guard !segment.stopped else { return }
         segment.stopped = true
-        if segment.ready { Task { await segment.stream.stop() } }
+        segment.stopMode = final ? cleanupMode.wire : .literal
+        segment.stopCorrection = final ? stopCorrection : options.correction
+        let mode = segment.stopMode, correction = segment.stopCorrection
+        if segment.ready { Task { await segment.stream.stop(cleanupMode: mode, correction: correction) } }
+        let timeout = final && segment.stopMode == .organize ? rewriteTimeout : 20
         segment.deadline = Task { [weak self, weak segment] in
-            try? await Task.sleep(for: .seconds(20))
+            try? await Task.sleep(for: .seconds(timeout))
             guard !Task.isCancelled, let self, let segment, !segment.done, self.active else { return }
             self.fail()
         }
     }
 
     public func cancel() {
+        rewriteTask?.cancel(); rewriteTask = nil
         guard active else { return }
         active = false; releaseCapture?(); pcm.removeAll()
         for segment in segments {
@@ -174,7 +195,10 @@ public final class KeyboardDictationStream {
                         guard segment.stream.sendAudio(frame) else { fail(); return }
                     }
                 }
-                if segment.stopped { Task { await segment.stream.stop() } }
+                if segment.stopped {
+                    let mode = segment.stopMode, correction = segment.stopCorrection
+                    Task { await segment.stream.stop(cleanupMode: mode, correction: correction) }
+                }
                 else if segments.count == 1 { startCapture?() }
                 onChange?()
             case .partial(let seq, let text, _, _):
@@ -188,6 +212,7 @@ public final class KeyboardDictationStream {
             case .final(let result):
                 guard segment.stopped else { return }
                 segment.text = options.learned?.apply(to: result.text) ?? result.text
+                if segment.stopMode == .organize, result.correctionError != nil { state.errorCode = .unknown }
                 segment.raw = result.raw; segment.done = true; segment.deadline?.cancel()
                 Task { await segment.stream.close() }
                 if stopping { completeIfReady() } else { publish() }
@@ -206,28 +231,38 @@ public final class KeyboardDictationStream {
                                text: text, raw: raw, sequence: sequence,
                                expiresAt: Date().addingTimeInterval(120), kept: kept, segment: index))
     }
+    /// Rolling segments remain one owned insertion until Stop. A later Rewrite can replace the whole recording.
     private func publish() {
-        while publishedSegment < segments.count {
-            let segment = segments[publishedSegment]
-            let prefix = previousText.last.map { $0.isWhitespace ? "" : " " } ?? ""
-            if segment.done {
-                rawSegment = publishedSegment; rawPrefix = prefix; finalRaw = segment.raw
-                emit(.final, text: prefix + segment.text, raw: prefix + segment.raw, index: publishedSegment)
-                previousText = segment.text.isEmpty ? previousText : segment.text
-                publishedSegment += 1
-            } else {
-                emit(.partial, text: prefix + segment.text, raw: prefix + segment.raw, index: publishedSegment)
-                return
-            }
-        }
+        emit(.partial, text: joined(raw: false), raw: joined(raw: true), index: 0)
     }
     private func completeIfReady() {
-        guard stopping, segments.allSatisfy(\.done) else { return }
-        active = false; releaseCapture?()
-        state.phase = .finished; onChange?(); publish()
+        guard stopping, active, segments.allSatisfy(\.done), rewriteTask == nil else { return }
+        if cleanupMode == .organize, segments.count > 1, !kept {
+            let raw = joined(raw: true)
+            rewriteTask = Task { [weak self] in
+                guard let self else { return }
+                var value = raw
+                if supportsRewrite {
+                    do {
+                        let response = try await OrganizeDictation.run(config: config, raw: raw, timeout: rewriteTimeout, session: http)
+                        value = options.learned?.apply(to: response.text) ?? response.text
+                        state.errorCode = nil
+                    }
+                    catch { state.errorCode = .unreachable }
+                } else { state.errorCode = .unknown }
+                guard !Task.isCancelled, active else { return }
+                rewrittenText = value; complete()
+            }
+        } else { complete() }
+    }
+    private func complete() {
+        active = false; releaseCapture?(); finalRaw = joined(raw: true)
+        state.phase = .finished; onChange?()
+        emit(.final, text: transcript, raw: finalRaw, index: 0)
     }
     public func useRaw() {
         guard !active, !finalRaw.isEmpty else { return }
-        emit(.raw, text: rawPrefix + finalRaw, raw: rawPrefix + finalRaw, index: rawSegment)
+        rewrittenText = finalRaw
+        emit(.raw, text: finalRaw, raw: finalRaw, index: 0)
     }
 }
