@@ -34,6 +34,7 @@ internal class KeyboardDictation(
     private val policy: PrewarmPolicy = PrewarmPolicy(),
     private val fallback: PhoneFallback = PhoneFallback.android(host),
     private val learning: EditLearning = EditLearning(host),
+    private val retryRecording: (android.content.Context, String, (Boolean) -> Unit) -> Unit = DictationRetry::start,
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -105,6 +106,26 @@ internal class KeyboardDictation(
     private var privateUtterance = false
     private var historyInfo: EditorInfo? = null
     private var historyId: String? = null
+    private var recovery: RecoverySession? = null
+    private var recoveryGeneration = 0
+    private var recoveryId: String? = null
+    private var retrying = false
+    private fun discardRecording() {
+        recoveryGeneration++
+        val id = recoveryId ?: recovery?.id
+        recovery?.cancel(); id?.let { history?.discardAudio(it) }; recoveryId = null
+    }
+    private fun retryRecording() {
+        val id = recoveryId ?: return
+        if (retrying) return
+        retrying = true; render()
+        retryRecording(host, id) { ok ->
+            retrying = false
+            if (ok) { recoveryId = null; message = StatusLine.COPIED_PASTE }
+            else android.widget.Toast.makeText(host, R.string.recovery_retry_failed, android.widget.Toast.LENGTH_LONG).show()
+            render()
+        }
+    }
     private var words = 0
     private val expiry = Runnable { forgetUndo(); notice = false; words = 0; message = StatusLine.IDLE; render() }
     // Tailscale is checked only for tailnet pairings, locally and without DNS. Ignoring or dismissing
@@ -152,7 +173,7 @@ internal class KeyboardDictation(
         view.options.setOnClickListener { if (!active) quickOptions() }
         androidx.core.view.ViewCompat.addAccessibilityAction(view.mic, host.getString(R.string.strip_options)) { _, _ -> if (!active) { quickOptions(); true } else false }
         view.status.setOnClickListener { val next = action(); if (next != null) openAction(next) else if (message == StatusLine.OFFLINE) start() }
-        view.action.setOnClickListener { action()?.let(::openAction) }
+        view.action.setOnClickListener { if (recoveryId != null) retryRecording() else action()?.let(::openAction) }
         view.cancel.setOnClickListener {
             if (action()?.prompt == true) tailscaleDismissed = true
             if (message == StatusLine.OFFLINE) offlineDismissed = true
@@ -176,6 +197,7 @@ internal class KeyboardDictation(
             learning.watcher.cancel()
             val changed = try { target.undo(selectionStart, selectionEnd) } finally { applying = false }
             if (changed) { selectionStart = target.selectionStart; selectionEnd = target.selectionEnd; resync(selectionStart, selectionEnd) }
+            if (changed) historyId?.let { history?.discardAudio(it) }
             forgetUndo(); showNotice(if (changed) StatusLine.REMOVED else StatusLine.NOTHING_TO_UNDO)
         }
         render()
@@ -363,13 +385,26 @@ internal class KeyboardDictation(
         secondsLeft = null; spokenLeft = null
         text = ""; pressAt = SystemClock.elapsedRealtime(); firstPartial = null; stopAt = null; finalLatency = null
         if (onPhone) { listenOnPhone(if (phone) StatusLine.PHONE_HANDOVER else StatusLine.PHONE_LISTENING); return }
+        recoveryId = null
+        val generation = ++recoveryGeneration
+        val recovering = history?.recovery(info) { id ->
+            if (generation == recoveryGeneration) {
+                recoveryId = id
+                if (id != null) { notice = true; handler.removeCallbacks(expiry) }
+                render()
+            }
+        }
+        recovery = recovering
         var timer: SessionTimer? = null
         val stream = RollingDictation(
             deadlines = store.health?.operationDeadlines ?: OperationDeadlines(),
             transportFactory = { event, failed -> val warm = warmed != null; takeTransport(paired, event, failed).also { timer?.attach(it, warm) } },
             captureFactory = { frame, _, done ->
-                voiceLevel.wrapCapture(done) { meter, ended -> captureFactory(frame, meter, ended) }
+                voiceLevel.wrapCapture(done) { meter, ended ->
+                    recovering?.wrap(captureFactory, frame, meter, ended) ?: captureFactory(frame, meter, ended)
+                }
             },
+            failed = { recovering?.failure() },
             changed = { status, partial ->
                 // The user just tried to dictate, so a dismissed Tailscale prompt may return as the reason.
                 val kind = status as? ConnectionFailure.Kind
@@ -404,6 +439,7 @@ internal class KeyboardDictation(
             timing = { SessionTimer(TimingLog(host), { TimingNetworks.current(host) }).also { timer = it } },
             next = { nextSegment(connection) },
             ended = {
+                recovering?.finish()
                 session = null; secondsLeft = null; spokenLeft = null
                 warmEvent = null; warmFailure = null
                 if (!notice && visible) { notice = true; handler.postDelayed(expiry, 5000) }
@@ -418,6 +454,7 @@ internal class KeyboardDictation(
         learning.prepare(targetPackage, !privateUtterance && DictationHistory.allowed(info)) { payload ->
             if (session === stream && visible && !destroyed) {
                 waitingForLearn = false; learnedPayload = payload
+                recovering?.configure(store.correction && store.health.cleanupAvailable(), currentStyle.id, prompt = store.promptEdits[currentStyle.id], learned = payload)
                 stream.start(store.correction && store.health.cleanupAvailable(), currentStyle.id,
                     instructions = "", prompt = store.promptEdits[currentStyle.id], learned = payload)
                 if (stopBeforeLearn) stream.stop()
@@ -471,7 +508,11 @@ internal class KeyboardDictation(
         val sent = inserted && reason == null && !moved && session?.landingLast != false && pressEnter(result.text)
         // A long dictation announces its words once, after the last segment, and stays quiet between segments.
         notice = inserted; words = if (inserted && reason == null) words + result.text.trim().split(Regex("\\s+")).size else 0
-        historyId = if (inserted && !privateUtterance) history?.record(result.text, result.raw.takeIf { result.corrected }, historyInfo, partial = reason != null) else null
+        val recovering = recovery.takeUnless { onPhone }
+        historyId = if (recovering != null) {
+            if (reason != null) recovering.kept(result.text) else recovering.result(result)
+            recovering.id
+        } else if (inserted && !privateUtterance) history?.record(result.text, result.raw.takeIf { result.corrected }, historyInfo, partial = reason != null) else null
         if (inserted && session?.landingLast != false) { haptic(); cue(Cue.INSERTED) }
         message = if (!inserted) reason ?: StatusLine.FIELD_UNAVAILABLE
             else if (reason != null) KeptStatus(reason)
@@ -560,13 +601,14 @@ internal class KeyboardDictation(
         if (session?.stopping != true) { stopAt = SystemClock.elapsedRealtime(); session?.stop() }
         render()
     }
-    fun cancel(status: DictationStatus = StatusLine.IDLE) {
+    fun cancel(status: DictationStatus = StatusLine.IDLE, discardRecording: Boolean = true) {
+        if (discardRecording) this.discardRecording()
         gesture.cancel(); partialFrames.clear(); handover = false
         // Clear editor composition before notifying HeliBoard that it can resume typing.
         applying = true
         try { composing?.cancel(awayStart, selectionEnd) } finally { applying = false }
         composing = null; forgetUndo()
-        val old = session; session = null; old?.cancel()
+        val old = session; session = null; if (old != null) recovery?.cancel(); old?.cancel()
         notice = false; words = 0; message = status; text = ""; render()
     }
     private fun forgetUndo() { actionUntil = null; handler.removeCallbacks(expiry); undo = false; composing?.forgetUndo(); if (!active) composing = null }
@@ -574,7 +616,8 @@ internal class KeyboardDictation(
         learning.watcher.finish(sample = false)
         visible = false; ++version; checking = false; ChirpNetwork.cancel(healthCall); healthCall = null
         tailscaleWatch?.close(); tailscaleWatch = null; handler.removeCallbacks(tailscaleTimeout)
-        closeWarm(); cancel(); ChirpNetwork.release(client, cancel = true)
+        recoveryGeneration++; recoveryId = null
+        closeWarm(); cancel(discardRecording = false); ChirpNetwork.release(client, cancel = true)
     }
     fun destroy() {
         destroyed = true; hidden(); scope.cancel(); handler.removeCallbacksAndMessages(null)
@@ -608,6 +651,11 @@ internal class KeyboardDictation(
         strip?.show(message, "", active, session?.stopping == true, raw, retained || store.health?.debugRetention == true,
             actionUntil = actionUntil, polishing = session?.polishing == true, style = currentStyle.name, notice = notice, undoable = undo, offline = offline.active(), countdown = left != null,
             phone = fallback.disclosure(res).takeIf { onPhone && (active || notice) }, decorate = decorate)
+        if (recoveryId != null && !active) strip?.action?.apply {
+            visibility = android.view.View.VISIBLE; isEnabled = !retrying
+            text = host.getString(if (retrying) R.string.recovery_retrying else R.string.recovery_retry)
+            contentDescription = text
+        }
         strip?.status?.isClickable = action() != null || message == StatusLine.OFFLINE
         val disclosure = if (retained || store.health?.debugRetention == true) res.getString(R.string.strip_debug_retention_spoken) else ""
         strip?.status?.contentDescription = disclosure + (action()?.let { res.getString(R.string.status_with_action_spoken, line, res.getString(it.label)) }

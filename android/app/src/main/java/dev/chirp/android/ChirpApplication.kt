@@ -26,5 +26,6 @@ class ChirpApplication : App() {
         seedKeyboardLook(keyboard)
         helium314.keyboard.settings.screens.ChirpSettingsHook.content = { ChirpSettingsSection() }
         super.onCreate()
+        RecoveryMaintenance.start(this)
     }
 }

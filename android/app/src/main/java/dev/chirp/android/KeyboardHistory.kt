@@ -35,6 +35,8 @@ import java.util.concurrent.Executors
 internal interface HistoryRecorder {
     fun record(text: String, raw: String?, info: EditorInfo?, partial: Boolean = false): String?
     fun usedRaw(id: String)
+    fun recovery(info: EditorInfo?, saved: (String?) -> Unit): RecoverySession? = null
+    fun discardAudio(id: String) {}
 }
 
 /** One background thread: Keystore and file work never runs on the IME's main thread. */
@@ -164,6 +166,18 @@ internal class KeyboardHistory(
     }
 
     override fun usedRaw(id: String) { io { store.usedRaw(id) } }
+    override fun discardAudio(id: String) { io { store.discardAudio(id) } }
+    override fun recovery(info: EditorInfo?, saved: (String?) -> Unit): RecoverySession? {
+        val source = info ?: return null
+        val snapshot = EditorInfo().apply { inputType = source.inputType; imeOptions = source.imeOptions; packageName = source.packageName }
+        return RecoverySession(store, snapshot, label(source.packageName), !PrivateSession.enabled, io = io, saved = saved)
+    }
+    fun retry(entry: HistoryEntry) {
+        DictationRetry.start(host, entry.id) { ok ->
+            android.widget.Toast.makeText(host, host.getString(if (ok) R.string.recovery_copied else R.string.recovery_retry_failed), android.widget.Toast.LENGTH_LONG).show()
+            if (open) { state = State.LOADING; render(); load() }
+        }
+    }
 
     private fun label(target: String?): String? = try {
         target?.let { host.packageManager.getApplicationLabel(host.packageManager.getApplicationInfo(it, 0)).toString() }
@@ -181,7 +195,7 @@ internal class KeyboardHistory(
     }
     fun copy(entry: HistoryEntry, raw: Boolean = false) {
         val value = (if (raw) entry.raw else entry.text) ?: return
-        host.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Chirp dictation", value))
+        sensitiveCopy(host, value)
     }
     fun delete(entry: HistoryEntry) {
         entries = entries.filterNot { it.id == entry.id }
@@ -266,20 +280,24 @@ internal class HistoryPanel(context: Context) : LinearLayout(context) {
     fun row(entry: HistoryEntry, now: Long, owner: KeyboardHistory) {
         val (age, spokenAge) = historyAge(resources, now, entry.time)
         val polished = context.getString(R.string.keyboard_history_polished).takeIf { entry.raw != null }
-        val meta = listOfNotNull(age, entry.app, polished, context.getString(R.string.keyboard_history_partial).takeIf { entry.partial }).joinToString(" · ")
+        val meta = listOfNotNull(age, entry.app, polished, context.getString(if (entry.text.isBlank()) R.string.recovery_failed else R.string.keyboard_history_partial).takeIf { entry.partial }).joinToString(" · ")
         val ripple = TypedValue().also { context.theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true) }
         val row = LinearLayout(context).apply {
             orientation = VERTICAL; minimumHeight = context.dp(56)
             setPadding(context.dp(16), context.dp(8), context.dp(16), context.dp(8))
             if (ripple.resourceId != 0) setBackgroundResource(ripple.resourceId)
-            addView(context.label(entry.text, 15f).apply {
+            addView(context.label(entry.text.ifEmpty { context.getString(R.string.recovery_no_text) }, 15f).apply {
                 maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, 0, 0, 0)
             })
             addView(context.label(meta, 12f).apply { setTextColor(colors.muted); setPadding(0, context.dp(2), 0, 0) })
             val where = entry.app?.let { context.getString(R.string.keyboard_history_age_in_app, spokenAge, it) } ?: spokenAge
-            contentDescription = listOfNotNull(entry.text, where, polished, context.getString(R.string.keyboard_history_partial_spoken).takeIf { entry.partial })
+            contentDescription = listOfNotNull(entry.text, where, polished, context.getString(if (entry.text.isBlank()) R.string.recovery_failed else R.string.keyboard_history_partial_spoken).takeIf { entry.partial })
                 .joinToString(". ")
-            setOnClickListener { owner.insertEntry(entry) }
+            if (entry.audioExpiresAt != null) addView(MaterialButton(context, null, android.R.attr.borderlessButtonStyle).apply {
+                text = context.getString(R.string.recovery_retry); isAllCaps = false; isSaveEnabled = false
+                setOnClickListener { owner.retry(entry) }
+            }, LayoutParams(LayoutParams.WRAP_CONTENT, context.dp(48)))
+            setOnClickListener { if (entry.text.isNotEmpty()) owner.insertEntry(entry) else if (entry.audioExpiresAt != null) owner.retry(entry) }
             setOnLongClickListener { menu(this, entry, owner); true }
         }
         ViewCompat.setAccessibilityDelegate(row, object : AccessibilityDelegateCompat() {
@@ -289,6 +307,7 @@ internal class HistoryPanel(context: Context) : LinearLayout(context) {
                 info.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat(AccessibilityNodeInfoCompat.ACTION_LONG_CLICK, context.getString(R.string.keyboard_history_more)))
             }
         })
+        if (entry.audioExpiresAt != null) ViewCompat.addAccessibilityAction(row, context.getString(R.string.recovery_retry)) { _, _ -> owner.retry(entry); true }
         ViewCompat.addAccessibilityAction(row, context.getString(R.string.keyboard_history_copy)) { _, _ -> owner.copy(entry); true }
         if (entry.raw != null) ViewCompat.addAccessibilityAction(row, context.getString(R.string.keyboard_history_insert_raw)) { _, _ -> owner.insertEntry(entry, raw = true); true }
         ViewCompat.addAccessibilityAction(row, context.getString(R.string.keyboard_history_delete)) { _, _ -> owner.delete(entry); true }
@@ -297,6 +316,7 @@ internal class HistoryPanel(context: Context) : LinearLayout(context) {
     }
     private fun menu(anchor: View, entry: HistoryEntry, owner: KeyboardHistory) {
         StripMenu(anchor).apply {
+            if (entry.audioExpiresAt != null) item(R.drawable.ic_mic, context.getString(R.string.recovery_retry)) { owner.retry(entry) }
             item(R.drawable.ic_copy, context.getString(R.string.keyboard_history_copy)) { owner.copy(entry) }
             if (entry.raw != null) item(R.drawable.ic_undo, context.getString(R.string.keyboard_history_insert_raw)) { owner.insertEntry(entry, raw = true) }
             item(R.drawable.ic_delete, context.getString(R.string.keyboard_history_delete)) { owner.delete(entry) }

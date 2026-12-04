@@ -42,8 +42,8 @@ class KeyboardDictationTest {
     private fun finish(corrected: Boolean = false) { tap(); advance(0); stream.final(corrected) }
     private var healthCalls = 0
     private var sockets = 0
-    private fun build(policy: PrewarmPolicy, checkHealth: Boolean = false) {
-        voice = KeyboardDictation(host, learning = EditLearning(host, io = { it() }),
+    private fun build(policy: PrewarmPolicy, checkHealth: Boolean = false, history: HistoryRecorder? = null, retry: (android.content.Context, String, (Boolean) -> Unit) -> Unit = DictationRetry::start) {
+        voice = KeyboardDictation(host, history = history, retryRecording = retry, learning = EditLearning(host, io = { it() }),
             captureFactory = { frame, _, done -> ChirpImeServiceTest.FakeCapture(frame, done, order).also { capture = it } },
             transportFactory = { _, _, event, failure -> sockets++; ChirpImeServiceTest.FakeTransport(event, failure, order).also { stream = it } },
             prepare = { order += "prepare" }, resync = { _, _ -> resyncs++ },
@@ -58,6 +58,47 @@ class KeyboardDictationTest {
         build(PrewarmPolicy().apply { dictated(null) })
     }
     @After fun teardown() { voice.destroy(); controller.destroy() }
+    @Test fun `keyboard failure with no words offers Retry for the persisted recording`() {
+        voice.destroy()
+        val history = DictationHistory(host, SoftwareHistoryKeys(), SoftwareHistoryKeys()).apply { clear(); enable() }
+        var retried: String? = null
+        val recorder = object : HistoryRecorder {
+            override fun record(text: String, raw: String?, info: EditorInfo?, partial: Boolean) = error("session owns History")
+            override fun usedRaw(id: String) = history.usedRaw(id)
+            override fun discardAudio(id: String) = history.discardAudio(id)
+            override fun recovery(info: EditorInfo?, saved: (String?) -> Unit) = RecoverySession(history, info!!, "Synthetic editor", true, io = { it() }, saved = saved)
+        }
+        build(PrewarmPolicy().apply { dictated(null) }, history = recorder, retry = { _, id, done -> retried = id; done(false) })
+        voice.toggle(); capture.frame(byteArrayOf(1, 2)); stream.event(ServerEvent.Failure("engine")); advance(0)
+        val row = history.entries().single()
+        assertEquals("", row.text); assertTrue(row.partial)
+        assertEquals(android.view.View.VISIBLE, strip.action.visibility)
+        assertEquals("Retry recording", strip.action.text.toString())
+        strip.action.performClick(); assertEquals(row.id, retried); assertEquals("", host.editor.committed)
+        strip.cancel.performClick(); assertFalse(history.recovery.contains(row.id))
+    }
+
+    @Test fun `keyboard Cancel fences a saved failure whose Retry callback has not arrived`() {
+        voice.destroy()
+        val history = DictationHistory(host, SoftwareHistoryKeys(), SoftwareHistoryKeys()).apply { clear(); enable() }
+        val callbacks = mutableListOf<() -> Unit>()
+        val recorder = object : HistoryRecorder {
+            override fun record(text: String, raw: String?, info: EditorInfo?, partial: Boolean) = error("session owns History")
+            override fun usedRaw(id: String) = history.usedRaw(id)
+            override fun discardAudio(id: String) = history.discardAudio(id)
+            override fun recovery(info: EditorInfo?, saved: (String?) -> Unit) = RecoverySession(history, info!!, "Synthetic editor", true,
+                io = { it() }, dispatch = { callbacks += it }, saved = saved)
+        }
+        build(PrewarmPolicy().apply { dictated(null) }, history = recorder)
+        voice.toggle(); capture.frame(byteArrayOf(1, 2)); stream.event(ServerEvent.Failure("engine")); advance(0)
+        val row = history.entries().single()
+        assertTrue(history.recovery.contains(row.id)); assertEquals(1, callbacks.size)
+        strip.cancel.performClick()
+        callbacks.forEach { it() }; advance(0)
+        assertFalse(history.recovery.contains(row.id)); assertNull(history.entries().single().audioExpiresAt)
+        assertEquals(android.view.View.GONE, strip.action.visibility)
+    }
+
     @Test fun `full keyboard stays after two finals even with legacy auto return enabled`() {
         SettingsStore(host).returnToPrevious = true
         start(); stream.partial(); advance(16); assertEquals("synthetic", host.editor.composing)

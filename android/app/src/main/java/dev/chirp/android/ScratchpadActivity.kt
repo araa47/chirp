@@ -1,5 +1,6 @@
 package dev.chirp.android
 
+import dev.chirp.android.ui.ChirpButton
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipDescription
@@ -185,6 +186,13 @@ internal fun ScratchpadScreen(model: ScratchpadModel, mic: () -> Unit, copy: () 
                             if (model.active && model.partial.isNotEmpty()) Text(model.partial, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                                 color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 3)
                         }
+                    }
+                    if (!model.active && model.recoveryId != null) {
+                        ChirpButton(model::retryRecording, Modifier.fillMaxWidth(), enabled = !model.retrying) {
+                            Text(stringResource(if (model.retrying) R.string.recovery_retrying else R.string.recovery_retry))
+                        }
+                        TextButton(model::discardRecording, enabled = !model.retrying) { Text(stringResource(R.string.recovery_discard)) }
+                        Text(stringResource(R.string.recovery_help), style = MaterialTheme.typography.bodySmall)
                     }
                     if (!model.active && model.hasText) FinishedActions(model, copy, share, rawSeconds, rawAvailable)
                     if (!model.active) model.beforeCleanup?.let { BeforeCleanup(it) }

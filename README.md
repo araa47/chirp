@@ -106,7 +106,7 @@ For iPhone or iPad, point the agent at [ios/README.md](ios/README.md) → Instal
 
 **Your data stays yours.** Chirp has no servers of its own: your own computer is the server. Audio and text travel only between your own devices, over your own Tailscale network, and are never sent to us or any third party.
 
-- **Dictation is transient.** Audio and text live in memory for one dictation, then they're gone. Logs hold timings and error codes, never what you said.
+- **Successful dictation audio is discarded.** Android temporarily seals captured audio while History is enabled. Failed or incomplete recordings stay encrypted on the phone for up to 24 hours so you can Retry; Private, password and incognito sessions retain none. Retry sends the recording only to your paired Chirp server and copies the recovered words. Logs hold timings and error codes, never what you said.
 - **Notes stay on the device that recorded them**, kept until you delete them (or after 1 year, 90 or 30 days if you choose). They're never synced or indexed; on Android they're encrypted with a Keystore key, and on the Mac and the desktop app the files are readable only by your user account.
 - **Audio with notes is opt-in** (off by default) and never leaves the device. (Desktop Notes keep text only; they don't store audio.)
 - **Dictation history** is encrypted and stays on the device. It is **on by default on the Mac (30 days) and Android (7 days)**, and **off by default on iPhone and iPad** (7 days when enabled). Every platform offers 1, 7 and 30 days; the Mac also offers 90 days and Forever. Explicit choices stay as you set them. Turning history off stops new entries; existing entries stay until they expire or you choose **Delete history**.

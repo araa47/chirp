@@ -254,6 +254,8 @@ internal object PrivateSession {
     @StringRes val HELP = R.string.private_session_help
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     @Volatile private var until = 0L
+    @Volatile var revision = 0L
+        private set
     private var app: android.app.Application? = null
     private val mutable = kotlinx.coroutines.flow.MutableStateFlow(false)
     val state: kotlinx.coroutines.flow.StateFlow<Boolean> = mutable
@@ -280,6 +282,7 @@ internal object PrivateSession {
         return true
     }
     fun set(value: Boolean) {
+        if (value) revision++
         main.removeCallbacks(expiry)
         until = if (value) android.os.SystemClock.elapsedRealtime() + LIMIT_MS else 0L
         mutable.value = value

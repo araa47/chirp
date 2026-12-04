@@ -20,8 +20,8 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** Deliberately not a data class: toString must never expose dictated text. */
 internal class HistoryEntry(val id: String, val time: Long, val text: String, val raw: String?, val app: String?,
-                            /** Kept from partials after a failure, never finalised by the Mac. */ val partial: Boolean = false, val packageName: String? = null) {
-    fun copy(text: String = this.text, raw: String? = this.raw) = HistoryEntry(id, time, text, raw, app, partial, packageName)
+                            /** Kept from partials after a failure, never finalised by the Mac. */ val partial: Boolean = false, val packageName: String? = null, val audioExpiresAt: Long? = null) {
+    fun copy(text: String = this.text, raw: String? = this.raw) = HistoryEntry(id, time, text, raw, app, partial, packageName, audioExpiresAt)
     override fun toString() = "HistoryEntry(<redacted>)"
 }
 
@@ -41,6 +41,7 @@ internal enum class HistoryRetention(val days: Int, val label: String) {
 internal class DictationHistory(
     context: Context,
     private val keys: HistoryKeys = KeystoreHistoryKeys,
+    recoveryKeys: HistoryKeys = KeystoreKeys("chirp_failed_dictation_v1"),
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val settings = SettingsStore(context)
@@ -49,6 +50,9 @@ internal class DictationHistory(
     private val prefs = app.getSharedPreferences("chirp_history", Context.MODE_PRIVATE)
     private val file = File(app.filesDir, FILE_NAME)
 
+    internal val recovery = RecoveryAudioStore(app, recoveryKeys, clock)
+    internal val recoveryEpoch get() = synchronized(LOCK) { epoch }
+    internal fun now() = clock()
     val enabled get() = prefs.getBoolean("enabled", true)
     var retention: HistoryRetention
         get() = HistoryRetention.of(prefs.getInt("retention_days", HistoryRetention.WEEK.days))
@@ -61,11 +65,13 @@ internal class DictationHistory(
     fun enable() { prefs.edit { putBoolean("enabled", true) } }
     /** Fence new writers, optionally deleting retained entries and the key under the same lock. */
     fun disable(deleteHistory: Boolean = false) = synchronized(LOCK) {
+        DictationRetry.cancelAll(); epoch++; recovery.clear()
         prefs.edit { putBoolean("enabled", false) }
         if (deleteHistory) clear()
     }
 
     fun clear() = synchronized(LOCK) {
+        DictationRetry.cancelAll(); epoch++; recovery.clear()
         AtomicFile(file).delete()
         prefs.edit { remove("oldest") }
         try { keys.delete() } catch (_: Exception) { /* A missing key already makes old ciphertext unreadable. */ }
@@ -73,9 +79,13 @@ internal class DictationHistory(
 
     /** Newest first, already pruned to the retention window and entry limit. */
     fun entries(): List<HistoryEntry> = if (!available) emptyList() else synchronized(LOCK) {
+        recovery.prune()
         val stored = read()
-        val kept = prune(stored)
-        if (kept.size != stored.size) save(kept)
+        val recovered = if (enabled && !settings.privateSession) recovery.pending().filter { candidate -> stored.none { it.id == candidate.id } } else emptyList()
+        val kept = prune((stored + recovered).sortedBy { it.time })
+        if (recovered.isNotEmpty() || kept.size != stored.size || kept.zip(stored).any { (a, b) ->
+            a.id != b.id || a.text != b.text || a.raw != b.raw || a.partial != b.partial || a.audioExpiresAt != b.audioExpiresAt
+        }) save(kept)
         kept.asReversed()
     }
 
@@ -89,9 +99,39 @@ internal class DictationHistory(
         val entry = HistoryEntry(id, clock(), inserted, original, appLabel?.trim()?.take(80)?.takeIf { it.isNotEmpty() }, partial, info?.packageName)
         synchronized(LOCK) {
             if (!enabled || settings.privateSession) return null // Re-check while holding the write lock.
-            save(load() + entry)
+            if (id in removed) return null
+            save(prune(load().filterNot { it.id == id } + entry))
         }
         return entry
+    }
+
+    internal fun recoveryAllowed(info: EditorInfo, expectedEpoch: Long, id: String? = null) = enabled && available && !settings.privateSession && allowed(info) && epoch == expectedEpoch && id !in removed
+
+    internal fun saveSession(entry: HistoryEntry, info: EditorInfo, expectedEpoch: Long): Boolean = synchronized(LOCK) {
+        if (!recoveryAllowed(info, expectedEpoch) || entry.id in removed) return false
+        if (entry.text.isBlank() && entry.audioExpiresAt == null) return true
+        save(prune(load().filterNot { it.id == entry.id } + entry)); true
+    }
+
+    internal fun retryMetadata(id: String): JSONObject? = synchronized(LOCK) {
+        if (!available || settings.privateSession || id in removed || load().none { it.id == id && it.audioExpiresAt != null }) null
+        else recovery.metadata(id)
+    }
+
+    /** Revision check and deletion share the same lock: a late Retry cannot recreate a deleted row. */
+    internal fun finishRetry(id: String, text: String, raw: String, expectedEpoch: Long = recoveryEpoch, privacyRevision: Long = PrivateSession.revision): Boolean = synchronized(LOCK) {
+        if (!available || settings.privateSession || epoch != expectedEpoch || PrivateSession.revision != privacyRevision || id in removed || recovery.metadata(id) == null) return false
+        val current = load(); val entry = current.firstOrNull { it.id == id && it.audioExpiresAt != null } ?: return false
+        val updated = HistoryEntry(entry.id, entry.time, text, raw.takeIf { it.isNotEmpty() && it != text }, entry.app, false, entry.packageName)
+        save(current.map { if (it.id == id) updated else it })
+        recovery.delete(id)
+        true
+    }
+
+    /** The main-thread clipboard handoff has its own fence after the acknowledged IO commit. */
+    internal fun copyRetryResult(id: String, expectedEpoch: Long, privacyRevision: Long, copy: () -> Unit): Boolean = synchronized(LOCK) {
+        if (!available || settings.privateSession || epoch != expectedEpoch || PrivateSession.revision != privacyRevision || id in removed) return false
+        copy(); true
     }
 
     /** "Use raw" replaced the insertion: history keeps what is actually in the field. */
@@ -99,17 +139,24 @@ internal class DictationHistory(
         entry.raw?.let { raw -> entry.copy(text = raw, raw = null) } ?: entry
     }
 
-    fun delete(id: String) = update(id) { null }
+    fun discardAudio(id: String) = synchronized(LOCK) {
+        DictationRetry.cancel(id); recovery.delete(id)
+        val current = load()
+        save(current.map { if (it.id == id) HistoryEntry(it.id, it.time, it.text, it.raw, it.app, it.partial, it.packageName) else it })
+    }
+
+    fun delete(id: String) = synchronized(LOCK) { DictationRetry.cancel(id); removed.add(id); recovery.delete(id); update(id) { null } }
 
     /** Undo of [delete]: puts the entry back where it was, unless it has since expired. */
     fun restore(entry: HistoryEntry) {
         if (!available) return
-        synchronized(LOCK) { save(prune((load().filter { it.id != entry.id } + entry).sortedBy { it.time })) }
+        synchronized(LOCK) { recovery.delete(entry.id); save(prune((load().filter { it.id != entry.id } + HistoryEntry(entry.id, entry.time, entry.text, entry.raw, entry.app, entry.partial, entry.packageName)).sortedBy { it.time })) }
     }
 
     /** Cheap check on keyboard show: decrypts only when the oldest entry may have expired. */
     fun pruneIfDue() {
         if (!available) return
+        synchronized(LOCK) { recovery.prune() }
         val oldest = prefs.getLong("oldest", Long.MAX_VALUE)
         if (oldest != Long.MAX_VALUE && clock() - oldest > retention.millis) synchronized(LOCK) { save(load()) }
     }
@@ -126,7 +173,10 @@ internal class DictationHistory(
     private fun load() = prune(read())
     private fun prune(entries: List<HistoryEntry>): List<HistoryEntry> {
         val cutoff = clock() - retention.millis
-        return entries.filter { it.time >= cutoff }.takeLast(MAX_ENTRIES)
+        val kept = entries.filter { it.time >= cutoff }.takeLast(MAX_ENTRIES)
+        entries.filter { candidate -> kept.none { it.id == candidate.id } }.forEach { recovery.delete(it.id) }
+        return kept.map { entry -> if (entry.audioExpiresAt != null && (clock() >= entry.audioExpiresAt || !recovery.contains(entry.id)))
+            HistoryEntry(entry.id, entry.time, entry.text, entry.raw, entry.app, entry.partial, entry.packageName) else entry }
     }
 
     private fun read(): List<HistoryEntry> {
@@ -144,7 +194,7 @@ internal class DictationHistory(
             (0 until json.length()).map { index ->
                 val item = json.getJSONObject(index)
                 HistoryEntry(item.getString("id"), item.getLong("time"), item.getString("text"),
-                    item.optString("raw").takeIf { item.has("raw") }, item.optString("app").takeIf { item.has("app") }, item.optBoolean("partial"), item.optString("package").takeIf { item.has("package") })
+                    item.optString("raw").takeIf { item.has("raw") }, item.optString("app").takeIf { item.has("app") }, item.optBoolean("partial"), item.optString("package").takeIf { item.has("package") }, item.optLong("audioExpires").takeIf { item.has("audioExpires") })
             }.sortedBy { it.time }
         } catch (_: Exception) {
             // Lost key (reinstall/restore) or damaged file: unreadable history is discarded, never repaired.
@@ -159,7 +209,7 @@ internal class DictationHistory(
         val json = JSONArray()
         entries.forEach { entry ->
             json.put(JSONObject().put("id", entry.id).put("time", entry.time).put("text", entry.text).apply {
-                entry.packageName?.let { put("package", it) }; entry.raw?.let { put("raw", it) }; entry.app?.let { put("app", it) }; if (entry.partial) put("partial", true)
+                entry.audioExpiresAt?.let { put("audioExpires", it) }; entry.packageName?.let { put("package", it) }; entry.raw?.let { put("raw", it) }; entry.app?.let { put("app", it) }; if (entry.partial) put("partial", true)
             })
         }
         val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -182,7 +232,9 @@ internal class DictationHistory(
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val IV_BYTES = 12
         private val HEADER = byteArrayOf('C'.code.toByte(), 'H'.code.toByte(), 1)
-        private val LOCK = Any()
+        internal val LOCK = Any()
+        private var epoch = 0L
+        private val removed = mutableSetOf<String>()
 
         /** Password fields and incognito editors (IME_FLAG_NO_PERSONALIZED_LEARNING) are never recorded. */
         fun allowed(info: EditorInfo?): Boolean {

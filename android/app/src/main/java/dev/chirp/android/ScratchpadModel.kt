@@ -79,12 +79,31 @@ internal class ScratchpadModel(
     private val tailscale: TailscaleControl = AndroidTailscale(context.applicationContext),
     private val io: (() -> Unit) -> Unit = HistoryIo::run,
     private val notes: NotesSessions? = null,
+    private val retry: (Context, String, (Boolean) -> Unit) -> Unit = DictationRetry::start,
 ) : ViewModel() {
     private val app = context.applicationContext as android.app.Application
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var client: OkHttpClient? = null
     private var session: Dictation? = null
     private var privateUtterance = false
+    private var recovery: RecoverySession? = null
+    private var recoveryGeneration = 0
+    var recoveryId by mutableStateOf<String?>(null)
+        private set
+    var retrying by mutableStateOf(false)
+        private set
+    fun retryRecording() {
+        val id = recoveryId ?: return
+        if (retrying) return
+        retrying = true
+        retry(app, id) { ok -> retrying = false; if (ok) { recoveryId = null; status = StatusLine.COPIED_PASTE } }
+    }
+    fun discardRecording() {
+        recoveryGeneration++
+        val id = recoveryId ?: recovery?.id
+        recovery?.cancel(); id?.let { io { history.delete(it) } }; recoveryId = null
+    }
+
     private var refreshing = 0
     /** The notes library for "Save as note"; built lazily so merely opening the Scratchpad touches no storage. */
     private val library by lazy { notes ?: NotesSessions(app) }
@@ -179,13 +198,20 @@ internal class ScratchpadModel(
         val paired = pairing().also { this.paired = it != null } ?: run { status = StatusLine.NOT_PAIRED; return }
         privateUtterance = PrivateSession.enabled
         val chosen = style
+        recoveryId = null
+        val generation = ++recoveryGeneration
+        val recovering = RecoverySession(history, HISTORY_EDITOR, "Scratchpad", !privateUtterance, io = io, saved = { if (generation == recoveryGeneration) recoveryId = it })
+        recovery = recovering
         partial = ""
         val stream = dictation(store.continuousListening,
             deadlines = store.health?.operationDeadlines ?: OperationDeadlines(),
             transportFactory = { event, failed -> transportFactory(http(), paired, event, failed) },
             captureFactory = { frame, _, done ->
-                voiceLevel.wrapCapture(done) { meter, ended -> captureFactory(app, frame, meter, ended) }
+                voiceLevel.wrapCapture(done) { meter, ended ->
+                    recovering.wrap({ f, l, d -> captureFactory(app, f, l, d) }, frame, meter, ended)
+                }
             },
+            failed = recovering::failure,
             changed = { text, event ->
                 // A failed connection to a tailnet Mac usually means Tailscale is off; say that instead.
                 status = if (text == ConnectionFailure.Kind.OTHER) tailscaleStatus(paired) ?: text else text
@@ -198,8 +224,8 @@ internal class ScratchpadModel(
             final = { result ->
                 val base = field
                 field = ScratchpadText.insert(base, result.text, store.spokenCommands)
-                val id = java.util.UUID.randomUUID().toString()
-                if (!privateUtterance && !PrivateSession.enabled) io { history.record(result.text, result.raw.takeIf { result.corrected }, "Scratchpad", HISTORY_EDITOR, id) }
+                val id = recovering.id
+                recovering.result(result)
                 if (result.corrected && result.raw != result.text) {
                     rawBase = base; rawInserted = field; rawWords = result.raw; rawHistoryId = id
                     val deadline = android.os.SystemClock.elapsedRealtime() + 5000
@@ -210,14 +236,20 @@ internal class ScratchpadModel(
                 beforeCleanup = result.raw.takeIf { polished }
                 status = if (result.correctionError != null) StatusLine.PAD_KEPT else if (polished) StatusLine.PAD_POLISHED else StatusLine.PAD_FINISHED
             },
-            ended = { session = null; partial = ""; sync(); client?.let(ChirpNetwork::release) },
+            kept = { heard, reason ->
+                field = ScratchpadText.insert(field, heard, store.spokenCommands)
+                status = KeptStatus(reason); recovering.kept(heard)
+            },
+            ended = { recovering.finish(); session = null; partial = ""; sync(); client?.let(ChirpNetwork::release) },
         )
         session = stream; sync()
+        recovering.configure(cleanup && cleanupAvailable, chosen.id, prompt = store.promptEdits[chosen.id])
         stream.start(cleanup && cleanupAvailable, chosen.id, prompt = store.promptEdits[chosen.id])
     }
 
     fun cancel(message: DictationStatus = StatusLine.PAD_IDLE) {
-        val old = session; session = null; old?.cancel()
+        discardRecording()
+        val old = session; session = null; if (old != null) recovery?.cancel(); old?.cancel()
         partial = ""; sync(); status = message
     }
 
@@ -225,7 +257,7 @@ internal class ScratchpadModel(
     fun pause() { if (active && !stopping) cancel() }
 
     fun clear() {
-        if (!active) { clearRaw(); beforeCleanup = null; field = TextFieldValue(""); status = StatusLine.PAD_IDLE }
+        if (!active) { if (recoveryId != null) discardRecording(); clearRaw(); beforeCleanup = null; field = TextFieldValue(""); status = StatusLine.PAD_IDLE }
     }
 
     /** Text handed over by the floating mic's "Open in Scratchpad": it becomes the page, or a new paragraph after what is there. */
@@ -261,7 +293,7 @@ internal class ScratchpadModel(
     }
 
     override fun onCleared() {
-        session?.cancel(); session = null
+        if (session != null) recovery?.cancel(); session?.cancel(); session = null
         scope.cancel()
         field = TextFieldValue(""); partial = ""
         client?.let(ChirpNetwork::dispose); client = null
