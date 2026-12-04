@@ -26,6 +26,8 @@ final class DictationController {
     private let autoEnter = AutoEnterSender(env: SystemInsertion.autoEnterEnvironment())
     /// ⇧ was held when this dictation stopped: no Return after it (unless the hotkey itself uses ⇧).
     private var autoEnterSkipped = false
+    /// Return belongs to the original running app, independent of whichever app is focused after insertion.
+    private var autoEnterTarget: AutoEnterTarget?
     /// Dictation history (on by default): every committed dictation is kept here, sealed, on this Mac.
     var history: DictationHistory?
     /// The app that was frontmost when this dictation started (its history entry names it).
@@ -345,6 +347,7 @@ final class DictationController {
         // The frontmost app picks the style now, before the HUD or any permission prompt can change focus.
         let frontmost = NSWorkspace.shared.frontmostApplication
         target = (frontmost?.bundleIdentifier, frontmost?.localizedName)
+        autoEnterTarget = SystemInsertion.autoEnterTarget(for: frontmost)
         captureStartedAt = nil
         capturedSeconds = 0
         privateDictation = privateSession.isActive
@@ -550,6 +553,7 @@ final class DictationController {
 
     private func teardown(cancelServer: Bool) {
         epoch += 1   // invalidates every in-flight callback of the old session
+        autoEnterTarget = nil
         pendingFinal = nil
         polishingRaw = nil
         rawInsertTask = nil
@@ -594,10 +598,11 @@ final class DictationController {
             return
         }
         let myEpoch = epoch
+        let returnTarget = autoEnterTarget
         Task {
             guard self.epoch == myEpoch else { return }
             if let rawFirst, let early = await rawFirst.value {
-                await replaceRaw(early, with: final, text: text)
+                await replaceRaw(early, with: final, text: text, returnTarget: returnTarget, epoch: myEpoch)
             } else {
                 // The cleaned text is shown with its changes highlighted, once, while it is inserted: never before.
                 if final.canUseRaw, settings.showChangesAfterCleanup { hud.model.startChangeHighlight(raw: final.raw, cleaned: text) }
@@ -612,7 +617,7 @@ final class DictationController {
                 keep(outcome, final: final, text: text, secureField: secure)
                 watchEdits(outcome, text: text, raw: final.raw, secureField: secure)
                 let lingers = show(outcome, final: final)
-                await pressReturn(after: outcome, hudLingers: lingers)
+                await pressReturn(after: outcome, hudLingers: lingers, target: returnTarget, epoch: myEpoch)
             }
             send(.insertionFinished)
             offerKeepReady(cold: cold, waited: waited)
@@ -621,7 +626,8 @@ final class DictationController {
 
     /// "Insert raw immediately" finished its raw insertion earlier; swap in the cleaned text when the AX insert was
     /// verified and the range still holds it, otherwise leave the raw text where it is.
-    private func replaceRaw(_ early: InsertionOutcome, with final: FinalResult, text: String) async {
+    private func replaceRaw(_ early: InsertionOutcome, with final: FinalResult, text: String,
+                            returnTarget: AutoEnterTarget?, epoch myEpoch: Int) async {
         var shown = final
         if early == .inserted(.ax), final.canUseRaw || final.text != final.raw {
             if settings.showChangesAfterCleanup { hud.model.startChangeHighlight(raw: final.raw, cleaned: text) }
@@ -631,7 +637,7 @@ final class DictationController {
                 keep(early, final: final, text: text, secureField: secure)
                 watchEdits(early, text: text, raw: final.raw, secureField: secure)
                 let lingers = show(early, final: final)
-                await pressReturn(after: early, hudLingers: lingers)
+                await pressReturn(after: early, hudLingers: lingers, target: returnTarget, epoch: myEpoch)
                 return
             }
             hud.model.settle(on: final.raw)
@@ -646,16 +652,18 @@ final class DictationController {
         keep(early, final: shown, text: shown.text.trimmingCharacters(in: .whitespacesAndNewlines), secureField: secure)
         watchEdits(early, text: shown.text, raw: final.raw, secureField: secure)
         let lingers = show(early, final: shown)
-        await pressReturn(after: early, hudLingers: lingers)
+        await pressReturn(after: early, hudLingers: lingers, target: returnTarget, epoch: myEpoch)
     }
 
     /// "Press Return after inserting": one Return once the text is in, then a small "↵ sent" on a HUD that is still up.
     /// A HUD already fading away is not brought back for it: the Return shows in the app.
-    private func pressReturn(after outcome: InsertionOutcome, hudLingers: Bool) async {
+    private func pressReturn(after outcome: InsertionOutcome, hudLingers: Bool,
+                             target: AutoEnterTarget?, epoch myEpoch: Int) async {
         let mode = settings.autoEnter
         guard mode != .off else { return }
         let skipped = autoEnterSkipped
-        guard await autoEnter.send(after: outcome, mode: mode, rules: settings.appStyles, skipped: skipped) else { return }
+        guard await autoEnter.send(after: outcome, to: target, mode: mode, rules: settings.appStyles, skipped: skipped,
+                                   isCurrent: { self.epoch == myEpoch && self.machine.state == .inserting }) else { return }
         guard hudLingers else { hud.announce("Return sent"); return }
         hud.model.status += HUDStatus.returnSent
         hud.show()

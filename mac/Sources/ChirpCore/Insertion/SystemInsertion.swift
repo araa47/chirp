@@ -19,11 +19,17 @@ public enum SystemInsertion {
         )
     }
 
-    /// The auto-Return's calls: the Return goes to the frontmost app.
+    /// Captured before dictation changes focus, also used for the final check before posting Return.
+    public static func autoEnterTarget(for app: NSRunningApplication?) -> AutoEnterTarget? {
+        guard let app, !app.isTerminated else { return nil }
+        return AutoEnterTarget(processID: app.processIdentifier, bundleID: app.bundleIdentifier)
+    }
+
+    /// Auto-Return stays in the running app that was focused when dictation began.
     public static func autoEnterEnvironment() -> AutoEnterEnvironment {
         AutoEnterEnvironment(secureInputEnabled: { IsSecureEventInputEnabled() },
-                             frontmostBundleID: { NSWorkspace.shared.frontmostApplication?.bundleIdentifier },
-                             postReturn: { postKey(CGKeyCode(kVK_Return)) })
+                             frontmostTarget: { autoEnterTarget(for: NSWorkspace.shared.frontmostApplication) },
+                             postReturn: { postKey(CGKeyCode(kVK_Return), to: $0) })
     }
 
     // MARK: AX
@@ -175,15 +181,17 @@ public enum SystemInsertion {
         return true
     }
 
-    /// Posts one key press with no modifiers, on a private source so a still-held hotkey modifier is not merged in.
-    static func postKey(_ key: CGKeyCode) -> Bool {
+    /// Posts to the original process so a focus change around delivery cannot put Return in a different app.
+    /// A private source keeps a still-held hotkey modifier out of the key press.
+    static func postKey(_ key: CGKeyCode, to target: AutoEnterTarget) -> Bool {
         guard let source = CGEventSource(stateID: .privateState),
               let down = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: true),
               let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false) else { return false }
         down.flags = []
         up.flags = []
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
+        guard !IsSecureEventInputEnabled(), autoEnterTarget(for: NSWorkspace.shared.frontmostApplication) == target else { return false }
+        down.postToPid(target.processID)
+        up.postToPid(target.processID)
         return true
     }
 }

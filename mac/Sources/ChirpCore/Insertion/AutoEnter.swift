@@ -31,19 +31,31 @@ public enum AutoEnter: String, CaseIterable, Sendable {
     }
 }
 
+/// The running app that was focused when dictation began. The process distinguishes separate instances of one app.
+public struct AutoEnterTarget: Equatable, Sendable {
+    public let processID: Int32
+    public let bundleID: String?
+
+    public init(processID: Int32, bundleID: String?) {
+        self.processID = processID
+        self.bundleID = bundleID
+    }
+}
+
 /// The system calls `AutoEnterSender` depends on, injectable so it runs in tests.
 @MainActor
 public struct AutoEnterEnvironment {
     public var secureInputEnabled: () -> Bool
-    public var frontmostBundleID: () -> String?
-    /// Posts one Return key press with no modifiers. False if the event could not be created.
-    public var postReturn: () -> Bool
+    public var frontmostTarget: () -> AutoEnterTarget?
+    /// Posts Return only to this process, after a final focus check. False if it could not be posted safely.
+    public var postReturn: (AutoEnterTarget) -> Bool
     public var sleep: (Duration) async -> Void
 
-    public init(secureInputEnabled: @escaping () -> Bool, frontmostBundleID: @escaping () -> String?,
-                postReturn: @escaping () -> Bool, sleep: @escaping (Duration) async -> Void = { try? await Task.sleep(for: $0) }) {
+    public init(secureInputEnabled: @escaping () -> Bool, frontmostTarget: @escaping () -> AutoEnterTarget?,
+                postReturn: @escaping (AutoEnterTarget) -> Bool,
+                sleep: @escaping (Duration) async -> Void = { try? await Task.sleep(for: $0) }) {
         self.secureInputEnabled = secureInputEnabled
-        self.frontmostBundleID = frontmostBundleID
+        self.frontmostTarget = frontmostTarget
         self.postReturn = postReturn
         self.sleep = sleep
     }
@@ -59,13 +71,15 @@ public final class AutoEnterSender {
 
     public init(env: AutoEnterEnvironment) { self.env = env }
 
-    /// Sends Return when `mode` says so for `outcome`; true if one was posted. The frontmost app and the secure-input
-    /// state are read again after the settle delay, since the Return goes to whatever has focus by then.
-    public func send(after outcome: InsertionOutcome, mode: AutoEnter, rules: [AppStyleRule], skipped: Bool) async -> Bool {
-        guard mode != .off, mode.shouldSend(after: outcome, bundleID: env.frontmostBundleID(), rules: rules, skipped: skipped) else { return false }
+    /// The original app must still be focused before and after settling. Cancelled or superseded dictations never
+    /// send a key, even when the injected wait returns normally after cancellation.
+    public func send(after outcome: InsertionOutcome, to target: AutoEnterTarget?, mode: AutoEnter,
+                     rules: [AppStyleRule], skipped: Bool, isCurrent: () -> Bool = { true }) async -> Bool {
+        guard let target, target.processID > 0, !Task.isCancelled, isCurrent(), !env.secureInputEnabled(),
+              env.frontmostTarget() == target,
+              mode.shouldSend(after: outcome, bundleID: target.bundleID, rules: rules, skipped: skipped) else { return false }
         await env.sleep(Self.settleDelay)
-        guard !env.secureInputEnabled(),
-              mode.shouldSend(after: outcome, bundleID: env.frontmostBundleID(), rules: rules, skipped: skipped) else { return false }
-        return env.postReturn()
+        guard !Task.isCancelled, isCurrent(), !env.secureInputEnabled(), env.frontmostTarget() == target else { return false }
+        return env.postReturn(target)
     }
 }
