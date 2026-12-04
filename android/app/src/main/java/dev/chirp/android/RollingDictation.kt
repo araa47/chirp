@@ -271,7 +271,7 @@ internal class JoinedDictation(
     private val rolling = RollingDictation(transportFactory, captureFactory, ::relay, level, retention,
         final = { texts += it.text; raws += it.raw; currentPartial = null; corrected = corrected || it.corrected; correctionError = correctionError ?: it.correctionError },
         ended = ::finish, handler = handler,
-        correcting = { currentPartial = ServerEvent.Partial(it.seq, it.raw, ""); correcting(it.copy(raw = join(texts + it.raw))) },
+        correcting = { currentPartial = ServerEvent.Partial(it.seq, it.raw, ""); correcting(it.copy(seq = ++sequence, raw = join(raws + it.raw))) },
         kept = { heard, why -> texts += heard; raws += heard; currentPartial = null; reason = why },
         pauseSeconds = pauseSeconds, countdown = countdown, limitSeconds = limitSeconds, deadlines = deadlines, timing = timing, next = { currentPartial = null; next() }, rewriteAllowed = rewriteAllowed, failed = failed)
     override val stopping get() = rolling.stopping
@@ -284,6 +284,8 @@ internal class JoinedDictation(
 
     private fun relay(status: DictationStatus, partial: ServerEvent.Partial?) {
         if (partial == null && status.error && texts.isNotEmpty()) { if (status != StatusLine.NO_SPEECH) reason = reason ?: status; return }
+        // Correcting already delivered the complete raw recording with its own joined sequence.
+        if (partial == null && status == StatusLine.POLISHING) { changed(status, null); return }
         if (partial != null) currentPartial = partial
         val live = currentPartial
         // A silent following segment still shows the prefix that has now finalized. Status-only changes keep its live tail.

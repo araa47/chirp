@@ -148,6 +148,22 @@ class LongDictationTest {
         assertNotEquals("Didn't catch that", strip.status.text.toString())
     }
 
+    @Test fun `polishing immediately shows the full raw recording and keeps it through the next editor frame`() {
+        twoSegments()
+        streams[0].event(ServerEvent.Final("One.", "one um", true)); advance(16)
+        assertEquals("Hello. One. two", editor.text)
+        voice.toggle(); advance(0)
+        streams[1].event(ServerEvent.Correcting(2, "two uh", "default"))
+        assertEquals("Hello. one um two uh", editor.text)
+        assertEquals("Polishing…", strip.status.text.toString())
+        advance(16)
+        assertEquals("Hello. one um two uh", editor.text)
+        streams[1].event(ServerEvent.Final("Two.", "two uh", true)); advance(450)
+        assertEquals("Hello. One. Two.", editor.text)
+        strip.raw.performClick()
+        assertEquals("Hello. one um two uh", editor.text)
+    }
+
     @Test fun `keep listening still cancels at once (381)`() {
         SettingsStore(host).continuousListening = true
         twoSegments()

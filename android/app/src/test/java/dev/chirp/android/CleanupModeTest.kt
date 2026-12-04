@@ -21,6 +21,8 @@ class CleanupModeTest {
         val wires = mutableListOf<ChirpImeServiceTest.FakeTransport>()
         lateinit var capture: ChirpImeServiceTest.FakeCapture
         val finals = mutableListOf<ServerEvent.Final>()
+        val partials = mutableListOf<ServerEvent.Partial>()
+        val corrections = mutableListOf<ServerEvent.Correcting>()
         var ended = 0
         private val transport = { event: (ServerEvent) -> Unit, failure: () -> Unit ->
             ChirpImeServiceTest.FakeTransport(event, failure, mutableListOf()).also { wires += it }
@@ -28,9 +30,9 @@ class CleanupModeTest {
         private val microphone = { frame: (ByteArray) -> Boolean, _: (Double) -> Unit, done: (DictationStatus?) -> Unit ->
             ChirpImeServiceTest.FakeCapture(frame, done, mutableListOf()).also { capture = it }
         }
-        val session: Dictation = if (joined) JoinedDictation(transport, microphone, { _, _ -> }, {}, {}, finals::add, { ended++ },
-            rewrite = rewrite, rewriteAllowed = allowed)
-        else DictationStream(transport, microphone, { _, _ -> }, {}, {}, finals::add, { ended++ }, rewriteAllowed = allowed)
+        val session: Dictation = if (joined) JoinedDictation(transport, microphone, { _, partial -> partial?.let(partials::add) }, {}, {}, finals::add, { ended++ },
+            correcting = corrections::add, rewrite = rewrite, rewriteAllowed = allowed)
+        else DictationStream(transport, microphone, { _, partial -> partial?.let(partials::add) }, {}, {}, finals::add, { ended++ }, correcting = corrections::add, rewriteAllowed = allowed)
         fun cut() {
             repeat(1140) { capture.frame(ByteArray(1280) { i -> if (i % 2 == 0) 0x40 else 0x1f }) }
             repeat(15) { capture.frame(ByteArray(1280)) }
@@ -91,6 +93,21 @@ class CleanupModeTest {
         complete!!(ServerEvent.Final("Whole recording rewritten.", sent!!, true))
         assertEquals("Whole recording rewritten.", rig.finals.single().text)
         assertEquals("first raw second raw", rig.finals.single().raw); assertEquals(1, rig.ended)
+    }
+
+    @Test fun `rolling correction follows joined preview sequences and includes every original raw segment`() {
+        val rig = Recording(joined = true)
+        rig.session.start(true); rig.wires[0].ready(); rig.wires[0].partial(1, "one um")
+        rig.cut(); rig.wires[1].ready(); rig.finish(0, "One.", "one um")
+        rig.wires[1].partial(1, "two"); rig.session.stop(); idle()
+        val lastPreview = rig.partials.last().seq
+        val count = rig.partials.size
+        rig.wires[1].event(ServerEvent.Correcting(2, "two uh", "default"))
+        val correction = rig.corrections.single()
+        assertTrue(correction.seq > lastPreview)
+        assertEquals("one um two uh", correction.raw)
+        assertEquals(count, rig.partials.size) // A status-only polishing event cannot replace the raw correction.
+        rig.session.cancel()
     }
 
     @Test fun `switching back after a cut keeps the whole recording transcribed`() {
