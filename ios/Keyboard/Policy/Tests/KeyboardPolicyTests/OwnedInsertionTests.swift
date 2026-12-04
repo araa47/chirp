@@ -304,3 +304,28 @@ private extension Fixture {
                           leaseUntil: h.now.addingTimeInterval(60)) == nil, "An edit stops automatic insertion")
     #expect(h.policy.requiresRecovery)
 }
+
+@Test func aWholeRecordingRewriteNeverDeletesTextOutsideTheVerifiedWindow() throws {
+    var f = Fixture()
+    let recording = String(repeating: "spoken words ", count: 100)
+    let proposedPartial = f.apply(f.event(recording))
+    let partial = try #require(proposedPartial)
+    var truncated = partial.resultingContext
+    truncated.before = String((truncated.before ?? "").suffix(300))
+    let final = f.event("A shorter rewritten recording.", kind: .final, sequence: 1)
+    let proposedFinal = f.policy.plan(final, context: truncated, now: f.now, leaseUntil: f.now.addingTimeInterval(60))
+    let plan = try #require(proposedFinal)
+    #expect(plan.permitsDeletion(context: truncated, remaining: recording), "A verified suffix authorizes its next visible character")
+    truncated.before = ""
+    #expect(!plan.permitsDeletion(context: truncated, remaining: String(recording.dropLast(300))),
+            "If the host stops exposing the recording, no unseen prefix is deleted")
+
+    var moved = partial.resultingContext
+    moved.before = "another field"
+    var fresh = Fixture()
+    _ = fresh.apply(fresh.event(recording))
+    let rejected = fresh.policy.plan(fresh.event("Rewrite.", kind: .final, sequence: 1), context: moved,
+                                     now: fresh.now, leaseUntil: fresh.now.addingTimeInterval(60))
+    #expect(rejected == nil)
+    #expect(fresh.policy.requiresRecovery)
+}

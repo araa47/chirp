@@ -318,6 +318,22 @@ revoked device pairing). Dictate shows one banner at a time, with one fix:
 **Computer offline · Check again**, or, for a computer that answers but is still loading
 its speech model, **Computer loading its model · Check again** (not a network error).
 
+**Transcribe and Rewrite.** Every recording starts in **Transcribe**, preserving
+your words with minimal clean-up. Tap the **Rewrite** chip before starting or while
+recording to improve clarity and organization for this recording. Tap again to
+return to Transcribe. The recording view and keyboard row show Rewrite while it is
+selected. Recording length, app type and spoken phrases never enable Rewrite.
+Rewrite uses your paired computer's clean-up, with the existing destination consent;
+it is unavailable when that destination has not been approved.
+
+Rolling dictation remains one insertion until Stop. Selecting Rewrite after an
+earlier segment includes all saved raw segments in the final rewrite. Safe cursor
+and field checks still apply: if the keyboard cannot verify the text it would
+replace, it finishes and copies the final text instead. History, when enabled,
+keeps one raw/cleaned entry for the full recording. **Rewrite this** in its detail
+reruns clean-up on the saved original without changing it; a failed or late response
+does not replace saved text or revive a deleted entry.
+
 While dictating, Stop finalizes. After the final you get **Copy**, **Share**
 and, when clean-up changed the text, **Use raw** with its countdown ("Use raw
 (4s)") for 5 seconds. The transcript before clean-up is under **Before
@@ -614,15 +630,14 @@ compiled out of device and Release builds and carries no text.
    stops the microphone. Typing next to a dictation that is still landing
    releases it: the text stays and nothing more is written there.
 
-**Casing and spoken commands.** When the text just before a dictation shows a
+**Casing.** When the text just before a dictation shows a
 sentence already under way (it ends in a word, a digit, a comma or a
 semicolon), a common first word such as "so", "and" or "the" lands
 lower-case: "We met and" + "So we left" gives "We met and so we left". Names,
 "I", acronyms and mixed-case words stay as Chirp heard them, and a new
-sentence, line or field keeps its capital. With **Spoken commands** on
-(Settings, off by default), ending a dictation with "new line" or "new
-paragraph" types one or two line breaks instead of the words. Use raw always
-inserts the server's text unchanged.
+sentence, line or field keeps its capital. Phrases such as “new line” and “new
+paragraph” stay as words, including when older preferences enabled spoken commands.
+Use raw always inserts the server's text unchanged.
 
 **Press Return after dictating** (Settings; off by default). A custom
 keyboard can only type Return; the app decides what it does. **On Send, Go or

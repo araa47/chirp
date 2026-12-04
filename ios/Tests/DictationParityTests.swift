@@ -111,7 +111,7 @@ struct DictationParityTests {
         try await eventually { f.model.phase == .listening }
         try #require(f.audio.autoStops.last).fire()
         try await eventually { f.audio.finishCount == 1 }
-        try await eventually { f.transport.sent.contains { if case .string(let v) = $0 { v == ClientMessage.stop } else { false } } }
+        try await eventually { f.transport.sent.contains { if case .string(let v) = $0 { v == ClientMessage.stop(context: nil, cleanupMode: .literal, correction: true) } else { false } } }
         f.transport.push(#"{"type":"final","text":"Paused here.","raw":"Paused here."}"#)
         try await eventually { f.model.phase == .finished }
         #expect(f.model.text == "Paused here." && f.model.armed)

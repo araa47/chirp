@@ -26,6 +26,29 @@ final class ChirpUITests: XCTestCase {
         add(shot)
     }
 
+    /// An explicit Rewrite choice survives startup, can change while listening, and resets for the next recording.
+    @MainActor func testRecordingRewriteChipIsScopedToOneRecording() {
+        let app = pairedApp()
+        app.selectChirpTab("Dictate")
+        let rewrite = app.buttons["chirp.dictation.rewrite"]
+        XCTAssertTrue(rewrite.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitFor(rewrite, "enabled == true"))
+        XCTAssertEqual(rewrite.value as? String, "Off")
+        rewrite.tap()
+        XCTAssertEqual(rewrite.value as? String, "On")
+        app.buttons["chirp.dictation.start"].tap()
+        XCTAssertTrue(waitFor(app.staticTexts["sessionStatus"], "label == 'Listening…'"))
+        XCTAssertEqual(rewrite.value as? String, "On")
+        screenshot("rewrite-recording", app)
+        rewrite.tap()
+        XCTAssertEqual(rewrite.value as? String, "Off")
+        rewrite.tap()
+        XCTAssertEqual(rewrite.value as? String, "On")
+        app.buttons["chirp.dictation.stop"].tap()
+        XCTAssertTrue(waitFor(app.staticTexts["sessionStatus"], "label == 'Finished'"))
+        XCTAssertEqual(rewrite.value as? String, "Off")
+    }
+
     /// Four tabs, Notes first, no "More" and no Notes toolbar button; Pair computer and Styles are no longer tabs.
     @MainActor func testShellHasFourTabsStartingOnNotes() {
         let app = launch()

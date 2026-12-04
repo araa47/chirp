@@ -7,6 +7,13 @@ public enum SessionDuration: String, Codable, Sendable, CaseIterable {
         switch self { case .fiveMinutes: 300; case .fifteenMinutes: 900; case .oneHour: 3600; case .never: nil }
     }
 }
+/// A recording rewrites only after an explicit choice. Old Auto preferences become Transcribe.
+public enum DictationMode: String, Codable, Sendable, CaseIterable {
+    case literal, organize
+    public var label: String { self == .organize ? "Rewrite" : "Transcribe" }
+    public var wire: CleanupMode { self == .organize ? .organize : .literal }
+    public var toggled: Self { self == .organize ? .literal : .organize }
+}
 public struct IOSPreferences: Codable, Sendable, Equatable {
     public var correction = true
     public var styleID = "default"
@@ -15,8 +22,7 @@ public struct IOSPreferences: Codable, Sendable, Equatable {
     public var privacyMode = false
     /// Consent is bound to the disclosed destination. Nil means no external consent.
     public var consentHost: String?
-    /// Chirp Keyboard turns a dictation ending in "new line" / "new paragraph" into line breaks. Off unless set;
-    /// optional so older preference files still decode.
+    /// Legacy preference retained for decoding. Spoken phrases always remain words.
     public var spokenCommands: Bool?
     /// Chirp Keyboard presses Return after a dictation: nil/"off", "actionKeys" or "always" (KeyboardPolicy
     /// `AutoEnterMode`). Optional so older preference files still decode.

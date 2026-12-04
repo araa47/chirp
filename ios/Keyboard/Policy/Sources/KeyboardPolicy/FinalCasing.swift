@@ -56,24 +56,8 @@ public enum FinalCasing {
         return String(chars[..<start]) + word.prefix(1).lowercased() + word.dropFirst() + String(chars[end...])
     }
 
-    /// A trailing "new line" / "new paragraph" (the whole utterance or its tail, then only spaces and
-    /// punctuation): the text before it, and the line breaks to type instead.
-    static func command(in text: String) -> (head: String, breaks: String)? {
-        for (phrase, breaks) in [("new paragraph", "\n\n"), ("new line", "\n")] {
-            guard let range = text.range(of: phrase, options: [.backwards, .caseInsensitive]),
-                  text[range.upperBound...].allSatisfy({ $0.isWhitespace || ".,!?…".contains($0) }),
-                  range.lowerBound == text.startIndex || text[text.index(before: range.lowerBound)].isWhitespace else { continue }
-            var head = String(text[..<range.lowerBound])
-            while head.last?.isWhitespace == true { head.removeLast() }
-            return (head, breaks)
-        }
-        return nil
-    }
-
-    /// Opt-in spoken `commands` first, then the mid-sentence first word.
+    /// Retains spoken phrases as words, including when an older caller passes `commands: true`.
     public static func shape(_ text: String, midSentence: Bool, commands: Bool) -> String {
-        let found = commands ? command(in: text) : nil
-        let head = found?.head ?? text
-        return (midSentence ? lowerFirstWord(head) : head) + (found?.breaks ?? "")
+        midSentence ? lowerFirstWord(text) : text
     }
 }

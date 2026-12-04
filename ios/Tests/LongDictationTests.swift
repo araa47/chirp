@@ -93,7 +93,7 @@ extension SessionCoordinatorTests {
         try f.stores.history.setEnabled(true)
         try await rolled(f)
         let id = try #require(try keyboardView(f).state()?.utteranceID)
-        #expect(f.values.transports[0].sent.contains { if case .string(let v) = $0 { v == ClientMessage.stop } else { false } })
+        #expect(f.values.transports[0].sent.contains { if case .string(let v) = $0 { v == ClientMessage.stop(context: nil, cleanupMode: .literal, correction: true) } else { false } })
         push(f, 1, #"{"type":"partial","seq":1,"text":"second","stable":""}"#)
         try await eventually { f.model.text == "second" }
         #expect(f.model.earlierText == "first part" && f.model.phase == .listening)
@@ -104,8 +104,8 @@ extension SessionCoordinatorTests {
         try await eventually { f.model.phase == .finished }
         let results = try keyboardView(f).takeResults(generation: try #require(try keyboardView(f).state()).generation, utteranceID: id)
         let shape = results.map { "\($0.kind.rawValue)|\($0.segment ?? 0)|\($0.text)" }
-        // Partials are replaceable snapshots on the bridge; finals for each segment are kept in order.
-        #expect(shape == ["final|0|First part.", "partial|1| second", "final|1| Second part."], "\(shape)")
+        // Cumulative partials retain ownership until one whole-recording final.
+        #expect(shape == ["partial|0|First part. second", "final|0|First part. Second part."], "\(shape)")
         #expect(try f.stores.history.entries().first?.text == "First part. Second part.")
         f.model.copy()
         #expect(f.values.copied == ["First part. Second part."])
@@ -133,7 +133,7 @@ extension SessionCoordinatorTests {
         #expect(f.model.phase != .finished, "The dictation completes only once earlier segments land")
         push(f, 0, #"{"type":"final","text":"First."}"#)
         try await eventually { f.model.phase == .finished }
-        #expect(f.model.earlierText == "First." && f.model.text == "Second.")
+        #expect(f.model.earlierText.isEmpty && f.model.text == "First. Second.")
     }
 
     @Test func anEarlierSegmentThatFailsKeepsWhatItHeard() async throws {
@@ -145,7 +145,7 @@ extension SessionCoordinatorTests {
         f.model.stopDictation()
         push(f, 1, #"{"type":"final","text":"Rest."}"#)
         try await eventually { f.model.phase == .finished }
-        #expect(f.model.earlierText == "first part" && f.model.text == "Rest.")
+        #expect(f.model.earlierText.isEmpty && f.model.text == "first part Rest.")
     }
 
     @Test func cancelDiscardsSegmentsThatHaveNotLanded() async throws {

@@ -79,7 +79,23 @@ struct DictateView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: ChirpSpacing.s16) {
                 statusLine
-                cleanupPicker
+                FlowLayout(spacing: ChirpSpacing.s8) {
+                    cleanupPicker
+                    Button { model.selectCleanupMode(model.cleanupMode.toggled) } label: {
+                        Label("Rewrite", systemImage: model.cleanupMode == .organize ? "checkmark.circle.fill" : "wand.and.stars")
+                    }
+                    .buttonStyle(.capsuleChip)
+                    .disabled(!model.canChangeCleanupMode || !model.canRewrite)
+                    .accessibilityValue(model.cleanupMode == .organize ? "On" : "Off")
+                    .accessibilityIdentifier("chirp.dictation.rewrite")
+                }
+                if !model.canRewrite, model.paired, model.health != nil {
+                    Text(model.health?.dictationOrganize == true ? model.cleanupDisclosure : "Update Chirp on your computer to use Rewrite.")
+                        .font(.footnote).foregroundStyle(Color.chirp.inkMuted)
+                }
+                if active || model.cleanupMode == .organize {
+                    Text(model.cleanupMode.label + " · this recording").font(.footnote).foregroundStyle(Color.chirp.moon)
+                }
                 banner
                 if showKeyOffer {
                     DictationKeyOffer(open: { keySetup = true }, dismiss: { keyOfferDismissed = true })

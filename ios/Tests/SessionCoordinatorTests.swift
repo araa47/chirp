@@ -67,6 +67,57 @@ struct SessionCoordinatorTests {
 
     func keyboardView(_ f: Fixture) throws -> SharedBridge { try SharedBridge(root: f.root, secrets: f.secrets, role: .keyboard) }
 
+    @Test func aFailedSingleRewriteKeepsReturnedTextAndExplainsFailure() async throws {
+        let f = try await fixture(); defer { f.clean() }
+        try await f.model.begin(); try await ready(f)
+        f.model.selectCleanupMode(.organize); f.model.stopDictation()
+        f.transport.push(#"{"type":"final","text":"Kept these words.","raw":"kept these words","corrected":false,"correction_error":"timeout"}"#)
+        try await eventually { f.model.phase == .finished }
+        #expect(f.model.text == "Kept these words." && f.model.raw == "kept these words")
+        #expect(f.model.notice == "Rewrite unavailable. Kept original.")
+    }
+    @Test func wholeRecordingRewriteKeepsLearnedTermsAndOriginalHistory() async throws {
+        let f = try await fixture(); defer { f.clean() }
+        try f.stores.history.setEnabled(true)
+        try f.stores.learned.learn(inserted: "open get hub", edited: "open GitHub", said: nil, explicit: true)
+        try await rolled(f)
+        f.model.selectCleanupMode(.organize)
+        push(f, 0, #"{"type":"final","text":"open GitHub","raw":"open get hub","corrected":false}"#)
+        try await eventually { f.model.earlierText == "open GitHub" }
+        f.model.stopDictation()
+        push(f, 1, #"{"type":"final","text":"later","raw":"later","corrected":false}"#)
+        try await eventually { f.model.phase == .finished }
+        #expect(f.model.text == "open GitHub later" && f.model.raw == "open get hub later")
+        let entries = try f.stores.history.entries()
+        #expect(entries.count == 1 && entries.first?.text == "open GitHub later" && entries.first?.raw == "open get hub later")
+    }
+
+    @Test func rewriteAtStartAndMidRecordingSendsFinalChoiceAndResets() async throws {
+        let f = try await fixture(); defer { f.clean() }
+        await f.model.checkConnection()
+        f.model.preferences.correction = false
+        f.model.selectCleanupMode(.organize)
+        try await f.model.begin(); try await ready(f)
+        let start = try #require(f.transport.sent.compactMap { if case .string(let value) = $0, value.contains(#""type":"start""#) { value } else { nil } }.first)
+        #expect(start.contains(#""cleanup_mode":"organize""#) && start.contains(#""correction":true"#))
+        f.model.selectCleanupMode(.literal)
+        f.model.stopDictation()
+        try await eventually { f.transport.sent.contains { if case .string(let value) = $0 { value == ClientMessage.stop(context: nil, cleanupMode: .literal, correction: false) } else { false } } }
+        f.transport.push(#"{"type":"final","text":"rewrite this new paragraph","raw":"rewrite this new paragraph","corrected":false}"#)
+        try await eventually { f.model.phase == .finished }
+        #expect(f.model.text == "rewrite this new paragraph" && f.model.cleanupMode == .literal)
+        #expect(!f.model.preferences.correction, "A recording override never changes the stored clean-up choice")
+
+        let next = try await fixture(); defer { next.clean() }
+        next.model.preferences.correction = false
+        try await next.model.begin(); try await ready(next)
+        #expect(next.model.cleanupMode == .literal)
+        next.model.selectCleanupMode(.organize)
+        #expect(next.model.cleanupMode == .organize)
+        next.model.stopDictation()
+        try await eventually { next.transport.sent.contains { if case .string(let value) = $0 { value == ClientMessage.stop(context: nil, cleanupMode: .organize, correction: true) } else { false } } }
+    }
+
     @Test func droppedConnectionKeepsWhatWasHeardAndLeavesTheSessionArmed() async throws {
         let f = try await fixture(); defer { f.clean() }
         try await f.model.begin(source: .keyboard)
@@ -162,7 +213,7 @@ struct SessionCoordinatorTests {
         let first = Task { try await f.model.perform(action: .stop) }
         let second = Task { try await f.model.perform(action: .stop) }
         try await Task.sleep(for: .milliseconds(10))
-        #expect(!f.transport.sent.contains { if case .string(let value) = $0 { value == ClientMessage.stop } else { false } })
+        #expect(!f.transport.sent.contains { if case .string(let value) = $0 { value == ClientMessage.stop(context: nil, cleanupMode: .literal, correction: true) } else { false } })
         try await ready(f)
         f.transport.push(#"{"type":"final","text":"Fresh synthetic final","raw":"Fresh synthetic final"}"#)
         _ = try await first.value
@@ -513,7 +564,7 @@ extension SessionCoordinatorTests {
         try await eventually { f.model.expiryDue }
         #expect(f.values.expiryWaits == [SessionDuration.fiveMinutes.seconds! - SessionCoordinator.expiryLead])
         #expect(f.model.armed && f.model.expiresAt == nil && f.audio.finishCount == 1)
-        try await eventually { f.transport.sent.contains { if case .string(let v) = $0 { v == ClientMessage.stop } else { false } } }
+        try await eventually { f.transport.sent.contains { if case .string(let v) = $0 { v == ClientMessage.stop(context: nil, cleanupMode: .literal, correction: true) } else { false } } }
         f.transport.push(#"{"type":"final","text":"Cut short."}"#)
         try await eventually { f.model.phase == .finished }
         #expect(f.model.text == "Cut short." && f.model.armed)

@@ -39,6 +39,10 @@ final class SessionCoordinator: ObservableObject {
     @Published private(set) var armed = false
     @Published private(set) var microphoneReleased = false
     @Published private(set) var working = false
+    @Published private(set) var cleanupMode: DictationMode = .literal
+    private var originalCorrection = false
+    private var rewriteTask: Task<Void, Never>?
+    private var rewritingID: UUID?
     @Published private(set) var text = ""
     @Published private(set) var raw = ""
     @Published private(set) var words: [WordTiming] = []
@@ -295,6 +299,30 @@ final class SessionCoordinator: ObservableObject {
         preferences.consentHost = enabled && health?.correctionLeavesMachine == true ? health?.correctionHost : nil
         savePreferences()
     }
+    var canRewrite: Bool {
+        guard let health, health.correctionAvailable, health.dictationOrganize == true else { return false }
+        if health.correctionLeavesMachine == false { return true }
+        return health.correctionLeavesMachine == true && health.correctionHost != nil && preferences.consentHost == health.correctionHost
+    }
+    var canChangeCleanupMode: Bool { stream == nil || (!stopRequested && phase != .correcting) }
+    func selectCleanupMode(_ value: DictationMode) {
+        guard canChangeCleanupMode else { return }
+        guard value != .organize || canRewrite else { notice = cleanupDisclosure; return }
+        cleanupMode = value; publishState()
+    }
+    private var stopCorrection: Bool { cleanupMode == .organize ? canRewrite : originalCorrection }
+    var canRewriteHistory: Bool { canRewrite && health?.dictationOrganize == true && !preferences.privacyMode }
+    func rewriteHistory(_ entry: HistoryEntry) async throws -> HistoryEntry? {
+        guard canRewriteHistory, let source = entry.rewriteRaw, let config, let stores = services else { throw OrganizeDictation.Failure.unavailable }
+        let expectedLifecycle = lifecycle
+        let settings = try stores.history.settings()
+        guard settings.enabled, try stores.history.entries().contains(entry) else { return nil }
+        let generation = settings.generation
+        let result = try await OrganizeDictation.run(config: config, raw: source,
+            timeout: health?.operationTimeout(.dictationOrganize, fallback: 50) ?? 50, session: http)
+        guard expectedLifecycle == lifecycle, canRewriteHistory else { return nil }
+        return try stores.history.organize(entry, text: result.text, corrected: result.corrected, generation: generation)
+    }
     func selectStyle(_ id: String) {
         guard profiles.contains(where: { $0.id == id }) else { return }
         preferences.styleID = id; savePreferences(); publishState()
@@ -402,14 +430,18 @@ final class SessionCoordinator: ObservableObject {
             return try await begin(source: source, id: id, autoStop: autoStop)
         }
         guard stream == nil, let config else { throw SessionFailure.setup }
+        let chosenMode = cleanupMode
         clearUtterance(releaseMicrophone: false)
+        cleanupMode = chosenMode
         lastError = nil
         utterance = id; companion = source == .companion ? id : nil; utteranceSource = source
         keepListening = preferences.continuousListening
         timer = SessionTimer(now: now())
         privateUtterance = preferences.privacyMode
-        var options = StartOptions(client: "ios", correction: health.map { preferences.permitsCorrection(health: $0) } ?? false,
+        originalCorrection = health.map { preferences.permitsCorrection(health: $0) } ?? false
+        var options = StartOptions(client: "ios", correction: stopCorrection,
                                    correctionProfile: preferences.styleID, wordTimings: true)
+        options.cleanupMode = cleanupMode.wire
         if let prompt = preferences.prompts[preferences.styleID] {
             let limit = profiles.first { $0.id == preferences.styleID }?.maxPromptChars ?? 4000
             options.correctionPrompt = CorrectionProfile.clampPrompt(prompt, limit: min(4000, limit))
@@ -467,6 +499,8 @@ final class SessionCoordinator: ObservableObject {
         // The new segment continues this dictation: the server keeps a short tail's full stop ("Thanks everyone.").
         var continued = options
         continued.continuation = true
+        continued.cleanupMode = .literal
+        continued.correction = originalCorrection
         let next = makeStream(config, continued, http)
         let old = FinishingSegment(index: segmentIndex, stream: live, partial: text, lastSequence: lastServerSequence, task: eventTask)
         finishing.append(old)
@@ -475,7 +509,8 @@ final class SessionCoordinator: ObservableObject {
         updateEarlierText()
         audio.cut(to: next)
         eventTask = listen(to: next, id: id)
-        Task { await live.stop() }
+        let correction = originalCorrection
+        Task { await live.stop(cleanupMode: .literal, correction: correction) }
         old.deadline = Task { [weak self, weak old] in
             try? await Task.sleep(for: .seconds(20))
             guard !Task.isCancelled, let self, let old, self.utterance == id else { return }
@@ -491,7 +526,7 @@ final class SessionCoordinator: ObservableObject {
             case .partial(let seq, let value, _, _):
                 guard seq > segment.lastSequence, segment.outcome == nil else { return }
                 segment.lastSequence = seq; segment.partial = value
-                if segment === finishing.first { publishResult(.partial, text: joiner() + value, segment: segment.index) }
+                if segment === finishing.first { publishResult(.partial, text: LongText.join(landed.map(\.text) + [value])) }
             case .correcting(let seq, let value, _, _):
                 guard seq > segment.lastSequence else { return }
                 segment.lastSequence = seq; segment.raw = value
@@ -524,14 +559,13 @@ final class SessionCoordinator: ObservableObject {
             case .nothing: piece = nil
             }
             guard let piece else { continue }
-            let separator = joiner()
             landed.append((piece.text, piece.raw))
-            publishResult(.final, text: separator + piece.text, raw: separator + piece.raw, kept: piece.kept, segment: first.index)
+            publishResult(.partial, text: LongText.join(landed.map(\.text)), raw: LongText.join(landed.map(\.raw)), kept: piece.kept)
             if piece.kept { notice = "Part of the dictation was lost. Kept what was heard." }
         }
         updateEarlierText()
         if let next = finishing.first {
-            if !next.partial.isEmpty { publishResult(.partial, text: joiner() + next.partial, segment: next.index) }
+            if !next.partial.isEmpty { publishResult(.partial, text: LongText.join(landed.map(\.text) + [next.partial])) }
         } else if let held = liveFinal {
             liveFinal = nil; complete(held.result, id: id, kept: held.kept)
         } else if let held = heldLive {
@@ -547,8 +581,8 @@ final class SessionCoordinator: ObservableObject {
     /// The live segment's results wait while earlier segments are still finishing, so text lands in order.
     private func publishLive(_ kind: BridgeResultKind, text value: String, raw: String? = nil, kept: Bool = false) {
         guard finishing.isEmpty else { heldLive = (kind, value, raw); return }
-        let separator = joiner()
-        publishResult(kind, text: separator + value, raw: raw.map { separator + $0 }, kept: kept, segment: segmentIndex)
+        publishResult(kind, text: LongText.join(landed.map(\.text) + [value]),
+                      raw: raw.map { LongText.join(landed.map(\.raw) + [$0]) }, kept: kept)
     }
 
     func stopDictation() {
@@ -557,7 +591,8 @@ final class SessionCoordinator: ObservableObject {
         microphoneReleased = true
         audio.finish() // serialized against tap conversion; trailing PCM is queued before stream.stop.
         utteranceLimit?.cancel()
-        if ready { Task { await stream.stop() } }
+        let mode = cleanupMode.wire, correction = stopCorrection
+        if ready { Task { await stream.stop(cleanupMode: mode, correction: correction) } }
         notice = "Finishing…"
         startDeadline(seconds: 20)
     }
@@ -639,7 +674,10 @@ final class SessionCoordinator: ObservableObject {
                 guard !ready else { return }
                 ready = true; debugRetention = debug; audio.ready(); timer?.ready(now())
                 setPhase(.listening)
-                if stopRequested, let stream { Task { await stream.stop() } }
+                if stopRequested, let stream {
+                    let mode = cleanupMode.wire, correction = stopCorrection
+                    Task { await stream.stop(cleanupMode: mode, correction: correction) }
+                }
             case .partial(let seq, let value, _, let timings):
                 guard ready, !stopRequested, seq > lastServerSequence else { return }
                 lastServerSequence = seq; text = value; words = timings ?? []; timer?.partial(now())
@@ -648,7 +686,8 @@ final class SessionCoordinator: ObservableObject {
                 guard ready, stopRequested, seq > lastServerSequence else { return }
                 lastServerSequence = seq; raw = value; text = value; words = timings ?? []
                 timer?.polishing(now())
-                setPhase(.correcting); publishLive(.correcting, text: value, raw: value); startDeadline(seconds: health?.operationTimeout(.dictation, fallback: 12) ?? 12)
+                setPhase(.correcting); publishLive(.correcting, text: value, raw: value)
+                startDeadline(seconds: health?.operationTimeout(cleanupMode == .organize ? .dictationOrganize : .dictation, fallback: cleanupMode == .organize ? 50 : 12) ?? 50)
             case .final(let result):
                 guard ready, stopRequested else { return }
                 finishLive(learnedFinal(result), id: id)
@@ -694,11 +733,10 @@ final class SessionCoordinator: ObservableObject {
         }
     }
 
-    /// What was learned applies to the final text itself too, so it works with clean-up off or an older server (as
-    /// on the Mac and Android). The raw transcript stays as heard.
-    private func learnedFinal(_ result: FinalResult) -> FinalResult {
-        guard let learned = utteranceOptions?.learned else { return result }
-        var result = result
+    /// Apply the user's existing learned dictionary without changing raw or selecting a mode.
+    private func learnedFinal(_ value: FinalResult) -> FinalResult {
+        guard let learned = utteranceOptions?.learned else { return value }
+        var result = value
         result.text = learned.apply(to: result.text)
         return result
     }
@@ -712,7 +750,34 @@ final class SessionCoordinator: ObservableObject {
     }
 
     private func complete(_ result: FinalResult, id: UUID, kept: Bool = false) {
+        guard utterance == id, armed, rewritingID == nil else { return }
+        let wholeRaw = LongText.join(landed.map(\.raw) + [result.raw])
+        let wholeText = LongText.join(landed.map(\.text) + [result.text])
+        if cleanupMode == .organize, segmentIndex > 0, canRewrite, health?.dictationOrganize == true, !kept, let config {
+            rewritingID = id
+            deadline?.cancel(); setPhase(.correcting)
+            rewriteTask = Task { [weak self] in
+                guard let self else { return }
+                var final = FinalResult(text: wholeRaw, raw: wholeRaw)
+                do {
+                    let response = try await OrganizeDictation.run(config: config, raw: wholeRaw,
+                        timeout: health?.operationTimeout(.dictationOrganize, fallback: 50) ?? 50, session: http)
+                    final = learnedFinal(FinalResult(text: response.text, raw: wholeRaw, corrected: response.corrected))
+                } catch { final.correctionError = "rewrite_failed" }
+                guard !Task.isCancelled, utterance == id, armed else { return }
+                landed = []; earlierText = ""; segmentIndex = 0
+                finishComplete(final, id: id, kept: kept)
+            }
+            return
+        }
+        landed = []; earlierText = ""; segmentIndex = 0
+        finishComplete(FinalResult(text: wholeText, raw: wholeRaw, corrected: wholeText != wholeRaw,
+            correctionError: result.correctionError, words: result.words), id: id, kept: kept)
+    }
+
+    private func finishComplete(_ result: FinalResult, id: UUID, kept: Bool = false) {
         guard utterance == id, armed else { return }
+        let rewriteFailed = cleanupMode == .organize && result.correctionError != nil
         let empty = result.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         guard !empty || !landed.isEmpty else {
             finishTiming(.empty); cancelDictation(); notice = SessionFailure.noResult.localizedDescription; return
@@ -725,12 +790,13 @@ final class SessionCoordinator: ObservableObject {
         let separator = empty ? "" : joiner()
         text = empty ? "" : result.text; raw = empty ? "" : result.raw; words = result.words ?? []
         canUseRaw = !empty && result.canUseRaw
+        cleanupMode = .literal
         setPhase(.finished)
         guard armed, utterance == id else { return }
         if !empty { publishResult(.final, text: separator + result.text, raw: separator + result.raw, kept: kept, segment: segmentIndex) }
         guard armed, utterance == id else { return }
         let whole = LongText.join(landed.map(\.text) + (empty ? [] : [result.text]))
-        let wholeRaw = LongText.join(landed.map(\.text) + (empty ? [] : [result.raw]))
+        let wholeRaw = LongText.join(landed.map(\.raw) + (empty ? [] : [result.raw]))
         if !privateUtterance, !preferences.privacyMode {
             do { historyID = try services?.history.record(text: whole, raw: wholeRaw, corrected: result.corrected)?.id }
             catch { notice = SessionFailure.storage.localizedDescription; record(.storage) }
@@ -740,6 +806,7 @@ final class SessionCoordinator: ObservableObject {
             companion = nil
         }
         else { notice = result.corrected ? "Polished. Copy or share when ready." : "Finished. Copy or share when ready." }
+        if rewriteFailed { notice = "Rewrite unavailable. Kept original." }
         for waiter in waiters.removeValue(forKey: id) ?? [] { waiter.resume() }
         rawExpiresAt = now().addingTimeInterval(5)
         rawExpiry = Task { [weak self] in
@@ -763,6 +830,7 @@ final class SessionCoordinator: ObservableObject {
         }
     }
     private func clearUtterance(error: Error = SessionFailure.cancelled, releaseMicrophone: Bool = true) {
+        rewriteTask?.cancel(); rewriteTask = nil; rewritingID = nil; cleanupMode = .literal
         eventTask?.cancel(); eventTask = nil; deadline?.cancel(); deadline = nil
         utteranceLimit?.cancel(); utteranceLimit = nil; rawExpiry?.cancel(); rawExpiry = nil
         if releaseMicrophone { microphoneReleased = true; audio.discard() }
@@ -852,13 +920,17 @@ final class SessionCoordinator: ObservableObject {
                 leaseUntil: now().addingTimeInterval(8), sessionExpiresAt: expiresAt, debugRetention: debugRetention,
                 privacyMode: preferences.privacyMode, styleID: preferences.styleID,
                 availableStyleIDs: profiles.isEmpty ? ["default"] : profiles.map(\.id), errorCode: lastError,
-                spokenCommands: preferences.spokenCommands == true ? true : nil, autoEnter: preferences.autoEnter,
-                adoptable: adoptable ? true : nil, microphoneReleased: microphoneReleased))
+                spokenCommands: nil, autoEnter: preferences.autoEnter,
+                adoptable: adoptable ? true : nil, microphoneReleased: microphoneReleased, cleanupMode: cleanupMode))
             signal.post()
         } catch { endSession(code: .storage) }
     }
     private func publishResult(_ kind: BridgeResultKind, text: String, raw: String? = nil, kept: Bool = false, segment: Int = 0) {
         guard let utterance, armed, let services else { return }
+        guard text.utf8.count <= 65_536, (raw?.utf8.count ?? 0) <= 65_536 else {
+            if kind == .final { copyText(text); notice = "Too long to insert safely. Copied final text."; typedByKeyboard = nil }
+            return
+        }
         sequence += 1
         do {
             try services.bridge.publish(BridgeResult(generation: generation, utteranceID: utterance, kind: kind,
@@ -885,6 +957,7 @@ final class SessionCoordinator: ObservableObject {
                 case .cancel: if command.utteranceID == utterance { cancelDictation() }
                 case .end: endSession(); return
                 case .useRaw: if command.utteranceID == utterance { useRaw() }
+                case .cleanup(let mode): if command.utteranceID == utterance { selectCleanupMode(mode) }
                 case .style(let id): if stream == nil { selectStyle(id) }
                 case .privacy(let enabled): preferences.privacyMode = enabled; savePreferences(); publishState()
                 case .adopt:

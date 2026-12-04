@@ -85,7 +85,9 @@ struct HistoryView: View {
             if phase == .active, visible { reload() } else { entries = []; query = ""; commitPending() }
         }
         .sheet(item: $detail) { entry in
-            HistoryDetailSheet(entry: entry, canAddToNote: notes != nil,
+            HistoryDetailSheet(entry: entry, model: model, rewritten: { updated in
+                detail = updated; reload()
+            }, canAddToNote: notes != nil,
                                addToNote: { addToNote(entry) },
                                teachStore: canTeach ? model.services?.learned : nil, taught: { notice = $0 }) { delete(entry) }
         }
@@ -324,6 +326,11 @@ private struct HistoryRowView: View {
 /// Copy · Copy original · Share · Add to note · Teach Chirp · Delete.
 private struct HistoryDetailSheet: View {
     let entry: HistoryEntry
+    @ObservedObject var model: SessionCoordinator
+    var rewritten: (HistoryEntry) -> Void = { _ in }
+    @State private var rewriting = false
+    @State private var rewriteFailure = ""
+    @State private var rewriteTask: Task<Void, Never>?
     var canAddToNote = false
     var addToNote: () -> Void = {}
     /// Teach Chirp, offered while learning is allowed.
@@ -350,7 +357,21 @@ private struct HistoryDetailSheet: View {
                         .padding(ChirpSpacing.s12)
                         .overlay(alignment: .leading) { Capsule().fill(Color.chirp.moonFill).frame(width: 3) }
                     }
+                    if entry.rewriteRaw == nil { Text("The original transcript is unavailable for this older dictation.").font(.footnote).foregroundStyle(Color.chirp.inkMuted) }
+                    if !rewriteFailure.isEmpty { Text(rewriteFailure).font(.footnote).foregroundStyle(Color.chirp.record) }
                     FlowLayout(spacing: ChirpSpacing.s8) {
+                        Button(rewriting ? "Rewriting…" : "Rewrite this", systemImage: "wand.and.stars") {
+                            rewriting = true; rewriteFailure = ""
+                            rewriteTask = Task {
+                                do {
+                                    if let updated = try await model.rewriteHistory(entry), !Task.isCancelled { rewritten(updated) }
+                                    else if !Task.isCancelled { rewriteFailure = "This dictation changed or is no longer retained." }
+                                } catch { if !Task.isCancelled { rewriteFailure = "Rewrite unavailable. Kept saved text." } }
+                                rewriting = false
+                            }
+                        }
+                        .buttonStyle(.capsuleChip).disabled(rewriting || !model.canRewriteHistory || entry.rewriteRaw == nil)
+                        .accessibilityIdentifier("chirp.history.rewrite")
                         Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = entry.text }.buttonStyle(.capsuleChip)
                         if let raw = entry.raw, raw != entry.text {
                             Button("Copy original", systemImage: "doc.on.doc.fill") { UIPasteboard.general.string = raw }.buttonStyle(.capsuleChip)
@@ -381,6 +402,7 @@ private struct HistoryDetailSheet: View {
         .presentationDetents([.medium, .large])
         .presentationCornerRadius(ChirpRadius.sheet)
         .modifier(PrivacyShield())
+        .onDisappear { rewriteTask?.cancel() }
         .sheet(isPresented: $share) { ShareSheet(text: entry.text) }
         .sheet(isPresented: $teaching) {
             TeachChirpSheet(entry: entry, store: teachStore) { taught($0); dismiss() }

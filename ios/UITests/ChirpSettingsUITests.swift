@@ -158,18 +158,12 @@ final class ChirpSettingsUITests: XCTestCase {
         XCTAssertFalse(app.buttons["chirp.pair.scan"].exists)
     }
 
-    /// Spoken commands toggles and keeps its value.
-    @MainActor func testSpokenCommandsToggles() {
+    /// Transcribe and Rewrite explain the explicit recording choice; spoken-command preferences are gone.
+    @MainActor func testModesKeepSpokenPhrasesAsWords() {
         let app = pairedApp()
         app.openDictation()
-        let commands = element("chirp.settings.spokenCommands", in: app)
-        XCTAssertTrue(commands.waitForExistence(timeout: 5))
-        if commands.value as? String != "1" {
-            commands.switches.firstMatch.exists ? commands.switches.firstMatch.tap() : commands.tap()
-        }
-        XCTAssertTrue(waitFor(commands, "value == '1'"))
-        commands.switches.firstMatch.exists ? commands.switches.firstMatch.tap() : commands.tap()
-        XCTAssertTrue(waitFor(commands, "value == '0'"))
+        XCTAssertTrue(app.staticTexts["Transcribe and Rewrite"].waitForExistence(timeout: 5))
+        XCTAssertFalse(element("chirp.settings.spokenCommands", in: app).exists)
     }
 
     /// Clean-up that leaves the computer takes the consent dialog; a cancelled dialog leaves it off.
@@ -432,7 +426,7 @@ final class ChirpSettingsUITests: XCTestCase {
         assertInside(["chirp.settings.connection", "chirp.settings.dictation"], "Settings home")
         screenshot("settings-home-ax5", app)
         openCategory("chirp.settings.dictation", app)
-        assertInside(["chirp.cleanup.enabled", "chirp.styles.row.default", "chirp.settings.spokenCommands", "chirp.settings.autoEnter"], "Dictation")
+        assertInside(["chirp.cleanup.enabled", "chirp.styles.row.default", "chirp.settings.autoEnter"], "Dictation")
         screenshot("settings-dictation-ax5", app)
     }
 
